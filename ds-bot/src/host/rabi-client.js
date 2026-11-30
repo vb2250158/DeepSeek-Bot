@@ -17,8 +17,9 @@ export function rabiClient(ctx, timeoutMs = 8000) {
     const callId = ToolCallId(`ds-bot-ui-${randomUUID()}`)
     const callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
     const args = { method, path, ...(body ? { bodyJson: JSON.stringify(body) } : {}), ...(headers ? { requestHeadersJson: JSON.stringify(headers) } : {}) }
-    // DSH's public scoped-executor API dispatches raw batches; earlier runtimes accept one call.
-    const result = typeof ctx.tools.setExecutor === 'function'
+    // Both the scoped-executor and tool-root registries dispatch batches.
+    const batch = typeof ctx.tools.setRoot === 'function' || typeof ctx.tools.setExecutor === 'function'
+    const result = batch
       ? (await ctx.tools.execute({ calls: [{ type: 'tool-call', id: callId, name: TOOL, arguments: JSON.stringify(args) }], signal: callSignal })).results[0].result
       : await ctx.tools.execute({ name: TOOL, callId, signal: callSignal, arguments: args })
     if (result.isError) rabiRefuse(result.error?.kind === 'host_stopped' ? 'Rabi is not running. Start Rabi, then send your message again.' : result.error?.message ?? 'Rabi request failed')

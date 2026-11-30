@@ -34,14 +34,17 @@ test('a stopped Host is reported explicitly without retrying discovery or busine
 
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 
 async function runtimeClient(t, receipt) {
   const ctx = new Context()
   t.after(async () => ctx.fiber.dispose())
+  await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  if (typeof ctx.tools.setExecutor === 'function') await ctx.plugin(await import('@deepseek-ai/dsh-tool-executor-native'))
+  if (typeof ctx.tools.setRoot === 'function') await ctx.plugin(await import('@deepseek-ai/dsh-tool-registry-native'))
+  else if (typeof ctx.tools.setExecutor === 'function') await ctx.plugin(await import('@deepseek-ai/dsh-tool-executor-native'))
   const calls = []
   const fixture = inner => {
     inner.tools.register(defineTool({
