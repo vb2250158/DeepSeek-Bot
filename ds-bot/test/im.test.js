@@ -561,19 +561,19 @@ test('the sent store is bounded across chats so the runtime file cannot grow wit
   }
   const runtimePath = join(s.home, 'im', `${conn.id}.json`)
   const readRuntime = () => JSON.parse(readFileSync(runtimePath, 'utf8'))
-  const hasLatest = runtime => Object.values(runtime.sent).some(list => list.some(entry => entry.text.startsWith('Report 11-19')))
+  const hasLatest = runtime => Object.values(runtime.sent ?? {}).some(list => list.some(entry => entry.text.startsWith('Report 11-19')))
   const deadline = Date.now() + 10000
   let runtime = readRuntime()
   while (!hasLatest(runtime) && Date.now() < deadline) {
     await delay(20)
     runtime = readRuntime()
   }
+  assert.ok(hasLatest(runtime), 'the newest message survives the trim')
   const size = JSON.stringify(runtime.sent).length
   assert.ok(size <= 200_000, `sent store stays bounded (${size} bytes)`)
   const lists = Object.values(runtime.sent)
   assert.ok(lists.length > 0 && lists.length < 12, 'the oldest chats were trimmed away')
   assert.ok(lists.every(list => list.length <= 20), 'each remaining chat keeps at most 20')
-  assert.ok(hasLatest(runtime), 'the newest message survives the trim')
 })
 
 test('IM user messages are tagged by seq for the current part; a part that is no longer current drops out', async (t) => {
