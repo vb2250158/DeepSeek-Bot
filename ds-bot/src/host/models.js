@@ -376,10 +376,7 @@ export function install(rt) {
     return resolveEffort(ref, wanted).catch(() => undefined)
   }
 
-  // DSH's selectModel also saves the selection as the profile default model, in the
-  // background. A Bot's model is its own, so the user's default is written back after
-  // it. Selections run one at a time and wait for the write-back: profile writes land in
-  // submission order, so the next one reads the user's default, not a Bot's.
+  // Serialize selections so each completed route writes its witness in request order.
   let selecting = Promise.resolve()
   // Recheck group Sessions after every restart: Bot-level applied fields cannot
   // prove that an older group Session received the member's thinking level.
@@ -418,7 +415,7 @@ export function install(rt) {
       if (cache?.cachedSnapshot === undefined) return undefined
       const record = (await listedSessions())?.get(sessionId)
       if (record === undefined || !record.persisted || record.live) return undefined
-      if (ctx.sessions?.get?.(sessionId) !== undefined || ctx.agents?.get?.(sessionId) !== undefined) return undefined
+      if (ctx.sessions?.get?.(sessionId) !== undefined || ctx.get?.('agents')?.get?.(sessionId) !== undefined) return undefined
       const selection = cache.cachedSnapshot(record.header, ['modelSelection'])?.values?.modelSelection
       return selection?.next ?? selection?.lastUsed ?? undefined
     } catch (error) {
@@ -441,19 +438,14 @@ export function install(rt) {
           return { selected: route }
         }
       }
-      const defaults = ctx.get?.('agentDefaultModel')
-      const before = defaults?.currentSelection?.()
       selectedSessions.add(sessionId)
-      const result = await ctx.sessionController.selectModel({
+      const result = await ctx.sessionController.selectSessionModel({
         sessionId, provider, model,
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       })
       const saved = result?.selected ?? route
       state.sessionModelSelections ??= {}
       state.sessionModelSelections[sessionId] = { requested: { ...route }, resolved: { ...saved } }
-      if (llm() !== undefined && before?.provider && before?.model && !sameSelection(before, saved)) {
-        await defaults.saveSelection(before).catch(error => rt.warn('ds-bot: the default model was not restored: %s', error))
-      }
       await rt.save().catch(error => rt.warn?.('ds-bot: the model selection of %s was not saved: %s', sessionId, error))
       if (llm() === undefined) return result
       sessionSelections.set(sessionId, { provider, model, reasoningEffort })

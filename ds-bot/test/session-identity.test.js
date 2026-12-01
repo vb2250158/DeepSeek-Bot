@@ -83,7 +83,7 @@ function start() {
     },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 2 }, ctx: { tools: { register: () => () => {} } } } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async () => ({
         records: [
           { event: { seq: 0, time: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Keep working on the report' }] } } },

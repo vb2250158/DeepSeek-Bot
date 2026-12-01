@@ -144,7 +144,7 @@ async function startEnv({ team = makeTeam(), forkImpl } = {}) {
         return { sessionId }
       },
       resolveAgent: async (sessionId) => ({ agent: agentMap.get(sessionId) ?? makeAgent(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       prompt: async (req) => { prompts.push(req) },
     },
     sessionTitle: { rename: async () => {} },

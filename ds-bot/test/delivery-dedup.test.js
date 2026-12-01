@@ -118,7 +118,7 @@ async function createLoopRig(t, seed = baseSeed()) {
       sessionController: {
         resolveAgent: async sessionId => ({ agent: agents.get(sessionId) }),
         create: async () => ({ sessionId: 's-unused' }),
-        selectModel: async () => {},
+        selectSessionModel: async () => {},
         page: async () => ({ records: [], hasMore: false }),
         inspect: async sessionId => ({ events: agents.get(sessionId)?.session.snapshotEvents() ?? [] }),
       },
@@ -185,7 +185,7 @@ async function createRestartHost(t, home, logs, services) {
     sessionController: {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       inspect: async sessionId => ({ events: logs.get(sessionId) ?? [] }),
     },
     sessionTitle: { rename: async () => {} },

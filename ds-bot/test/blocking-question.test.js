@@ -84,7 +84,7 @@ async function setup({ served = ['read', 'ask_user', QUESTION], scoped = [], goa
     sessionController: {
       create: async () => ({ sessionId: `new${++sessions}` }),
       resolveAgent: async id => ({ agent: await agentFor(id) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

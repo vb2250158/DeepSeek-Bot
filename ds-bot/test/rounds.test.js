@@ -71,7 +71,7 @@ function start({ home = mkdtempSync(join(tmpdir(), 'ds-bot-rounds-')) } = {}) {
         sent.push({ sessionId, message })
         for (const notify of observers) notify()
       } } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       prompt: async (request) => {
         const inbox = inboxOf(request.sessionId)
         inbox[request.mode === 'steer' ? 'nextStep' : 'nextTurn'].push({ id: randomUUID(), role: 'user', source: { kind: 'user', rpcId: request.requestId }, content: request.content })

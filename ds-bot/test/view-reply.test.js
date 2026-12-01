@@ -44,7 +44,7 @@ async function start() {
     sessionController: {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup(message) { sent.push({ sessionId, message }) } } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => { if (flushError !== undefined) throw flushError } },
@@ -555,7 +555,7 @@ test('a card carried from an earlier part records its close on the part that ask
   const ctx = fakeContext()
   Object.assign(ctx, {
     workspaceRegistry: { get: () => undefined, resolveByPath: async () => undefined, create: async path => ({ id: 'w1', path }), archiveSession: async () => {}, unarchiveSession: async () => {} },
-    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup() {} } }), selectModel: async () => {} },
+    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup() {} } }), selectSessionModel: async () => {} },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
   })

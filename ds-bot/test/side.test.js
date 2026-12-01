@@ -165,7 +165,7 @@ async function setup({ state = team(), scripts = [], gate = false, messages, seq
     list: async () => ({ items: [] }),
     projections: async () => null,
     page: async () => ({ records: [], hasMore: false }),
-    selectModel: async () => {},
+    selectSessionModel: async () => {},
     prompt: async () => {},
   }
   ctx.sessions = { flush: async () => {}, messageProjections: [] }

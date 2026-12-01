@@ -392,7 +392,7 @@ test('IM outbound delivers private and group workspace images, blocks traversal/
     sessionController: {
       prompt: async (request) => { prompts.push(request); return { ok: true } },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessions: { flush: async () => {} },
   })

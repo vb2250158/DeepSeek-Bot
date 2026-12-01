@@ -55,7 +55,7 @@ function startHost(extraCtx = {}) {
     sessionController: {
       create: async () => ({ sessionId: `s${++sessions}` }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: 1 }, followup() {} } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       prompt: async () => {},
       page: async () => ({ records: [], hasMore: false }),
     },
@@ -456,7 +456,7 @@ test('full ds-bot runtime serves real hello, state and live feed through TypertG
   root.provide('sessionController', {
     create: async () => ({ sessionId: `s${++sessions}` }),
     resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: 1 }, followup() {} } }),
-    selectModel: async () => {},
+    selectSessionModel: async () => {},
     prompt: async () => {},
     page: async () => ({ records: [], hasMore: false }),
   })
@@ -594,7 +594,7 @@ test('plugin entry tracks late TypertGatewayService mount and disposal in hello'
   root.provide('connection', fake.connection)
   root.provide('llm', { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) })
   root.provide('workspaceRegistry', { get: () => undefined, resolveByPath: async () => undefined, create: async () => ({ id: 'w1', path: home }), archiveSession: async () => {} })
-  root.provide('sessionController', { create: async () => ({ sessionId: 's1' }), resolveAgent: async id => ({ agent: { session: { id, seq: 1 }, followup() {} } }), selectModel: async () => {}, prompt: async () => {}, page: async () => ({ records: [], hasMore: false }) })
+  root.provide('sessionController', { create: async () => ({ sessionId: 's1' }), resolveAgent: async id => ({ agent: { session: { id, seq: 1 }, followup() {} } }), selectSessionModel: async () => {}, prompt: async () => {}, page: async () => ({ records: [], hasMore: false }) })
   root.provide('sessionTitle', { rename: async () => {} })
   root.provide('sessions', { flush: async () => {} })
   await root.plugin(pluginEntry, { home })

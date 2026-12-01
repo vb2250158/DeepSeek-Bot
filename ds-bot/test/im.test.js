@@ -109,7 +109,7 @@ async function start({ platform = 'telegram', adapter, seed, home, services = {}
     sessionController: {
       prompt: async (request) => { prompts.push(request); return { ok: true } },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessions: { flush: async () => {} },
   })
@@ -3163,7 +3163,7 @@ async function startSwitchHarness(t, { tokens = new Map([['a', 1_000]]), cwd = (
         return { sessionId: `s${++created}` }
       },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },

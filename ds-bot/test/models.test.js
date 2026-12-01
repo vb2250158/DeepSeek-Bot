@@ -68,28 +68,22 @@ test('a Bot runs on its own model, else the one it last ran on, else the default
   assert.equal(await rt.desiredModel({ model: 'gone/model' }), 'ollama/kimi-k3')
 })
 
-test('choosing a Bot model leaves the user\'s DSH default model as it was', async () => {
-  const writes = []
-  let current = { provider: 'ollama', model: 'kimi-k3' }
-  const defaults = {
-    currentSelection: () => ({ ...current }),
-    saveSelection: async (next) => { writes.push(`${next.provider}/${next.model}`); current = { ...next } },
-  }
-  const ctx = {
-    llm: { listProviders: () => [], listModels: async () => [] },
-    get: name => (name === 'agentDefaultModel' ? defaults : undefined),
-    // Like DSH: the selection is also saved as the default, in the background.
-    sessionController: { selectModel: async ({ provider, model }) => { void defaults.saveSelection({ provider, model }) } },
-  }
-  const rt = { ctx, state: { bots: {} }, save: async () => {}, warn() {} }
-  install(rt)
-  await Promise.all([
-    rt.selectSessionModel('s1', { provider: 'deepseek', model: 'deepseek-v4-pro' }),
-    rt.selectSessionModel('s2', { provider: 'deepseek', model: 'deepseek-v4.1-flash' }),
-    rt.selectSessionModel('s3', { provider: 'ollama', model: 'kimi-k3' }),
+test('Bot and group model switching and repeated selections never save the Host default', async () => {
+  const { rt, selected, saved, current } = bench()
+  const botRoute = { provider: 'deepseek', model: 'v4-flash' }
+  const groupRoute = { provider: 'stepfun', model: 'step-5' }
+  const before = current()
+  await rt.selectSessionModel('bot-chat', botRoute)
+  await rt.selectSessionModel('group-chat', groupRoute)
+  await rt.selectSessionModel('bot-chat', botRoute)
+  await rt.selectSessionModel('group-chat', botRoute)
+  await rt.selectSessionModel('group-chat', botRoute)
+  assert.deepEqual(saved, [])
+  assert.deepEqual(selected, [
+    'bot-chat:deepseek/v4-flash', 'group-chat:stepfun/step-5',
+    'bot-chat:deepseek/v4-flash', 'group-chat:deepseek/v4-flash', 'group-chat:deepseek/v4-flash',
   ])
-  assert.deepEqual(current, { provider: 'ollama', model: 'kimi-k3' })
-  assert.deepEqual(writes, ['deepseek/deepseek-v4-pro', 'ollama/kimi-k3', 'deepseek/deepseek-v4.1-flash', 'ollama/kimi-k3', 'ollama/kimi-k3'])
+  assert.deepEqual(current(), before)
 })
 
 test('a Bot with no model yet changes nothing until the user picks one', async () => {
@@ -100,8 +94,7 @@ test('a Bot with no model yet changes nothing until the user picks one', async (
   assert.equal(rt.cachedDefault(), 'ollama/kimi-k3')
 })
 
-// A runtime with two providers, a DSH default, and a session controller that, like
-// DSH, saves every Session selection as the default.
+// A runtime with two providers and a Host controller that selects a model per Session.
 function bench({ providers = { deepseek: ['v4-flash'], stepfun: ['step-5'] }, fallback = { provider: 'stepfun', model: 'step-5' }, reasoning = {}, services = {} } = {}) {
   let current = { ...fallback }
   const selected = []
@@ -118,11 +111,13 @@ function bench({ providers = { deepseek: ['v4-flash'], stepfun: ['step-5'] }, fa
       resolveModelInfo: async (provider, model) => reasoning[`${provider}/${model}`] ?? {},
     },
     sessions: { get: () => undefined },
-    agents: { get: () => undefined },
+    get agents() { throw new Error('agents is not injected') },
     sessionController: {
-      selectModel: async ({ sessionId, provider, model, reasoningEffort }) => {
+      selectModel: async ({ provider, model }) => {
+        await ctx.get('agentDefaultModel').saveSelection({ provider, model })
+      },
+      selectSessionModel: async ({ sessionId, provider, model, reasoningEffort }) => {
         selected.push(`${sessionId}:${provider}/${model}${reasoningEffort === undefined ? '' : `:${reasoningEffort}`}`)
-        current = { provider, model }
       },
     },
   }
@@ -203,8 +198,8 @@ test('group selections sync per Session even when the Bot-level fields already m
   const bot = { id: 'b1', model: 'deepseek/v4-flash', effort: 'low', appliedModel: 'deepseek/v4-flash', appliedEffort: 'low' }
   const groups = ['g1', 'g2']
   rt.groupSessionsOf = () => groups
-  const select = rt.ctx.sessionController.selectModel
-  rt.ctx.sessionController.selectModel = async (request) => {
+  const select = rt.ctx.sessionController.selectSessionModel
+  rt.ctx.sessionController.selectSessionModel = async (request) => {
     await select(request)
     return { selected: { provider: request.provider, model: request.model, reasoningEffort: request.reasoningEffort ?? 'high' } }
   }
@@ -230,9 +225,9 @@ test('a failed group selection is retried without reselecting the own chat or su
   const { rt, selected } = bench()
   const bot = { id: 'b1', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' }
   rt.groupSessionsOf = () => ['g1', 'g2']
-  const select = rt.ctx.sessionController.selectModel
+  const select = rt.ctx.sessionController.selectSessionModel
   let failed = false
-  rt.ctx.sessionController.selectModel = async (request) => {
+  rt.ctx.sessionController.selectSessionModel = async (request) => {
     if (request.sessionId === 'g2' && !failed) {
       failed = true
       throw new Error('Session unavailable')
@@ -332,9 +327,9 @@ test('a matching checkpoint needs a matching durable selection witness', async (
 test('an attached Session or Agent cannot use a cold listing and matching witness', async () => {
   const route = { provider: 'deepseek', model: 'v4-flash' }
   for (const registry of ['sessions', 'agents']) {
-    const { rt, selected } = bench({ services: storedSessions({ g1: { selection: route } }) })
+    const { rt, selected } = bench({ services: { ...storedSessions({ g1: { selection: route } }), agents: registry === 'agents' ? { get: () => ({}) } : undefined } })
     rt.state.sessionModelSelections = { g1: route }
-    rt.ctx[registry].get = () => ({})
+    if (registry === 'sessions') rt.ctx.sessions.get = () => ({})
     await rt.selectSessionModel('g1', route)
     assert.deepEqual(selected, ['g1:deepseek/v4-flash'])
   }
@@ -376,8 +371,8 @@ test('a resolved default thinking level does not change the requested route witn
   const route = { provider: 'deepseek', model: 'v4-flash' }
   const services = storedSessions({ g1: { selection: route } })
   const first = bench({ services })
-  const select = first.rt.ctx.sessionController.selectModel
-  first.rt.ctx.sessionController.selectModel = async (request) => {
+  const select = first.rt.ctx.sessionController.selectSessionModel
+  first.rt.ctx.sessionController.selectSessionModel = async (request) => {
     await select(request)
     return { selected: { ...route, reasoningEffort: 'high' } }
   }
@@ -397,7 +392,7 @@ test('a resolved checkpoint must match the last resolved selection or requested 
   for (const effort of ['high', 'low']) {
     const services = storedSessions({ g1: { selection: { ...route, reasoningEffort: effort } } })
     const first = bench({ services })
-    first.rt.ctx.sessionController.selectModel = async () => ({ selected: { ...route, reasoningEffort: 'high' } })
+    first.rt.ctx.sessionController.selectSessionModel = async () => ({ selected: { ...route, reasoningEffort: 'high' } })
     let persisted
     first.rt.save = async () => { persisted = JSON.parse(JSON.stringify(first.rt.state)) }
     await first.rt.selectSessionModel('g1', route)
@@ -408,7 +403,7 @@ test('a resolved checkpoint must match the last resolved selection or requested 
   }
 })
 
-test('a witness save failure leaves a successful selection and the restored user default', async () => {
+test('a witness save failure leaves a successful selection and the user default', async () => {
   const { rt, selected, current, saved } = bench()
   const before = current()
   let saves = 0
@@ -420,13 +415,13 @@ test('a witness save failure leaves a successful selection and the restored user
   await assert.doesNotReject(rt.selectSessionModel('g1', { provider: 'deepseek', model: 'v4-flash' }))
   assert.equal(saves, 1)
   assert.deepEqual(selected, ['g1:deepseek/v4-flash'])
-  assert.deepEqual(saved, [before])
+  assert.deepEqual(saved, [])
   assert.deepEqual(current(), before)
 })
 
 test('a failed real selection does not create a durable witness', async () => {
   const { rt } = bench()
-  rt.ctx.sessionController.selectModel = async () => { throw new Error('unavailable') }
+  rt.ctx.sessionController.selectSessionModel = async () => { throw new Error('unavailable') }
   await assert.rejects(rt.selectSessionModel('g1', { provider: 'deepseek', model: 'v4-flash' }), /unavailable/)
   assert.equal(rt.state.sessionModelSelections, undefined)
 })
@@ -603,9 +598,8 @@ test('a credential DSH cannot describe counts as there, so its fix still lifts',
 test('a Bot on the default model with its own thinking level leaves the default level as it was', async () => {
   const fallback = { provider: 'deepseek', model: 'v4-flash', reasoningEffort: 'high' }
   const { rt, current } = bench({ fallback, reasoning: { 'deepseek/v4-flash': { reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'high' } } } })
-  rt.ctx.sessionController.selectModel = async ({ provider, model, reasoningEffort }) => {
+  rt.ctx.sessionController.selectSessionModel = async ({ provider, model, reasoningEffort }) => {
     const selected = { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
-    await rt.ctx.get('agentDefaultModel').saveSelection(selected)
     return { selected }
   }
   await rt.applyModel({ id: 'b1', model: 'deepseek/v4-flash', effort: 'low' })
@@ -635,9 +629,9 @@ test('a group\'s own Session follows the team default when it changes, and a fai
   rt.state.prefs = { defaultBotModel: 'deepseek/v4-flash' }
   rt.state.rooms = { r1: { id: 'r1', members: [] } }
   rt.sessionOfRoom = room => room.id
-  const select = rt.ctx.sessionController.selectModel
+  const select = rt.ctx.sessionController.selectSessionModel
   let failed = false
-  rt.ctx.sessionController.selectModel = async (request) => {
+  rt.ctx.sessionController.selectSessionModel = async (request) => {
     if (!failed) { failed = true; throw new Error('Session unavailable') }
     return select(request)
   }
@@ -656,9 +650,9 @@ test('a group Session whose selection failed is retried at the next sync, though
   rt.state.prefs = { defaultBotModel: 'deepseek/v4-flash' }
   rt.state.rooms = { r1: { id: 'r1', members: [] } }
   rt.sessionOfRoom = room => room.id
-  const select = rt.ctx.sessionController.selectModel
+  const select = rt.ctx.sessionController.selectSessionModel
   let failed = false
-  rt.ctx.sessionController.selectModel = async (request) => {
+  rt.ctx.sessionController.selectSessionModel = async (request) => {
     if (!failed) { failed = true; throw new Error('Session unavailable') }
     return select(request)
   }
@@ -678,9 +672,9 @@ test('a new group chat whose selection failed is retried at the next sync', asyn
   rt.state.prefs = { defaultBotModel: 'deepseek/v4-flash' }
   rt.state.rooms = {}
   rt.sessionOfRoom = room => room.id
-  const select = rt.ctx.sessionController.selectModel
+  const select = rt.ctx.sessionController.selectSessionModel
   let failed = false
-  rt.ctx.sessionController.selectModel = async (request) => {
+  rt.ctx.sessionController.selectSessionModel = async (request) => {
     if (!failed) { failed = true; throw new Error('Session unavailable') }
     return select(request)
   }
@@ -699,13 +693,13 @@ test('a deleted group does not keep the sync retrying its Session', async () => 
   rt.state.prefs = { defaultBotModel: 'deepseek/v4-flash' }
   rt.state.rooms = { r1: { id: 'r1', members: [] } }
   rt.sessionOfRoom = room => room.id
-  rt.ctx.sessionController.selectModel = async () => { throw new Error('Session unavailable') }
+  rt.ctx.sessionController.selectSessionModel = async () => { throw new Error('Session unavailable') }
   await rt.catalog()
   await rt.syncModels()
   delete rt.state.rooms.r1
   await rt.syncModels()
   const calls = []
-  rt.ctx.sessionController.selectModel = async request => { calls.push(request.sessionId) }
+  rt.ctx.sessionController.selectSessionModel = async request => { calls.push(request.sessionId) }
   await rt.syncModels()
   assert.deepEqual(calls, [])
   assert.deepEqual(selected, [])
@@ -718,9 +712,9 @@ test('a group retry that cannot read the catalog logs and keeps the retry, it do
   rt.state.prefs = { defaultBotModel: 'deepseek/v4-flash' }
   rt.state.rooms = { r1: { id: 'r1', members: [] } }
   rt.sessionOfRoom = room => room.id
-  const select = rt.ctx.sessionController.selectModel
+  const select = rt.ctx.sessionController.selectSessionModel
   let failed = false
-  rt.ctx.sessionController.selectModel = async (request) => {
+  rt.ctx.sessionController.selectSessionModel = async (request) => {
     if (!failed) { failed = true; throw new Error('Session unavailable') }
     return select(request)
   }
@@ -762,7 +756,7 @@ test('a group Session picks an image-capable route when the team default is text
     },
     get: () => undefined,
     sessionController: {
-      selectModel: async ({ sessionId, provider, model }) => {
+      selectSessionModel: async ({ sessionId, provider, model }) => {
         selected.push(`${sessionId}:${provider}/${model}`)
         return { selected: { provider, model } }
       },
@@ -831,7 +825,7 @@ test('selectRoomSession checks resolveModelInfo when listModels omits inputModal
     },
     get: () => undefined,
     sessionController: {
-      selectModel: async ({ sessionId, provider, model }) => {
+      selectSessionModel: async ({ sessionId, provider, model }) => {
         selected.push(`${sessionId}:${provider}/${model}`)
         return { selected: { provider, model } }
       },

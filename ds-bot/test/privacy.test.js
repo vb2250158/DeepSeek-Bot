@@ -88,7 +88,7 @@ async function start({ services = {}, privateBot = true, archives, load = true, 
       // Ids shaped like real Session ids: a short one would match any path it lands in.
       create: async () => ({ sessionId: `0000000${++created}-1111-4222-8333-444444444444` }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },

@@ -135,7 +135,7 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
-    selectModel: async () => {},
+    selectSessionModel: async () => {},
     page: async () => ({ records: [], hasMore: false }),
     create: async ({ cwd }) => {
       const id = `part-${++partCounter}`

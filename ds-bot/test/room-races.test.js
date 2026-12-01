@@ -55,7 +55,7 @@ async function start(team = TEAM) {
         return { sessionId }
       },
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId }, followup() {} } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

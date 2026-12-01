@@ -57,7 +57,7 @@ function start() {
     sessionController: {
       create: async () => ({ sessionId: 'fresh' }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: 1 }, followup() {} } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       prompt: async () => { throw new Error('no such session') },
     },
     sessionTitle: { rename: async () => {} },

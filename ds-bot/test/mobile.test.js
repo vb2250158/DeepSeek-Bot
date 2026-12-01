@@ -47,7 +47,7 @@ function start(config = {}) {
     sessionController: {
       create: async () => ({ sessionId: `s${++sessions}` }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: (history[sessionId]?.at(-1)?.seq ?? 0) + 1 }, followup: message => sent.push({ sessionId, message }) } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       prompt: async request => sent.push({ sessionId: request.sessionId, prompt: request }),
       page: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? []).filter(event => beforeSeq === undefined || event.seq < beforeSeq)

@@ -69,7 +69,7 @@ function start(team, { config = {}, lock } = {}) {
         }
         return { agent }
       },
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessionTitle: { rename: async (session, title) => { renamed.push({ id: session.id, title }) } },
     sessions: { flush: async () => {} },

@@ -1237,18 +1237,21 @@ export function install(rt) {
     }
   }
 
+  const servedToolNames = (agent) => (typeof ctx.tools.schemas === 'function'
+    ? ctx.tools.schemas(agent) : ctx.tools.getAll(agent)).map(tool => tool.name)
+
   // Per-Bot connector switches (state.connectors[id].offFor): deny the served
   // tools matching each off connector's prefix. Re-applied on tools/change.
   const maskConnectorTools = (agent, held) => {
-    if (typeof agent.ctx?.tools?.restrict !== 'function' || typeof ctx.tools?.schemas !== 'function') return
+    if (typeof agent.ctx?.tools?.restrict !== 'function') return
     const botId = rt.selfOf(agent.session?.id)
     const prefixes = rt.connectorOffFor?.(botId) ?? []
-    // Taking the served schemas is the expensive part: every schema is walked when the
+    // Reading the scoped tool list is the expensive part: every schema is walked when the
     // tool scope is taken, and most Bots have no connector off.
     if (prefixes.length === 0 && (held.connectorLifts?.length ?? 0) === 0 && (held.connectorDenied?.size ?? 0) === 0) return
     // schemas(agent) omits tools our current mask already hid. Keep those names
     // while computing the next mask, or the next tools/change would lift it.
-    const served = new Set([...ctx.tools.schemas(agent).map(schema => schema.name), ...(held.connectorDenied ?? [])])
+    const served = new Set([...servedToolNames(agent), ...(held.connectorDenied ?? [])])
     // One restrict() per connector: one per tool would take the scope once for each.
     // A tool two prefixes match is denied once, by the first prefix that names it.
     const deny = new Set()
@@ -1338,7 +1341,7 @@ export function install(rt) {
     scoped.set(id, held)
     filterBotAssembly(agent, held)
     if (held.restricted !== true && typeof agent.ctx?.tools?.restrict === 'function') {
-      maskHiddenTools(agent, held, new Set(ctx.tools.schemas(agent).map(schema => schema.name)))
+      maskHiddenTools(agent, held, new Set(servedToolNames(agent)))
     }
     maskConnectorTools(agent, held)
   }

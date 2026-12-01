@@ -167,7 +167,7 @@ test('a multiline Telegram group mention answers a token form without losing fie
     workspaceRegistry: { get: () => undefined, resolveByPath: async () => undefined, create: async () => ({ id: 'w1' }), archiveSession: async () => {} },
     sessionController: {
       prompt: async request => { prompts.push(request); return { ok: true } },
-      resolveAgent: async () => ({ agent }), selectModel: async () => {},
+      resolveAgent: async () => ({ agent }), selectSessionModel: async () => {},
     },
     sessions: { flush: async () => {} },
   })
@@ -513,7 +513,7 @@ test('IM runtime forwards captionless video and notifies Bot when >20MB Telegram
     sessionController: {
       prompt: async (request) => { prompts.push(request); return { ok: true } },
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, requestHeader: () => undefined }, followup() {}, cancel() {}, inbox: { nextStep: [], nextTurn: [], remove: () => false }, async whenIdle() {} } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessions: { flush: async () => {} },
   })

@@ -52,7 +52,7 @@ async function start(home, suppliedLogs, inspect) {
     sessionController: {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       inspect: inspect ?? (async sessionId => ({ events: logs?.get(sessionId) ?? [] })),
     },
     sessionTitle: { rename: async () => {} },

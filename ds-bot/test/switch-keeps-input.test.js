@@ -132,7 +132,7 @@ async function start({ fail = {}, services = {}, home: reuse, state: seed = TEAM
         resolved.push(sessionId)
         return { agent: agentOf(sessionId) }
       },
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },

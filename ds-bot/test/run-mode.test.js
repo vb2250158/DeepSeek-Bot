@@ -155,7 +155,7 @@ async function start(t, { saved = team() } = {}) {
       },
       prompt: async () => ({ accepted: true }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async ({ sessionId, provider, model }) => {
+      selectSessionModel: async ({ sessionId, provider, model }) => {
         if (provider !== 'ds' && !llm.routes.has(provider)) throw new Error(`no adapter for ${provider}`)
         selected.push([sessionId, `${provider}/${model}`])
       },
@@ -346,13 +346,13 @@ test('a part whose new route cannot be selected does not move on at every step',
   await until(() => env.state().bots.b.sessionId !== 'b', 'the fresh part')
   // The next pre-step of a part that made its request elsewhere stays put once it failed to follow.
   const fresh = env.state().bots.b.sessionId
-  const select = env.ctx.sessionController.selectModel
-  env.ctx.sessionController.selectModel = async () => { throw new Error('no route') }
+  const select = env.ctx.sessionController.selectSessionModel
+  env.ctx.sessionController.selectSessionModel = async () => { throw new Error('no route') }
   env.lastRoute.set(fresh, { provider: 'ds', model: 'flash' })
   assert.deepEqual(await env.preStep(fresh), { kind: 'enter', messages: [] })
   await until(() => env.state().bots.b.sessionId !== fresh, 'the second part')
   const stuck = env.state().bots.b.sessionId
-  env.ctx.sessionController.selectModel = select
+  env.ctx.sessionController.selectSessionModel = select
   env.lastRoute.set(stuck, { provider: 'ds', model: 'flash' })
   // Meanwhile it takes no step on the other side: its input waits in its inbox.
   const input = createUserMessage({ content: [{ type: 'text', text: 'wait for me' }], source: { kind: 'user' } })
@@ -371,9 +371,9 @@ test('a part whose new route cannot be selected does not move on at every step',
 test('a fresh part whose run mode did not apply waits instead of running on the other side', async (t) => {
   const env = await start(t)
   env.lastRoute.set('b', { provider: 'ds', model: 'flash' })
-  const select = env.ctx.sessionController.selectModel
+  const select = env.ctx.sessionController.selectSessionModel
   // The fresh parts (s1, s2, …) cannot select the CLI.
-  env.ctx.sessionController.selectModel = async (options) => {
+  env.ctx.sessionController.selectSessionModel = async (options) => {
     if (/^s\d+$/.test(options.sessionId) && options.provider === 'local-acp-fake') throw new Error('no route')
     return select(options)
   }

@@ -76,7 +76,7 @@ async function startHost(home, team, options = {}) {
     sessionController: {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async () => ({ records: [], hasMore: false }),
       ...(options.inspect === undefined ? {} : { inspect: options.inspect }),
     },

@@ -50,7 +50,7 @@ async function startHost(t, { listDelayMs }) {
   root.provide('sessionController', {
     create: async () => ({ sessionId: 's1' }),
     resolveAgent: async id => ({ agent: { session: { id, seq: 1 }, followup() {}, status: 'idle' } }),
-    selectModel: async () => {},
+    selectSessionModel: async () => {},
     prompt: async () => {},
     page: async () => ({ records: [], hasMore: false }),
   })

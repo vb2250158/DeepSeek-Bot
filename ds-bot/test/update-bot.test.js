@@ -42,7 +42,7 @@ function start(team = TEAM) {
     },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: 1 }, followup: message => sent.push({ sessionId, message }) } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

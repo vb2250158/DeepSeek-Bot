@@ -96,7 +96,7 @@ async function start({ services = {}, workspaces = [], llm, team: saved = TEAM, 
       },
       prompt: async () => { if (ctx.__promptError !== undefined) throw ctx.__promptError; return { accepted: true } },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
@@ -475,7 +475,7 @@ const MODELS = {
 const onModel = (model, appliedModel = model) => ({ ...TEAM, bots: { ...TEAM.bots, b: { ...TEAM.bots.b, model, appliedModel } } })
 const recordSelections = (env) => {
   const selected = []
-  env.ctx.sessionController.selectModel = async (request) => { selected.push([request.sessionId, request.model]) }
+  env.ctx.sessionController.selectSessionModel = async (request) => { selected.push([request.sessionId, request.model]) }
   // The earlier part's last request went to flash.
   env.agentOf('b').session.requestHeader = () => ({ config: { provider: 'deepseek', model: 'flash' } })
   return selected
@@ -495,8 +495,8 @@ test('a model the user picks while the fresh part is made reaches the fresh part
   const env = await start({ llm: MODELS, team: onModel('deepseek/flash') })
   t.after(env.stop)
   const selected = recordSelections(env)
-  const select = env.ctx.sessionController.selectModel
-  env.ctx.sessionController.selectModel = async (request) => {
+  const select = env.ctx.sessionController.selectSessionModel
+  env.ctx.sessionController.selectSessionModel = async (request) => {
     await select(request)
     if (request.sessionId !== 's1' || selected.length > 1) return
     // The user switches models after the fresh part got the old one, before it is the Bot's.

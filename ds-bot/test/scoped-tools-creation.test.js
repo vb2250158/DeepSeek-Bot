@@ -138,7 +138,7 @@ const start = (team = TEAM, services = {}, globals = [], shared = {}) => {
     sessionController: {
       create: async () => ({ sessionId: `s${++sessions}` }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
@@ -821,4 +821,20 @@ test('reapplying a connector mask keeps tools that the current scope already hid
   rt.connectorOffFor = () => []
   rt.reapplyToolMasks()
   assert.equal(host.restricted.some(entry => entry.sessionId === 'a' && entry.deny.includes(name)), false)
+})
+
+test('alpha.3 native registry names hide native question, goals and disabled connector tools', async (t) => {
+  const host = start()
+  t.after(host.stop)
+  await host.call('state', {})
+  delete host.ctx.tools.schemas
+  host.ctx.tools.getAll = () => [
+    'ask_user_question', 'create_goal', 'update_goal', 'get_goal',
+    'mcp__off__inspect', 'mcp__other__inspect',
+  ].map(name => ({ name }))
+  rt.connectorOffFor = () => ['mcp__off__']
+  await host.agentCreated('a')
+  const denied = [...new Set(host.restricted.filter(row => row.sessionId === 'a').flatMap(row => row.deny))].sort()
+  assert.deepEqual(denied, ['ask_user_question', 'create_goal', 'get_goal', 'mcp__off__inspect', 'update_goal'])
+  assert.equal(host.restricted.some(row => row.sessionId !== 'a'), false)
 })

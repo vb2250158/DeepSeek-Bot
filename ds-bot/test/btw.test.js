@@ -133,7 +133,7 @@ async function setup({ state = team(), messages, seq = 4, events, foreignLock = 
     list: async () => ({ items: [] }),
     projections: async () => null,
     page: async () => ({ records: [], hasMore: false }),
-    selectModel: async () => {},
+    selectSessionModel: async () => {},
     prompt: async () => {},
   }
   ctx.sessions = { flush: async () => {}, messageProjections: [] }

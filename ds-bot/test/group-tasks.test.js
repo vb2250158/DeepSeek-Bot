@@ -167,7 +167,7 @@ async function startEnv({ roomWorkDir, roomPermission, botPermission } = {}) {
         const events = agentMap.get(address.sessionId)?.session.events ?? []
         return { records: events.map(event => ({ event })), hasMore: false }
       },
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       prompt: async req => { prompts.push(req) },
     },
     sessionTitle: { rename: async () => {} },

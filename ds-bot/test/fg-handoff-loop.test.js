@@ -177,7 +177,7 @@ async function createRealLoopRig(t, { prefs = {}, failForkAndCreate = false, hol
           await makeRealAgent(sid)
           return { sessionId: sid }
         },
-        selectModel: async () => {},
+        selectSessionModel: async () => {},
         page: async () => ({ records: [], hasMore: false }),
         inspect: async sessionId => ({ events: (agents.get(sessionId) ?? root.agents.get(sessionId))?.session.snapshotEvents() ?? [] }),
       },

@@ -63,7 +63,7 @@ async function start(t) {
     sessionController: {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, cancel() {}, followup() {}, steer() {} } }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       prompt: async (request) => { prompts.push(request) },
     },
     sessionTitle: { rename: async () => {} },

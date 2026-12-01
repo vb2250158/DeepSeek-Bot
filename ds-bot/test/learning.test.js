@@ -71,7 +71,7 @@ function start({ replies = [], config = {}, history = {}, seed = TEAM, learningS
           },
         },
       }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       page: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? ownChat).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)

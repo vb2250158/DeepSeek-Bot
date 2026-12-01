@@ -77,7 +77,7 @@ function start(team, { models = [], reasoning = {}, archiveError, keys, selectio
     sessionController: {
       create: async request => { sessionRequests.push(request); return { sessionId: `s${++sessions}` } },
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup: message => sent.push({ sessionId, message }) } }),
-      selectModel: async (request) => { selected.push(request) },
+      selectSessionModel: async (request) => { selected.push(request) },
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

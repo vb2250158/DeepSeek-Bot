@@ -144,7 +144,7 @@ async function startEnv({ team = makeTeam(), forkImpl, jobsList = () => [], appr
         return { sessionId }
       },
       resolveAgent: async (sessionId) => ({ agent: agentMap.get(sessionId) ?? makeAgent(sessionId) }),
-      selectModel: async () => {},
+      selectSessionModel: async () => {},
       inspect: async (sessionId) => ({ events: agentMap.get(sessionId)?.session.snapshotEvents() ?? [] }),
       page: async (sessionId) => ({ records: agentMap.get(sessionId)?.session.snapshotEvents() ?? [], hasMore: false }),
     },
