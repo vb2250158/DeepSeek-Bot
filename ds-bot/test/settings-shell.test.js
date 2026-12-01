@@ -61,7 +61,12 @@ function dshShellDeclarations() {
   const stub = () => new Proxy(function () {}, { get: (_, key) => (key === 'then' ? undefined : key === Symbol.toPrimitive ? () => '' : stub()), apply: () => stub(), construct: () => stub() })
   const module = factory(name => (name === 'react' || name === 'react/jsx-runtime' ? react : stub()))
   const children = {}
-  const register = options => { Object.assign(children, options.children ?? {}); return () => {} }
+  const register = options => {
+    const isRoot = options.name === 'sidebar.settings' || options.name === 'settings.section'
+    const isSharedGeneral = options.name === 'settings.general.group' && options.id === 'general'
+    if (isRoot || isSharedGeneral) Object.assign(children, options.children ?? {})
+    return () => {}
+  }
   const ctx = new Proxy({
     slots: { inject: (_, fn) => fn(), register, registerFactory: register },
     effect: fn => fn(),
@@ -75,7 +80,7 @@ function dshShellDeclarations() {
 
 // Slots a newer DSH's shell declares than the oldest DSH DS Bot runs on. Declaring one
 // an older shell lacks is harmless: nothing registers into it there.
-const NEWER_SLOTS = new Set(['settings.section.icon'])
+const BOT_OWNED_SLOTS = new Set(['settings.section', 'settings.section.icon'])
 
 // Settings in Agent mode carries DS Bot's own rules only: the DSH page around it keeps its look.
 const styles = load(await bundle("export { botOwnCss, SHELL_CSS } from './src/client/styles.js'"))
@@ -86,7 +91,7 @@ test('the seat declares every child slot DSH\'s own settings shell declares, ali
   const ours = plain(shell.SETTINGS_CHILDREN)
   const dsh = plain(dshShellDeclarations())
   for (const [name, spec] of Object.entries(dsh)) assert.deepEqual(ours[name], spec, name)
-  assert.deepEqual(Object.keys(ours).filter(name => !(name in dsh) && !NEWER_SLOTS.has(name)), [])
+  assert.deepEqual(Object.keys(ours).filter(name => !(name in dsh) && !BOT_OWNED_SLOTS.has(name)), [])
 })
 
 test('the embedded bundle leaves the DSH settings shell enabled', () => {

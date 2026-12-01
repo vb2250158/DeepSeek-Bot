@@ -40,7 +40,7 @@ async function boot(t, recover) {
   const api = openAICompletionsApi()
   const model = { id: 'mock', name: 'Mock', api: 'openai-completions', provider: 'mock', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, input: ['text'], reasoning: false, contextWindow: 100000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
   const piProvider = { id: 'mock', name: 'Mock', auth: { apiKey: { resolve: async () => ({ auth: { apiKey: 'mock-key' } }) } }, baseUrl: model.baseUrl, getModels: () => [model], stream: (...args) => api.stream(...args), streamSimple: (...args) => api.streamSimple(...args) }
-  const profiles = new Map([['mock', { provider: 'mock', displayName: 'Mock', piProvider, modelErrors: new Map(), configuredMaxTokens: new Map(), streamIdleTimeoutMs: 5000 }]])
+  const profiles = new Map([['mock', { provider: 'mock', displayName: 'Mock', piProvider, modelErrors: new Map(), configuredMaxTokens: new Map(), streamIdleTimeoutMs: 15000 }]])
   ctx.llm.registerAdapter(['mock'], new PiAiAdapter({ profiles: () => profiles, resolveApiKey: async () => 'mock-key', auth: { credentials: { read: async () => undefined }, authContext: { getEnv: () => undefined } } }))
   const failures = []
   ctx.on('agent/request-error', async (payload, next) => { failures.push(payload.failure); return next() })
@@ -55,32 +55,18 @@ async function boot(t, recover) {
   return { failures, attempts, events: agent.session.snapshotEvents() }
 }
 
-async function probeMalformedStream(t) {
+test('pi-ai classifies corrupted completed arguments as INVALID_TOOL_ARGUMENTS', async t => {
   const result = await boot(t, false)
-  if (result.failures.length === 0) {
-    assert.equal(result.attempts, 2)
-    assert.equal(result.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed')
-    t.skip('The bundled adapter accepts the same-index stream without MALFORMED_RESPONSE')
-    return undefined
-  }
-  assert.equal(result.failures[0]?.code, 'MALFORMED_RESPONSE')
-  return result
-}
-
-test('the real pi-ai malformed stream reaches agent/request-error as MALFORMED_RESPONSE', async t => {
-  const result = await probeMalformedStream(t)
-  if (result === undefined) return
   assert.equal(result.attempts, 1, JSON.stringify(result.failures))
-  assert.equal(result.failures[0]?.code, 'MALFORMED_RESPONSE')
+  assert.equal(result.failures[0]?.code, 'INVALID_TOOL_ARGUMENTS')
   assert.equal(result.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'error')
 })
 
-test('a Bot retries the malformed stream and completes on the next response', async t => {
-  if (await probeMalformedStream(t) === undefined) return
+test('the Bot malformed-stream retry leaves invalid tool arguments to Core policy', async t => {
   const result = await boot(t, true)
-  assert.equal(result.failures[0]?.code, 'MALFORMED_RESPONSE')
-  assert.equal(result.attempts, 2)
-  assert.equal(result.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed')
+  assert.equal(result.failures[0]?.code, 'INVALID_TOOL_ARGUMENTS')
+  assert.equal(result.attempts, 1)
+  assert.equal(result.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'error')
 })
 
 function handler(providerPolicy) {

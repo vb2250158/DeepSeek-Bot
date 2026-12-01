@@ -1434,6 +1434,10 @@ export function install(rt) {
           blockBot(id, session, failure)
         }
         if (continuationKind(reason) && !entry.switched) {
+          const owner = rt.groupOwners.get(id)
+          if (failure !== undefined && owner !== undefined) {
+            rt.blockTasks?.(owner.roomId, owner.botId, { cause: 'failed', code: failure.code, ...(failure.status ? { status: failure.status } : {}) })
+          }
           entry.continuation = { info, texts: entry.texts, shown: entry.shown, joined }
           entry.turn = undefined
           entry.info = undefined

@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   id: 'ds-bot',
   factory: (require) => {
     const module = { exports: {} }
-    const clientAppHash = 'e30ff9b1656bff10490b4bb479a2f87f6b2ed794109d8f82922a20e2afc2d1ee'
+    const clientAppHash = '11aef37aebc920d2058094c48374a375be4f9410de64727b1aed03750a2777a0'
     async function readClientApp() {
       const response = await fetch(`/api/ds-bot-client-app?v=${clientAppHash}`, { credentials: 'same-origin' })
       if (!response.ok) throw new Error('ds-bot client-app HTTP ' + response.status)

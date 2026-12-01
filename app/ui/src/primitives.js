@@ -83,6 +83,10 @@ export const RiskConfirmation = () => null
 export const Button = () => null
 export const ConnectionIndicator = () => null
 export const Modal = () => null
+export const Input = () => null
+export const InlineEditor = () => null
+export const Menu = () => null
+export const Switch = () => null
 export const Tooltip = () => null
 
 // A user message's files: the extension and the size, written out. The file and JSON views

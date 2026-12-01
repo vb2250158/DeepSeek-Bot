@@ -1,5 +1,5 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
-import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input } from './dsh-primitives.js'
 import { PlusIcon } from './icons.js'
 import { hostText, t } from './i18n.js'
 

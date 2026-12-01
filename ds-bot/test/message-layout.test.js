@@ -27,7 +27,7 @@ test('every message takes the share of the column that the width setting gives',
   for (const selector of ['.bt-msg', '.bt-astack[data-lead]>.bt-msg', '.bt-ustack', '.bt-ububble', '.bt-think']) {
     assert.match(ruleOf(selector), /max-width:[^;]*var\(--bt-msg-w\)/, selector)
   }
-  assert.match(bundle, /\nbody\{--bt-msg-w:\.8;--bt-flat-w:1\}/)
+  assert.match(bundle, /\nbody\{--bt-msg-w:\.8;--bt-flat-w:1(?:;|\})/)
 })
 
 test('a Bot bubble keeps room for the toolbar beside it; flat Bot text takes the flat width', () => {

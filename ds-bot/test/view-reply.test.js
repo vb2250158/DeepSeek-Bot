@@ -179,7 +179,7 @@ test('an unconnected report returns a capped prefilled link, and a failed follow
   const link = fallback.value.issueReportResult.match(/https:\/\/\S+/)[0]
   assert.ok(link.length <= 4000)
   const url = new URL(link)
-  assert.equal(url.origin + url.pathname, 'https://github.com/Fei2411/DS-Bot/issues/new')
+  assert.equal(url.origin + url.pathname, 'https://github.com/vb2250158/DeepSeek-Bot/issues/new')
   assert.equal(url.searchParams.get('template'), 'bug.yml')
   assert.equal(url.searchParams.get('title'), args.title)
   assert.match(url.searchParams.get('what'), /^(?:故障😀)+故?障?…$/)
@@ -207,7 +207,7 @@ test('the capped fallback keeps a complete field when dropping its ellipsis make
   const { call, show, team, stop } = await start()
   t.after(stop)
   rt.diagnostics.issueFacts = () => 'OS: mocked'
-  const steps = 'x'.repeat(443) + 'turn automatic refresh off.'
+  const steps = 'x'.repeat(435) + 'turn automatic refresh off.'
   const args = await prepareIssue({ what: '故'.repeat(365) + 'x'.repeat(405), steps })
   assert.equal((await show('writer-now', args)).concluded, true)
   const { id, view } = (await team()).views['writer-now']

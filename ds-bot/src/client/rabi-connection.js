@@ -1,5 +1,5 @@
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from './dsh-primitives.js'
 import { language, t } from './i18n.js'
 import { RabiComputersPage } from './rabi-computers.js'
 import { Switch } from './bot-settings.js'

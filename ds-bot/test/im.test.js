@@ -10,7 +10,7 @@ import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as toolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { createRuntime } from '../index.js'
@@ -554,16 +554,26 @@ test('the sent store is bounded across chats so the runtime file cannot grow wit
     for (let at = 0; at < 20; at += 1) {
       s.emitEvent('a', 'assistant/message', { message: { content: [{ type: 'text', text: `Report ${chat}-${at} ${'x'.repeat(9_000)}` }] } })
     }
+    const deadline = Date.now() + 10000
+    const lastReport = () => s.fake.sent.some(job => job.text.startsWith(`Report ${chat}-19 `))
+    while (!lastReport() && Date.now() < deadline) await delay(20)
+    assert.ok(lastReport(), `the last reply was delivered to chat ${chat}`)
   }
-  await s.flush()
-  await delay(600)
-  const runtime = JSON.parse(readFileSync(join(s.home, 'im', `${conn.id}.json`), 'utf8'))
+  const runtimePath = join(s.home, 'im', `${conn.id}.json`)
+  const readRuntime = () => JSON.parse(readFileSync(runtimePath, 'utf8'))
+  const hasLatest = runtime => Object.values(runtime.sent).some(list => list.some(entry => entry.text.startsWith('Report 11-19')))
+  const deadline = Date.now() + 10000
+  let runtime = readRuntime()
+  while (!hasLatest(runtime) && Date.now() < deadline) {
+    await delay(20)
+    runtime = readRuntime()
+  }
   const size = JSON.stringify(runtime.sent).length
   assert.ok(size <= 200_000, `sent store stays bounded (${size} bytes)`)
   const lists = Object.values(runtime.sent)
   assert.ok(lists.length > 0 && lists.length < 12, 'the oldest chats were trimmed away')
   assert.ok(lists.every(list => list.length <= 20), 'each remaining chat keeps at most 20')
-  assert.ok(lists.some(list => list.some(entry => entry.text.startsWith('Report 11-19'))), 'the newest message survives the trim')
+  assert.ok(hasLatest(runtime), 'the newest message survives the trim')
 })
 
 test('IM user messages are tagged by seq for the current part; a part that is no longer current drops out', async (t) => {
@@ -1974,7 +1984,7 @@ test('reply origin: a background job from one IM turn must not be reported to th
   await jobsCtx.plugin(SessionProjectionRegistry)
   await jobsCtx.plugin(SystemPrompt)
   await jobsCtx.plugin(ToolRuntime)
-  await jobsCtx.plugin(NativeToolExecutor)
+  await jobsCtx.plugin(NativeToolRegistry)
   await jobsCtx.plugin(LocalJobRegistry)
   await jobsCtx.plugin(toolJobs)
 

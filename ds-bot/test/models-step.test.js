@@ -43,32 +43,6 @@ function step(props) {
   return { tree, calls }
 }
 
-test('in the first-run pass the step draws nothing and steps aside at once', () => {
-  const { tree, calls } = step({ explicit: false })
-  assert.equal(tree, null)
-  assert.deepEqual(calls, ['complete'])
-})
-
-test('opened by its id, the step opens DSH settings on Models and completes', () => {
-  const { tree, calls } = step({ explicit: true })
-  assert.equal(tree, null)
-  assert.deepEqual(calls, [['openSection', 'models'], 'complete'])
-})
-
-test('a shell without openSection still opens its settings and completes the step', () => {
-  frames.length = 0
-  const { calls } = step({ explicit: true, openSection: undefined })
-  assert.deepEqual(calls, ['complete'])
-  // The fallback is the plain settings opener, a frame later.
-  assert.equal(frames.length, 1)
-})
-
-// The shell's own steps are the welcome notice (-100) and the DeepSeek key step (0).
-test('the step comes after the shell\'s own onboarding steps', () => {
-  assert.equal(MODELS_STEP, 'ds-bot-models')
-  assert.ok(MODELS_STEP_ORDER > 0)
-})
-
 // The DS Bot settings dialog, drawn once with effects left out: its Advanced settings
 // entry is the way to DSH's own Models page.
 const dialog = await build({
@@ -112,6 +86,32 @@ function advanced(actions) {
   const [button] = walk(tree, node => node.type === 'button' && textOf(node) === 'Harness settings')
   return { button, calls }
 }
+
+test('in the first-run pass the step draws nothing and steps aside at once', () => {
+  const { tree, calls } = step({ explicit: false })
+  assert.equal(tree, null)
+  assert.deepEqual(calls, ['complete'])
+})
+
+test('opened by its id, the step opens DSH settings on Models and completes', () => {
+  const { tree, calls } = step({ explicit: true })
+  assert.equal(tree, null)
+  assert.deepEqual(calls, [['openSection', 'models'], 'complete'])
+})
+
+test('a shell without openSection still opens its settings and completes the step', () => {
+  frames.length = 0
+  const { calls } = step({ explicit: true, openSection: undefined })
+  assert.deepEqual(calls, ['complete'])
+  // The fallback is the plain settings opener, a frame later.
+  assert.equal(frames.length, 1)
+})
+
+// The shell's own steps are the welcome notice (-100) and the DeepSeek key step (0).
+test('the step comes after the shell\'s own onboarding steps', () => {
+  assert.equal(MODELS_STEP, 'ds-bot-models')
+  assert.ok(MODELS_STEP_ORDER > 0)
+})
 
 test('General settings removes the separate Harness settings link', () => {
   const plain = advanced(() => ({}))

@@ -14,7 +14,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { archivePreviousPart } from '../src/host/parts.js'
 import { drainSelectedChildren } from '../src/host/turns.js'
 
@@ -39,7 +39,7 @@ async function liveSubagents(t) {
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
   }
-  for (const plugin of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, NativeToolExecutor, AgentRegistry, FsLocal, WorkingDirectory]) await ctx.plugin(plugin)
+  for (const plugin of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry, AgentRegistry, FsLocal, WorkingDirectory]) await ctx.plugin(plugin)
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['child-lifecycle-fixture'], new ScriptedModel())
   await ctx.plugin(SubagentRuntime)

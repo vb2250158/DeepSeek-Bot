@@ -19,7 +19,7 @@ const OPTIONAL = {
 
 const harness = process.env.DSH_HARNESS
 const frontend = harness === undefined ? undefined
-  : [join(harness, 'node_modules/@deepseek-ai/dsh-web-frontend/dist/assets'), join(harness, 'packages/web/frontend/dist/assets')].find(existsSync)
+  : [join(harness, 'apps/web/dist/assets'), join(harness, 'node_modules/@deepseek-ai/dsh-web-frontend/dist/assets')].find(existsSync)
 
 // The browser bundle hands plugins the primitives module as a frozen namespace object:
 // `"@deepseek-ai/dsh-client-ui-primitives":X`, with `X=Object.freeze(...{__proto__:null,A:a,...})`.

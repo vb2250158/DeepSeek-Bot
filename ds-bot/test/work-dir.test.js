@@ -1405,7 +1405,7 @@ test('compressed group replies do not restore a shortened legacy log line as com
 
 test('compressed group replies distinguish a complete match from an ambiguous clipped match', async (t) => {
   for (const clipped of [false, true]) {
-    await t.test(clipped ? 'a clipped opening and a later reply share a prefix' : 'a complete legacy reply exactly reaches the clipping limit', async (t) => {
+    await t.test(clipped ? 'a clipped opening and a later reply share a prefix' : 'the recorded length proves a complete reply at the clipping limit', async (t) => {
       const opening = 'Shared opening sentence. '.repeat(3)
       const replies = [
         { botId: 'b', text: opening + 'x'.repeat(TEXT_KEPT - opening.length) },
@@ -1420,6 +1420,7 @@ test('compressed group replies distinguish a complete match from an ambiguous cl
       saved.rooms.r1.seq = 3
       saved.rooms.r1.log = replies.map((reply, i) => ({ ...reply, seq: i + 1 }))
       if (clipped) saved.rooms.r1.log[0] = { ...saved.rooms.r1.log[0], length: TEXT_KEPT, text: opening.slice(0, 45) }
+      else saved.rooms.r1.log[0].length = TEXT_KEPT
       const { call, stop } = await start({ team: saved })
       t.after(stop)
       const result = (await call('group-relay-replies', { sessionId: 'r1', preview })).value

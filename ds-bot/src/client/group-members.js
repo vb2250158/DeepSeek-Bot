@@ -1,5 +1,5 @@
 import { createElement as h, useState } from 'react'
-import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input } from './dsh-primitives.js'
 import { BotAvatar } from './mark.js'
 import { PlusIcon } from './icons.js'
 import { MemberApprovals, MemberState, StopMemberWork, useMemberWork } from './member-status.js'

@@ -1,5 +1,5 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
-import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Switch } from './dsh-primitives.js'
 import { t } from './i18n.js'
 
 /** One team switch and a read-only Rabi catalog; device permissions are managed in Rabi WebGUI. */

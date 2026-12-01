@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 const TESTS = dirname(fileURLToPath(import.meta.url))
 // acorn comes with the DSH packages (dsh-ptc-runtime-node), from the harness that
 // test/harness-resolve.mjs found, as jsdom does for the client tests.
-const { parse } = createRequire(join(process.env.DSH_HARNESS ?? join(dirname(TESTS), '..', 'deepseek-harness'), 'package.json'))('acorn')
+const { parse } = createRequire(join(process.env.DSH_HARNESS, 'packages/ptc-runtime/ptc-runtime-node/package.json'))('acorn')
 const files = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (
   entry.isDirectory() ? files(join(dir, entry.name)) : entry.name.endsWith('.test.js') ? [join(dir, entry.name)] : []
 ))

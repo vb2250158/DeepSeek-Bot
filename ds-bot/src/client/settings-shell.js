@@ -33,6 +33,7 @@ export const SETTINGS_CHILDREN = {
   'settings.section': { kind: 'list', scope: 'root' },
   'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
   'settings.onboarding': { kind: 'list', scope: 'root' },
+  'settings.general.group': { kind: 'list', scope: 'root' },
   'settings.general.item': { kind: 'list', scope: 'root' },
 }
 

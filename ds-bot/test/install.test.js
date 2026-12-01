@@ -103,6 +103,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'on credentials/record-updated',
     'on settings/document-updated',
     'effect ds-bot: auxiliary llm retry',
+    'on api-session/added',
     'on agent/inbox/claimed',
     'on agent/created',
     'effect ds-bot: owned child lifecycle',

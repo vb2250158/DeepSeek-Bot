@@ -193,8 +193,11 @@ test('a Bot assembly can omit sections and tools', async (t) => {
   agent.ctx.on = (name, listener) => { if (name === 'system-prompt/assemble' && String(listener).includes('HIDDEN_SECTIONS')) filter = listener; return () => {} }
   await host.agentCreated('a')
   assert.deepEqual(await filter({}, {}, async () => ({})), {})
-  const result = await filter({}, {}, async () => ({ sections: [{ name: 'team:policy' }, { name: 'keep' }], tools: [{ name: 'subagent' }, { name: 'list_bots' }] }))
-  assert.deepEqual(result, { sections: [{ name: 'keep' }], tools: [{ name: 'list_bots' }] })
+  const result = await filter({}, {}, async () => ({
+    sections: [{ name: 'tool:create_goal' }, { name: 'team:policy' }],
+    tools: [{ name: 'create_goal' }, { name: 'subagent' }, { name: 'list_bots' }],
+  }))
+  assert.deepEqual(result, { sections: [{ name: 'team:policy' }], tools: [{ name: 'subagent' }, { name: 'list_bots' }] })
 })
 
 test('team-admin filtering preserves other tools and sessions, including empty requests', async (t) => {

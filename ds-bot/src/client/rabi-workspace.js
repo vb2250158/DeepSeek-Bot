@@ -1,5 +1,5 @@
 import { createElement as h, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from './dsh-primitives.js'
 import { hostText, t } from './i18n.js'
 
 const RESOURCES = [['memory', 'Memory'], ['plans', 'Plans'], ['skills', 'Role skills'], ['persona', 'Persona']]

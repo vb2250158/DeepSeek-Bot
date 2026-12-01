@@ -13,6 +13,7 @@ const { outputFiles } = await build({
   external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
 })
 const effects = []
+const renderSlot = () => null
 const h = (type, props, ...children) => ({ type, props: { ...props, children } })
 const module = { exports: {} }
 runInNewContext(outputFiles[0].text, {
@@ -28,7 +29,7 @@ test('the group goal and activity have distinct sibling keys', () => {
     sessionId: 'room',
     useRoster: select => select({ byId: {}, roomsById: { room: { id: 'room', name: 'Ops' } } }),
     useUi: select => select({ goalCompose: 'room', goalOpen: 'room' }),
-    actions: {}, renderFactorySlot: () => 'conversation',
+    actions: {}, renderSlot, renderFactorySlot: () => 'conversation',
   })
   const children = tree.props.children[0].props.children.filter(Boolean)
   const keys = children.map(child => child.props.key)
@@ -96,7 +97,7 @@ test('the mounted group goal keeps input across updates and closes locally on Ca
     partFor: value => value, roster, ui, live: createSource({}), cards: createSource({}), heldCards: createSource({}), turnClock: createSource({}),
   }), beginVisit() {}, endVisit() {} }
   const sourceHook = source => selector => React.useSyncExternalStore(source.subscribe, () => selector(source.getSnapshot()))
-  const props = { sessionId: 'room', useRoster: sourceHook(roster), useUi: sourceHook(ui), useWork: () => '', actions, renderFactorySlot: () => React.createElement('div') }
+  const props = { sessionId: 'room', useRoster: sourceHook(roster), useUi: sourceHook(ui), useWork: () => '', actions, renderSlot, renderFactorySlot: () => React.createElement('div') }
   root = createRoot(dom.window.document.getElementById('root'))
   await act(async () => root.render(React.createElement(Conversation, props)))
   const input = dom.window.document.querySelector('.bt-goal-input')
@@ -143,13 +144,14 @@ test('the selected Bot uses the shared conversation factory and its existing det
     useRoster: select => select({ byId: { 'bot-one': bot }, roomsById: {} }),
     useUi: select => select({ details: 'bot-one', renaming: true }),
     actions: {},
-    renderFactorySlot: (name, props) => { calls.push({ name, ...props }); return 'shared conversation' },
+    renderSlot, renderFactorySlot: (name, props) => { calls.push({ name, ...props }); return 'shared conversation' },
   })
   assert.deepEqual(calls, [{ name: 'conversation.content', variant: 'embedded', phase: 'active', hero: false, busyEnterOverride: 'steer' }])
   const [chat, details] = tree.props.children
   assert.equal(chat.props.className, 'bt-chat-column')
-  assert.equal(chat.props.children[1].type.name, 'ActivityIndicator')
-  assert.equal(chat.props.children[1].props.sessionId, 'part-two')
+  const activity = chat.props.children.find(child => child?.props?.key === 'activity:part-two')
+  assert.equal(activity?.type.name, 'ActivityIndicator')
+  assert.equal(activity.props.sessionId, 'part-two')
   assert.equal(details.props.className, 'bt-info-column')
   assert.equal(details.props.children[0].props.sessionId, 'bot-one')
   assert.equal(details.props.children[0].props.startRenaming, true)
@@ -157,13 +159,13 @@ test('the selected Bot uses the shared conversation factory and its existing det
 
 test('a group chat requests immediate delivery', () => {
   const calls = []
-  BotConversation({ sessionId: 'room', useRoster: select => select({ byId: {}, roomsById: { room: { id: 'room', name: 'Team' } } }), useUi: select => select({}), actions: {}, renderFactorySlot: (_name, props) => { calls.push(props); return 'chat' } })
+  BotConversation({ sessionId: 'room', useRoster: select => select({ byId: {}, roomsById: { room: { id: 'room', name: 'Team' } } }), useUi: select => select({}), actions: {}, renderSlot, renderFactorySlot: (_name, props) => { calls.push(props); return 'chat' } })
   assert.equal(calls[0].busyEnterOverride, 'steer')
 })
 
 test('an unowned session has no misleading Bot details', () => {
   const calls = []
-  const tree = BotConversation({ sessionId: 'outside', useRoster: select => select({ byId: {}, roomsById: {} }), useUi: select => select({}), actions: {}, renderFactorySlot: (_name, props) => { calls.push(props); return 'chat' } })
+  const tree = BotConversation({ sessionId: 'outside', useRoster: select => select({ byId: {}, roomsById: {} }), useUi: select => select({}), actions: {}, renderSlot, renderFactorySlot: (_name, props) => { calls.push(props); return 'chat' } })
   assert.equal(calls[0].busyEnterOverride, undefined)
   assert.equal(tree.props.children[1], null)
 })
@@ -174,7 +176,7 @@ test('the panel keeps visit readback and the selected Bot input hint without a f
   const log = []
   const tree = BotConversation({
     sessionId: 'chief', useRoster: select => select({ byId: { chief: { id: 'chief', name: 'Chief' } }, roomsById: {} }),
-    useUi: select => select({}), renderFactorySlot: () => 'chat',
+    useUi: select => select({}), renderSlot, renderFactorySlot: () => 'chat',
     actions: { beginVisit: id => log.push(['begin', id]), endVisit: id => log.push(['end', id]) },
   })
   const cleanups = effects.map(effect => effect()).filter(Boolean)
@@ -187,7 +189,7 @@ test('the panel keeps visit readback and the selected Bot input hint without a f
 
 test('switching the selected Bot gives its details editor a separate lifecycle', () => {
   const roster = { byId: { first: { id: 'first', name: 'First' }, second: { id: 'second', name: 'Second' } }, roomsById: {} }
-  const render = sessionId => BotConversation({ sessionId, useRoster: select => select(roster), useUi: select => select({}), actions: {}, renderFactorySlot: () => 'chat' })
+  const render = sessionId => BotConversation({ sessionId, useRoster: select => select(roster), useUi: select => select({}), actions: {}, renderSlot, renderFactorySlot: () => 'chat' })
   const first = render('first').props.children[1].props.children[0]
   const second = render('second').props.children[1].props.children[0]
   assert.notEqual(first.props.key, second.props.key)
@@ -199,9 +201,9 @@ test('the embedded group conversation renders its goal editor in the chat column
   const tree = BotConversation({ sessionId: room.id,
     useRoster: select => select({ byId: {}, roomsById: { room } }),
     useUi: select => select({ goalCompose: room.id, goalOpen: room.id }), actions: {},
-    renderFactorySlot: () => 'shared conversation',
+    renderSlot, renderFactorySlot: () => 'shared conversation',
   })
-  const [island, conversation] = tree.props.children[0].props.children
+  const [island, conversation] = tree.props.children[0].props.children.filter(Boolean)
   assert.equal(island.type.name, 'GoalIsland')
   assert.equal(island.props.room.id, room.id)
   assert.equal(island.props.composing, true)
@@ -222,9 +224,9 @@ test('a later group part keeps goal state and room work on the original group id
     useUi: select => select({ goalCompose: 'original', goalOpen: 'original' }),
     useWork: select => select({ rooms: { original: roomWork, 'part-two': [{ botId: 'wrong-room' }] } }),
     actions: { beginVisit: id => visits.push(['begin', id]), endVisit: id => visits.push(['end', id]) },
-    renderFactorySlot: (name, props) => { factory.push({ name, ...props }); return 'shared conversation' },
+    renderSlot, renderFactorySlot: (name, props) => { factory.push({ name, ...props }); return 'shared conversation' },
   })
-  const [island, conversation, activity] = tree.props.children[0].props.children
+  const [island, conversation, activity] = tree.props.children[0].props.children.filter(Boolean)
   assert.equal(island.type.name, 'GoalIsland')
   assert.equal(island.props.room.id, 'original')
   assert.equal(island.props.composing, true)
@@ -245,7 +247,7 @@ test('the embedded conversation keeps its React identity when the goal editor op
   const render = composing => BotConversation({ sessionId: room.id,
     useRoster: select => select({ byId: {}, roomsById: { room } }),
     useUi: select => select(composing ? { goalCompose: room.id } : {}), actions: {},
-    renderFactorySlot: () => h('native-composer', { draft: 'keep this draft' }),
+    renderSlot, renderFactorySlot: () => h('native-composer', { draft: 'keep this draft' }),
   }).props.children[0].props.children.find(node => node?.props?.key === 'conversation')
   const closed = render(false), open = render(true)
   assert.equal(closed.type, open.type)

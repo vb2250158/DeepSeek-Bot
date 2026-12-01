@@ -39,7 +39,7 @@ test('real Core child Agents inherit only their live Bot owner for Schedule acce
     async *stream() { await finished.promise; yield { type: 'finish', reason: { kind: 'stop' } } }
   }
   const { default: WorkingDirectory } = await import('@deepseek-ai/dsh-working-directory')
-  const executor = await import('@deepseek-ai/dsh-tool-executor-native')
+  const executor = await import('@deepseek-ai/dsh-tool-registry-native')
   for (const plugin of [LlmRuntime, SessionStore, SessionProjectionRegistry, SystemPrompt, ToolRuntime, executor, AgentRegistry, FsLocal, WorkingDirectory]) await ctx.plugin(plugin)
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['owner-schedule-fixture'], new Model())

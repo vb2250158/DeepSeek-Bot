@@ -2313,6 +2313,7 @@ Object.assign(ZH, HOST_ZH)
 // Fork features supplement only keys absent from the upstream locale dictionaries.
 const SUPPLEMENTAL_COPY = {
   ja: {
+    'Applies to this Bot’s chats and tasks. A group preset takes priority in that group.': 'この Bot のチャットとタスクに適用されます。グループでプリセットが指定されている場合は、そちらが優先されます。',
     'Bot chat': 'Bot とのチャット',
     'No matching Bots': '一致する Bot はありません',
     'All Bots are already members': 'すべての Bot がすでに参加しています',
@@ -2399,6 +2400,7 @@ const SUPPLEMENTAL_COPY = {
     'Window end': '時間枠の終了',
   },
   ko: {
+    'Applies to this Bot’s chats and tasks. A group preset takes priority in that group.': '이 Bot의 채팅과 작업에 적용됩니다. 그룹에 프리셋이 설정되어 있으면 해당 그룹에서는 그룹 프리셋이 우선됩니다.',
     'Bot chat': 'Bot 대화',
     'No matching Bots': '일치하는 Bot이 없습니다',
     'All Bots are already members': '모든 Bot이 이미 참여 중입니다',
@@ -2485,6 +2487,7 @@ const SUPPLEMENTAL_COPY = {
     'Window end': '시간 구간 종료',
   },
   es: {
+    'Applies to this Bot’s chats and tasks. A group preset takes priority in that group.': 'Se aplica a los chats y las tareas de este Bot. Si un grupo tiene un ajuste preestablecido, se usa el del grupo.',
     'Bot chat': 'Chat con el Bot',
     'No matching Bots': 'No hay Bots coincidentes',
     'All Bots are already members': 'Todos los Bots ya son miembros',
@@ -2571,6 +2574,7 @@ const SUPPLEMENTAL_COPY = {
     'Window end': 'Fin del intervalo',
   },
   fr: {
+    'Applies to this Bot’s chats and tasks. A group preset takes priority in that group.': 'S’applique aux conversations et aux tâches de ce Bot. Si un groupe a son propre préréglage, celui-ci est prioritaire dans ce groupe.',
     'Bot chat': 'Discussion avec le Bot',
     'No matching Bots': 'Aucun Bot correspondant',
     'All Bots are already members': 'Tous les Bots sont déjà membres',
@@ -2657,6 +2661,7 @@ const SUPPLEMENTAL_COPY = {
     'Window end': 'Fin de la plage',
   },
   de: {
+    'Applies to this Bot’s chats and tasks. A group preset takes priority in that group.': 'Gilt für die Chats und Aufgaben dieses Bots. Hat eine Gruppe eine eigene Voreinstellung, hat diese in der Gruppe Vorrang.',
     'Bot chat': 'Bot-Chat',
     'No matching Bots': 'Keine passenden Bots',
     'All Bots are already members': 'Alle Bots sind bereits Mitglieder',

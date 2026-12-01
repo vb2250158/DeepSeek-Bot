@@ -17421,6 +17421,7 @@ var HOST_ZH = {
 Object.assign(ZH, HOST_ZH);
 var SUPPLEMENTAL_COPY = {
   ja: {
+    "Applies to this Bot’s chats and tasks. A group preset takes priority in that group.": "この Bot のチャットとタスクに適用されます。グループでプリセットが指定されている場合は、そちらが優先されます。",
     "Bot chat": "Bot とのチャット",
     "No matching Bots": "一致する Bot はありません",
     "All Bots are already members": "すべての Bot がすでに参加しています",
@@ -17507,6 +17508,7 @@ var SUPPLEMENTAL_COPY = {
     "Window end": "時間枠の終了"
   },
   ko: {
+    "Applies to this Bot’s chats and tasks. A group preset takes priority in that group.": "이 Bot의 채팅과 작업에 적용됩니다. 그룹에 프리셋이 설정되어 있으면 해당 그룹에서는 그룹 프리셋이 우선됩니다.",
     "Bot chat": "Bot 대화",
     "No matching Bots": "일치하는 Bot이 없습니다",
     "All Bots are already members": "모든 Bot이 이미 참여 중입니다",
@@ -17593,6 +17595,7 @@ var SUPPLEMENTAL_COPY = {
     "Window end": "시간 구간 종료"
   },
   es: {
+    "Applies to this Bot’s chats and tasks. A group preset takes priority in that group.": "Se aplica a los chats y las tareas de este Bot. Si un grupo tiene un ajuste preestablecido, se usa el del grupo.",
     "Bot chat": "Chat con el Bot",
     "No matching Bots": "No hay Bots coincidentes",
     "All Bots are already members": "Todos los Bots ya son miembros",
@@ -17679,6 +17682,7 @@ var SUPPLEMENTAL_COPY = {
     "Window end": "Fin del intervalo"
   },
   fr: {
+    "Applies to this Bot’s chats and tasks. A group preset takes priority in that group.": "S’applique aux conversations et aux tâches de ce Bot. Si un groupe a son propre préréglage, celui-ci est prioritaire dans ce groupe.",
     "Bot chat": "Discussion avec le Bot",
     "No matching Bots": "Aucun Bot correspondant",
     "All Bots are already members": "Tous les Bots sont déjà membres",
@@ -17765,6 +17769,7 @@ var SUPPLEMENTAL_COPY = {
     "Window end": "Fin de la plage"
   },
   de: {
+    "Applies to this Bot’s chats and tasks. A group preset takes priority in that group.": "Gilt für die Chats und Aufgaben dieses Bots. Hat eine Gruppe eine eigene Voreinstellung, hat diese in der Gruppe Vorrang.",
     "Bot chat": "Bot-Chat",
     "No matching Bots": "Keine passenden Bots",
     "All Bots are already members": "Alle Bots sind bereits Mitglieder",
@@ -21012,7 +21017,6 @@ function rabiDailyTimes(schedule) {
 
 // src/client/schedules.js
 var import_react13 = require("react");
-var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
 var POLL_MS = 3e4;
 var shared = null;
 var listeners = /* @__PURE__ */ new Set();
@@ -21258,7 +21262,7 @@ function ScheduleRunSettings({ entry, bot, roster, sessionId, actions, close }) 
     };
   }, [entry.id, entry.title, entry.prompt, entry.rabi, bot?.id, sessionId, actions]);
   return (0, import_react13.createElement)(
-    import_dsh_client_ui_primitives2.Modal,
+    import_dsh_client_ui_primitives.Modal,
     { open: true, title: t("Task settings"), closeLabel: t("Close Chat"), onClose: close },
     result === null ? (0, import_react13.createElement)("p", { role: "status" }, t("Loading…")) : result.error ? (0, import_react13.createElement)("p", { role: "alert" }, result.error) : result.native ? (0, import_react13.createElement)(TaskRow, { task: result.task, actions, roster, onView: close, initiallyExpanded: true }) : result.task.editable === false ? (0, import_react13.createElement)(TaskRow, { task: result.task, actions, roster, onView: close, initiallyExpanded: true }) : (0, import_react13.createElement)(RabiScheduleForm, { bot, actions, task: result.task, revision: result.revision, roles: result.roles, onDone: close, onCancel: close })
   );
@@ -21344,8 +21348,8 @@ function RabiSchedules({ bot, actions, tasks = [], roster, summary = false }) {
       (0, import_react13.createElement)(
         "div",
         { className: "bt-rabi-task-actions" },
-        summary ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", onClick: () => actions.openSettings("schedules", "bot:" + bot.id) }, t("Show all")) : null,
-        (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", disabled: !value || pending || opening, onClick: () => void openEditor() }, (0, import_react13.createElement)(PlusIcon), t("New task"))
+        summary ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", onClick: () => actions.openSettings("schedules", "bot:" + bot.id) }, t("Show all")) : null,
+        (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", disabled: !value || pending || opening, onClick: () => void openEditor() }, (0, import_react13.createElement)(PlusIcon), t("New task"))
       )
     ),
     !value && !error ? (0, import_react13.createElement)("div", { className: "bt-mem-skel", "aria-label": t("Loading…") }, (0, import_react13.createElement)("span"), (0, import_react13.createElement)("span")) : null,
@@ -21362,7 +21366,7 @@ function RabiSchedules({ bot, actions, tasks = [], roster, summary = false }) {
       onDone: () => setEditing(null),
       onCancel: () => setEditing(null)
     }) : null,
-    value?.nextCursor ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", disabled: pending, onClick: () => void store.more(scope) }, t("Load more")) : null,
+    value?.nextCursor ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", disabled: pending, onClick: () => void store.more(scope) }, t("Load more")) : null,
     (0, import_react13.createElement)("div", { className: summary ? "bt-task-list" : "bt-set-card" }, all.map((task) => task.source === "rabi" ? (0, import_react13.createElement)(RabiScheduleRow, { key: `rabi:${task.id}`, task, bot, actions, summary, onView: refresh, onEdit: () => void openEditor(task) }) : summary ? (0, import_react13.createElement)(
       "button",
       { key: `${task.source ?? "dsh"}:${task.id}`, type: "button", className: "bt-task-line", onClick: () => actions.openSettings("schedules", `bot:${bot.id}`) },
@@ -21392,7 +21396,7 @@ function RabiPendingWrite({ entry, actions }) {
     { className: "bt-set-card bt-rabi-pending", role: "alert" },
     (0, import_react13.createElement)("span", null, entry.operation.body.title ?? t("Scheduled task")),
     (0, import_react13.createElement)("span", { className: "bt-set-hint" }, error || t("This operation needs confirmation. Retry the original request.")),
-    (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { disabled: busy, onClick: () => void retry() }, t("Retry"))
+    (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { disabled: busy, onClick: () => void retry() }, t("Retry"))
   );
 }
 function RabiScheduleRow({ task, bot, actions, onView, onEdit, summary }) {
@@ -21471,7 +21475,7 @@ function RabiScheduleRow({ task, bot, actions, onView, onEdit, summary }) {
         "div",
         { className: "bt-rabi-task-main" },
         (0, import_react13.createElement)(
-          import_dsh_client_ui_primitives2.Button,
+          import_dsh_client_ui_primitives.Button,
           { variant: "ghost", className: "bt-rabi-task-copy", onClick: onEdit, disabled: locked, "aria-label": task.title },
           (0, import_react13.createElement)("span", { className: "bt-task-title" }, task.title),
           (0, import_react13.createElement)(
@@ -21487,17 +21491,17 @@ function RabiScheduleRow({ task, bot, actions, onView, onEdit, summary }) {
             )
           )
         ),
-        togglePending && retained && (!activity || activity.retrying) ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-retry", disabled: Boolean(activity), onClick: () => void run2() }, t(requested ? "Retry resume" : "Retry pause")) : null
+        togglePending && retained && (!activity || activity.retrying) ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-retry", disabled: Boolean(activity), onClick: () => void run2() }, t(requested ? "Retry resume" : "Retry pause")) : null
       ),
       (0, import_react13.createElement)(
         "div",
         { className: "bt-rabi-task-actions" },
-        (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Switch, { checked: togglePending ? requested : task.status === "active", disabled: locked, label: t("Activate {name}", { name: task.title }), describedBy: statusId, onChange: (enabled) => void run2("rabi-schedule-toggle", enabled) }),
-        !summary ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", size: "sm", disabled: locked, onClick: onEdit, "aria-label": t("Edit task") }, (0, import_react13.createElement)(PencilIcon)) : null,
-        !summary ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-delete", disabled: locked, onClick: () => confirming ? void run2("rabi-schedule-delete") : setConfirming(true), "aria-label": t("Delete task") }, confirming ? t("Click again to delete") : (0, import_react13.createElement)(TrashIcon)) : null
+        (0, import_react13.createElement)(import_dsh_client_ui_primitives.Switch, { checked: togglePending ? requested : task.status === "active", disabled: locked, label: t("Activate {name}", { name: task.title }), describedBy: statusId, onChange: (enabled) => void run2("rabi-schedule-toggle", enabled) }),
+        !summary ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", disabled: locked, onClick: onEdit, "aria-label": t("Edit task") }, (0, import_react13.createElement)(PencilIcon)) : null,
+        !summary ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-delete", disabled: locked, onClick: () => confirming ? void run2("rabi-schedule-delete") : setConfirming(true), "aria-label": t("Delete task") }, confirming ? t("Click again to delete") : (0, import_react13.createElement)(TrashIcon)) : null
       )
     ),
-    !togglePending && !toggleFailed && (error || retained) ? (0, import_react13.createElement)("div", { role: "alert", className: "bt-error" }, error?.message || t("This operation needs confirmation. Retry the original request."), retained ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { disabled: Boolean(activity), onClick: () => void run2() }, t("Retry")) : null) : null
+    !togglePending && !toggleFailed && (error || retained) ? (0, import_react13.createElement)("div", { role: "alert", className: "bt-error" }, error?.message || t("This operation needs confirmation. Retry the original request."), retained ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(activity), onClick: () => void run2() }, t("Retry")) : null) : null
   );
 }
 function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, onCancel, roster, onTarget }) {
@@ -21582,27 +21586,27 @@ function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, on
       setBusy(false);
     }
   };
-  const input = (label, value, change, extra = {}) => (0, import_react13.createElement)("label", { className: "bt-rabi-task-field" }, (0, import_react13.createElement)("span", null, t(label)), (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Input, { value, disabled: locked, onChange: (event) => change(event.target.value), ...extra }));
+  const input = (label, value, change, extra = {}) => (0, import_react13.createElement)("label", { className: "bt-rabi-task-field" }, (0, import_react13.createElement)("span", null, t(label)), (0, import_react13.createElement)(import_dsh_client_ui_primitives.Input, { value, disabled: locked, onChange: (event) => change(event.target.value), ...extra }));
   return (0, import_react13.createElement)(
-    import_dsh_client_ui_primitives2.Modal,
+    import_dsh_client_ui_primitives.Modal,
     { open: true, title: `${bot.name} · ${t(task ? "Edit task" : "New task")} · Rabi`, closeLabel: t("Close"), onClose: busy ? () => {
     } : onCancel, className: "bt-rabi-task-dialog", contentClassName: "bt-rabi-task-content" },
     (0, import_react13.createElement)(
       "form",
       { className: "bt-rabi-task-form", onSubmit: (event) => void submit(event) },
-      onTarget ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Menu, {
+      onTarget ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Menu, {
         open: choosing,
         portal: true,
         onClose: () => setChoosing(false),
         selectedId: bot.id,
-        anchor: (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", disabled: locked, onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
+        anchor: (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", disabled: locked, onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
         items: [...roster.bots, ...roster.rooms].map((item) => ({ id: item.id, label: item.name })),
         onSelect: (id) => {
           setChoosing(false);
           onTarget(id);
         }
       }) : null,
-      !task ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Menu, { open: choosingRole, portal: true, onClose: () => setChoosingRole(false), selectedId: sourceRoleId, anchor: (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", disabled: locked, onClick: () => setChoosingRole(true) }, t("Store rule in Rabi role"), " · ", roles.find((role) => role.id === sourceRoleId)?.name ?? (sourceRoleId || t("Choose a role"))), items: roles.map((role) => ({ id: role.id, label: role.name })), onSelect: (id) => {
+      !task ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Menu, { open: choosingRole, portal: true, onClose: () => setChoosingRole(false), selectedId: sourceRoleId, anchor: (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", disabled: locked, onClick: () => setChoosingRole(true) }, t("Store rule in Rabi role"), " · ", roles.find((role) => role.id === sourceRoleId)?.name ?? (sourceRoleId || t("Choose a role"))), items: roles.map((role) => ({ id: role.id, label: role.name })), onSelect: (id) => {
         setSourceRoleId(id);
         setExpectedRevision(void 0);
         setChoosingRole(false);
@@ -21612,15 +21616,15 @@ function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, on
         "div",
         { className: "bt-rabi-task-field" },
         (0, import_react13.createElement)("span", null, t("What to do")),
-        locked ? (0, import_react13.createElement)("div", { className: "bt-rabi-document" }, message) : (0, import_react13.createElement)(import_dsh_client_ui_primitives2.InlineEditor, { value: message, label: t("What to do"), onChange: setMessage, onSave: () => void submit(), onCancel })
+        locked ? (0, import_react13.createElement)("div", { className: "bt-rabi-document" }, message) : (0, import_react13.createElement)(import_dsh_client_ui_primitives.InlineEditor, { value: message, label: t("What to do"), onChange: setMessage, onSave: () => void submit(), onCancel })
       ),
       task?.template && task.actionType !== "run_script" ? (0, import_react13.createElement)(
         "div",
         { className: "bt-rabi-task-field" },
         (0, import_react13.createElement)("span", null, t("Instructions template")),
-        locked ? (0, import_react13.createElement)("div", { className: "bt-rabi-document" }, template) : (0, import_react13.createElement)(import_dsh_client_ui_primitives2.InlineEditor, { value: template, label: t("Instructions template"), onChange: setTemplate, onSave: () => void submit(), onCancel })
+        locked ? (0, import_react13.createElement)("div", { className: "bt-rabi-document" }, template) : (0, import_react13.createElement)(import_dsh_client_ui_primitives.InlineEditor, { value: template, label: t("Instructions template"), onChange: setTemplate, onSave: () => void submit(), onCancel })
       ) : null,
-      (0, import_react13.createElement)("div", { className: "bt-rabi-task-kinds" }, [["daily_time", "Every day"], ["interval", "Repeat"], ["once_at", "Once"]].map(([value, label]) => (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { key: value, type: "button", disabled: locked, "aria-pressed": kind === value, onClick: () => setKind(value) }, t(label)))),
+      (0, import_react13.createElement)("div", { className: "bt-rabi-task-kinds" }, [["daily_time", "Every day"], ["interval", "Repeat"], ["once_at", "Once"]].map(([value, label]) => (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { key: value, type: "button", disabled: locked, "aria-pressed": kind === value, onClick: () => setKind(value) }, t(label)))),
       kind === "daily_time" ? (0, import_react13.createElement)(
         "div",
         { className: "bt-rabi-task-field" },
@@ -21628,18 +21632,18 @@ function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, on
           "div",
           { key: index, className: "bt-rabi-task-field" },
           input("Time", time, (value) => setTimes((current2) => current2.map((item, position) => position === index ? value : item)), { placeholder: "09:00", "aria-label": t("Time {number}", { number: index + 1 }), required: true }),
-          times.length > 1 ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => current2.filter((_, position) => position !== index)), "aria-label": t("Remove time {number}", { number: index + 1 }) }, t("Remove time")) : null
+          times.length > 1 ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => current2.filter((_, position) => position !== index)), "aria-label": t("Remove time {number}", { number: index + 1 }) }, t("Remove time")) : null
         )),
-        (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => [...current2, "09:00"]) }, (0, import_react13.createElement)(PlusIcon), t("Add time")),
+        (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => [...current2, "09:00"]) }, (0, import_react13.createElement)(PlusIcon), t("Add time")),
         (0, import_react13.createElement)("span", { className: "bt-set-hint" }, t("Duplicate times are combined when saved."))
       ) : null,
       kind === "once_at" ? input("Date and time", at, setAt, { placeholder: "2030-01-01T09:00:00", required: true }) : null,
       kind === "interval" ? (0, import_react13.createElement)(import_react13.Fragment, null, input("Interval in seconds", seconds, setSeconds, { type: "number", min: 1, required: true }), input("Window start", windowStart, setWindowStart, { placeholder: "09:00" }), input("Window end", windowEnd, setWindowEnd, { placeholder: "20:30" })) : null,
-      (0, import_react13.createElement)("label", { className: "bt-rabi-task-enabled" }, t("Enabled in Rabi"), (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Switch, { checked: enabled, label: t("Enabled in Rabi"), disabled: locked, onChange: setEnabled })),
+      (0, import_react13.createElement)("label", { className: "bt-rabi-task-enabled" }, t("Enabled in Rabi"), (0, import_react13.createElement)(import_dsh_client_ui_primitives.Switch, { checked: enabled, label: t("Enabled in Rabi"), disabled: locked, onChange: setEnabled })),
       (0, import_react13.createElement)("p", { className: "bt-set-hint" }, t("Times use the Rabi host time zone.")),
       conflict ? (0, import_react13.createElement)("div", { className: "bt-set-card" }, t("Current rule in Rabi. Review before saving your edits."), (0, import_react13.createElement)("p", null, conflict.title), (0, import_react13.createElement)("p", null, conflict.message), (0, import_react13.createElement)("p", null, conflict.template), conflict.schedule ? timingText(conflict) : null) : null,
       error || operation.current ? (0, import_react13.createElement)("p", { role: "alert", className: "bt-error" }, error || t("This operation needs confirmation. Retry the original request.")) : null,
-      (0, import_react13.createElement)("div", { className: "bt-actions" }, (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", disabled: busy, onClick: onCancel }, t("Cancel")), (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { type: "submit", disabled: busy || !title.trim(), variant: "primary" }, t(operation.current && error ? "Retry" : "Save")))
+      (0, import_react13.createElement)("div", { className: "bt-actions" }, (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", disabled: busy, onClick: onCancel }, t("Cancel")), (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { type: "submit", disabled: busy || !title.trim(), variant: "primary" }, t(operation.current && error ? "Retry" : "Save")))
     )
   );
 }
@@ -21657,12 +21661,12 @@ function NewRabiSchedule({ bot, roster, actions, onTarget, onCancel }) {
   if (!setup) return (0, import_react13.createElement)(
     "div",
     { role: error ? "alert" : "status", className: error ? "bt-error" : "bt-set-hint" },
-    (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Menu, {
+    (0, import_react13.createElement)(import_dsh_client_ui_primitives.Menu, {
       open: choosing,
       portal: true,
       onClose: () => setChoosing(false),
       selectedId: bot.id,
-      anchor: (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
+      anchor: (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
       items: [...roster.bots, ...roster.rooms].map((item) => ({ id: item.id, label: item.name })),
       onSelect: (id) => {
         setChoosing(false);
@@ -21670,8 +21674,8 @@ function NewRabiSchedule({ bot, roster, actions, onTarget, onCancel }) {
       }
     }),
     error || t("Loading…"),
-    error ? (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { onClick: () => void load() }, t("Retry")) : null,
-    (0, import_react13.createElement)(import_dsh_client_ui_primitives2.Button, { onClick: onCancel }, t("Cancel"))
+    error ? (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { onClick: () => void load() }, t("Retry")) : null,
+    (0, import_react13.createElement)(import_dsh_client_ui_primitives.Button, { onClick: onCancel }, t("Cancel"))
   );
   return (0, import_react13.createElement)(RabiScheduleForm, { bot, roster, actions, roles: setup.roles, onTarget, onCancel, onDone: onCancel });
 }
@@ -22275,7 +22279,7 @@ function InstallRow({ install, Row: Row4 }) {
   );
 }
 var providerWorks = (provider) => provider.state === "ready" || provider.state === "loading";
-function ComputerPage({ roster, actions, run: run2, Section: Section2, Row: Row4, Switch: Switch4 }) {
+function ComputerPage({ roster, actions, run: run2, Section: Section2, Row: Row4, Switch: Switch3 }) {
   const computer = roster.computer ?? { enabled: false };
   const [system, setSystem] = (0, import_react15.useState)(null);
   const provider = computer.provider ?? { state: computer.enabled ? "loading" : "off" };
@@ -22306,7 +22310,7 @@ function ComputerPage({ roster, actions, run: run2, Section: Section2, Row: Row4
       (0, import_react15.createElement)(
         Row4,
         { label: t("Let Bots use the computer") },
-        Switch4 === void 0 ? null : (0, import_react15.createElement)(Switch4, { label: t("Let Bots use the computer"), on: computer.enabled === true, onChange: (on) => run2(actions.computerSetEnabled(on)) })
+        Switch3 === void 0 ? null : (0, import_react15.createElement)(Switch3, { label: t("Let Bots use the computer"), on: computer.enabled === true, onChange: (on) => run2(actions.computerSetEnabled(on)) })
       )
     ),
     computer.enabled ? (0, import_react15.createElement)(
@@ -22864,7 +22868,6 @@ var AVATAR_LIBRARY_CSS = `
 
 // src/client/rabi-workspace.js
 var import_react17 = require("react");
-var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
 var RESOURCES = [["memory", "Memory"], ["plans", "Plans"], ["skills", "Role skills"], ["persona", "Persona"]];
 var MEMORY = [["recent", "Recent memory"], ["consolidated", "Consolidated memory"], ["archived", "Archived memory"]];
 function Resource({ bot, actions, resource, kind, itemId, open, back, label }) {
@@ -22883,7 +22886,7 @@ function Resource({ bot, actions, resource, kind, itemId, open, back, label }) {
     "section",
     { className: "bt-rabi-resource", "aria-label": t(label), "aria-busy": pending },
     label && resource === "memory" && !itemId ? (0, import_react17.createElement)("h3", { className: "bt-section-title" }, t(label)) : null,
-    itemId ? (0, import_react17.createElement)(import_dsh_client_ui_primitives3.Button, { onClick: back }, t("Back")) : null,
+    itemId ? (0, import_react17.createElement)(import_dsh_client_ui_primitives.Button, { onClick: back }, t("Back")) : null,
     error ? (0, import_react17.createElement)("p", { className: "bt-error", role: "alert" }, hostText(error.message)) : null,
     view && pending ? (0, import_react17.createElement)("span", { className: "bt-rabi-updating", role: "status" }, t("Updating…")) : null,
     view && error && updatedAt ? (0, import_react17.createElement)("span", { className: "bt-set-hint" }, t("Showing saved view from {time}", { time: new Date(updatedAt).toLocaleTimeString() })) : null,
@@ -22898,9 +22901,9 @@ function Resource({ bot, actions, resource, kind, itemId, open, back, label }) {
         "div",
         { className: "bt-set-row", key: item.id },
         (0, import_react17.createElement)("span", { className: "bt-set-copy" }, (0, import_react17.createElement)("span", null, item.title ?? item.id), item.summary ? (0, import_react17.createElement)("span", { className: "bt-set-hint" }, item.summary) : null, item.status ? (0, import_react17.createElement)("span", { className: "bt-set-hint" }, item.status) : null),
-        kind === "archived" ? null : (0, import_react17.createElement)(import_dsh_client_ui_primitives3.Button, { onClick: () => open({ itemId: item.id, kind }) }, t("View"))
+        kind === "archived" ? null : (0, import_react17.createElement)(import_dsh_client_ui_primitives.Button, { onClick: () => open({ itemId: item.id, kind }) }, t("View"))
       ))) : !detail && !text ? (0, import_react17.createElement)("p", { className: "bt-set-hint" }, t("No items in Rabi.")) : null,
-      view.nextCursor ? (0, import_react17.createElement)(import_dsh_client_ui_primitives3.Button, { disabled: pending, onClick: () => void store.more(scope) }, t("Load more")) : null
+      view.nextCursor ? (0, import_react17.createElement)(import_dsh_client_ui_primitives.Button, { disabled: pending, onClick: () => void store.more(scope) }, t("Load more")) : null
     ) : null
   );
 }
@@ -22930,7 +22933,7 @@ function RabiWorkspace({ bot, actions }) {
   );
 }
 function RabiWorkspaceDialog({ bot, actions }) {
-  return (0, import_react17.createElement)(import_dsh_client_ui_primitives3.Modal, { open: true, title: `${bot.name} · Rabi`, closeLabel: t("Close"), onClose: actions.closeMemory, className: "bt-rabi-dialog" }, (0, import_react17.createElement)(RabiWorkspace, { bot, actions }));
+  return (0, import_react17.createElement)(import_dsh_client_ui_primitives.Modal, { open: true, title: `${bot.name} · Rabi`, closeLabel: t("Close"), onClose: actions.closeMemory, className: "bt-rabi-dialog" }, (0, import_react17.createElement)(RabiWorkspace, { bot, actions }));
 }
 
 // src/client/memory-panel.js
@@ -33036,7 +33039,7 @@ function ServicesForm({
   onOpenPlugins,
   Section: Section2,
   Row: Row4,
-  Switch: Switch4,
+  Switch: Switch3,
   Segmented: Segmented3
 }) {
   const prefs = { ...DEFAULTS, ...status?.preferences };
@@ -33087,7 +33090,7 @@ function ServicesForm({
       (0, import_react38.createElement)(Row4, {
         label: t("Use DeepSeek to read images and documents"),
         hint: t("Bots upload selected files to DeepSeek for text recognition; local Office editing is unchanged.")
-      }, (0, import_react38.createElement)(Switch4, {
+      }, (0, import_react38.createElement)(Switch3, {
         label: t("Use DeepSeek to read images and documents"),
         on: prefs.ocr === true,
         disabled: busy || !ready,
@@ -33141,7 +33144,7 @@ function ServicesForm({
     )
   );
 }
-function DeepSeekServicesPage({ actions, run: run2, Section: Section2, Row: Row4, Switch: Switch4, Segmented: Segmented3 }) {
+function DeepSeekServicesPage({ actions, run: run2, Section: Section2, Row: Row4, Switch: Switch3, Segmented: Segmented3 }) {
   const [status, setStatus] = (0, import_react38.useState)(null);
   const [selection, setSelection] = (0, import_react38.useState)(null);
   const [busy, setBusy] = (0, import_react38.useState)(false);
@@ -33227,7 +33230,7 @@ function DeepSeekServicesPage({ actions, run: run2, Section: Section2, Row: Row4
       },
       Section: Section2,
       Row: Row4,
-      Switch: Switch4,
+      Switch: Switch3,
       Segmented: Segmented3
     })
   );
@@ -35188,7 +35191,6 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, hasAdvancedM
 
 // src/client/rabi-computers.js
 var import_react46 = require("react");
-var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
 function RabiComputersPage({ roster, actions, onDisconnected }) {
   const [status, setStatus] = (0, import_react46.useState)(null);
   const [computers, setComputers] = (0, import_react46.useState)([]);
@@ -35257,7 +35259,7 @@ function RabiComputersPage({ roster, actions, onDisconnected }) {
           (0, import_react46.createElement)("span", null, t("Allow all Bots to use remote computers")),
           (0, import_react46.createElement)("span", { className: "bt-set-hint" }, t("Computer access is authorized in Rabi."))
         ),
-        (0, import_react46.createElement)(import_dsh_client_ui_primitives4.Switch, { label: t("Allow all Bots to use remote computers"), checked: enabled, disabled: busy, onChange: (value) => void toggle(value) })
+        (0, import_react46.createElement)(import_dsh_client_ui_primitives.Switch, { label: t("Allow all Bots to use remote computers"), checked: enabled, disabled: busy, onChange: (value) => void toggle(value) })
       ))
     ),
     status?.available === false ? (0, import_react46.createElement)("p", { className: "bt-set-hint" }, t("Install and configure dsh-rabiroute-agent on the controller first.")) : null,
@@ -35265,7 +35267,7 @@ function RabiComputersPage({ roster, actions, onDisconnected }) {
       "div",
       { role: "alert" },
       (0, import_react46.createElement)("p", { className: "bt-error" }, t(error)),
-      (0, import_react46.createElement)(import_dsh_client_ui_primitives4.Button, { disabled: listing || busy, onClick: () => void refresh() }, t("Retry"))
+      (0, import_react46.createElement)(import_dsh_client_ui_primitives.Button, { disabled: listing || busy, onClick: () => void refresh() }, t("Retry"))
     ) : null,
     enabled && status?.available ? (0, import_react46.createElement)(
       "section",
@@ -35274,7 +35276,7 @@ function RabiComputersPage({ roster, actions, onDisconnected }) {
         "div",
         { className: "bt-set-row" },
         (0, import_react46.createElement)("h3", { className: "bt-set-copy" }, t("Remote computers")),
-        (0, import_react46.createElement)(import_dsh_client_ui_primitives4.Button, { disabled: listing || !managementUrl, onClick: () => window.open(managementUrl, "_blank", "noopener,noreferrer") }, t("Manage computer access in Rabi"))
+        (0, import_react46.createElement)(import_dsh_client_ui_primitives.Button, { disabled: listing || !managementUrl, onClick: () => window.open(managementUrl, "_blank", "noopener,noreferrer") }, t("Manage computer access in Rabi"))
       ),
       (0, import_react46.createElement)(
         "div",
@@ -35294,7 +35296,6 @@ function RabiComputersPage({ roster, actions, onDisconnected }) {
 
 // src/client/rabi-connection.js
 var import_react47 = require("react");
-var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
 function RabiConnectionPage({ roster, actions }) {
   const [tab, setTab] = (0, import_react47.useState)("connection");
   const [status, setStatus] = (0, import_react47.useState)({ state: "checking", available: null, connected: false, personas: [] });
@@ -35399,8 +35400,8 @@ function RabiConnectionPage({ roster, actions }) {
           (0, import_react47.createElement)(
             "div",
             { className: "bt-rabi-actions" },
-            status.state === "stopped" && status.canStart ? (0, import_react47.createElement)(import_dsh_client_ui_primitives5.Button, { disabled: Boolean(busy), onClick: () => void run2("start", async (signal) => setStatus(await actions.rabiConnection("rabi-start", {}, signal))) }, t("Start Rabi")) : null,
-            !status.connected && !missing && status.state !== "checking" ? (0, import_react47.createElement)(import_dsh_client_ui_primitives5.Button, { disabled: checking || Boolean(busy) || status.available === false, onClick: () => void run2("connect", refresh) }, t(status.connected ? "Refresh personas" : status.state === "starting" ? "Retry connection" : "Connect local Rabi")) : null
+            status.state === "stopped" && status.canStart ? (0, import_react47.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(busy), onClick: () => void run2("start", async (signal) => setStatus(await actions.rabiConnection("rabi-start", {}, signal))) }, t("Start Rabi")) : null,
+            !status.connected && !missing && status.state !== "checking" ? (0, import_react47.createElement)(import_dsh_client_ui_primitives.Button, { disabled: checking || Boolean(busy) || status.available === false, onClick: () => void run2("connect", refresh) }, t(status.connected ? "Refresh personas" : status.state === "starting" ? "Retry connection" : "Connect local Rabi")) : null
           )
         )
       ),
@@ -35412,8 +35413,8 @@ function RabiConnectionPage({ roster, actions }) {
         (0, import_react47.createElement)(
           "div",
           { className: "bt-rabi-actions" },
-          (0, import_react47.createElement)(import_dsh_client_ui_primitives5.Button, { disabled: !status.repositoryUrl, onClick: () => window.open(status.repositoryUrl, "_blank", "noopener,noreferrer") }, t("Visit Rabi on GitHub")),
-          (0, import_react47.createElement)(import_dsh_client_ui_primitives5.Button, { disabled: Boolean(busy), onClick: () => void install() }, t("Ask Bot to install and configure"))
+          (0, import_react47.createElement)(import_dsh_client_ui_primitives.Button, { disabled: !status.repositoryUrl, onClick: () => window.open(status.repositoryUrl, "_blank", "noopener,noreferrer") }, t("Visit Rabi on GitHub")),
+          (0, import_react47.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(busy), onClick: () => void install() }, t("Ask Bot to install and configure"))
         )
       ) : null,
       status.state === "adapter-update" ? (0, import_react47.createElement)("p", { className: "bt-set-hint" }, t("Update dsh-rabiroute-agent to use Rabi startup and discovery.")) : null,
@@ -35429,7 +35430,7 @@ function RabiConnectionPage({ roster, actions }) {
           "div",
           { className: "bt-set-row" },
           (0, import_react47.createElement)("span", { className: "bt-set-hint" }, t("Persona, memory, plans and skills come from Rabi.")),
-          (0, import_react47.createElement)(import_dsh_client_ui_primitives5.Button, { disabled: Boolean(busy) || Boolean(error) || status.hooksReady !== true || status.personas.length === 0, onClick: () => void run2("all", async (signal) => {
+          (0, import_react47.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(busy) || Boolean(error) || status.hooksReady !== true || status.personas.length === 0, onClick: () => void run2("all", async (signal) => {
             setBatch(null);
             const value = await actions.rabiConnection("rabi-personas-import-all", {}, signal);
             if (!signal.aborted) setBatch(value.results);
@@ -35454,7 +35455,7 @@ function RabiConnectionPage({ roster, actions }) {
           (0, import_react47.createElement)(
             "div",
             { className: "bt-rabi-actions" },
-            persona.botId ? (0, import_react47.createElement)(import_dsh_client_ui_primitives5.Button, { disabled: Boolean(busy), onClick: () => actions.openSession(persona.botId) }, t("Open Bot")) : null,
+            persona.botId ? (0, import_react47.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(busy), onClick: () => actions.openSession(persona.botId) }, t("Open Bot")) : null,
             (0, import_react47.createElement)(Switch2, { on: persona.linked === true, label: t("Connect {name} automatically", { name: persona.name }), disabled: Boolean(busy) || status.hooksReady !== true, onChange: (on) => void run2(persona.id, async (signal) => {
               await actions.rabiConnection(on ? "rabi-persona-import" : "rabi-persona-unlink", on ? { roleId: persona.id } : { botId: persona.botId }, signal);
               await refresh(signal);
@@ -37571,6 +37572,7 @@ var SETTINGS_CHILDREN = {
   "settings.section": { kind: "list", scope: "root" },
   "settings.section.icon": { kind: "list", scope: "root", inline: true },
   "settings.onboarding": { kind: "list", scope: "root" },
+  "settings.general.group": { kind: "list", scope: "root" },
   "settings.general.item": { kind: "list", scope: "root" }
 };
 var SKIPPED_STEPS = /* @__PURE__ */ new Set(["welcome-notice"]);
@@ -38748,7 +38750,6 @@ var GROUP_LIBRARY_CSS = `
 // src/client/styles.js
 var SHELL_CSS = `
 ${GROUP_LIBRARY_CSS}
-body{--bt-im-telegram:#229ed9;--bt-im-weixin:#07c160;--bt-im-feishu:#3370ff;--bt-im-dingtalk:#1e88e5;--bt-im-wecom:#0082ef;--bt-im-qq:#e03e3e;--bt-im-discord:#5865f2;--bt-im-slack:#4a154b;--bt-im-mark-ink:#ffffff;--bt-qr-paper:#ffffff;--bt-qr-ink:#141414;--bt-ink:#141414;--bt-danger:#e02135;--bt-warn:#8a5a00;--bt-ink-2:rgba(20,20,20,.6);--bt-ink-3:rgba(20,20,20,.36);--bt-bubble:#eeeeee;--bt-sidebar:#f7f7f7;--bt-main:#fcfcfc;--bt-line:rgba(20,20,20,.08);--bt-line-2:rgba(20,20,20,.15);--bt-line-weak:rgba(20,20,20,.1);--bt-hover:rgba(119,119,119,.09);--bt-active:rgba(119,119,119,.17);--bt-card:#ffffff;--bt-accent:#4d6bfe;--bt-green:#00c972;--bt-star:#ff9800;--bt-user:#070707;--bt-user-ink:#fcfcfc;--bt-tag-bg:rgba(20,20,20,.06);--bt-tag-ink:rgba(20,20,20,.56);--bt-knob:#ffffff;--bt-glass-bg:color-mix(in srgb,var(--bt-main) 78%,transparent);--bt-glass-border:rgba(255,255,255,.72);--bt-glass-rim:rgba(20,20,20,.09);--bt-glass-shadow:0 8px 28px -6px rgba(0,0,0,.08),0 2px 6px -1px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.82);--bt-dialog-shadow:0 28px 90px -12px rgba(0,0,0,.22),0 8px 24px -4px rgba(0,0,0,.08),inset 0 1px 0 rgba(255,255,255,.78);--bt-card-shadow:0 1px 2px rgba(20,20,20,.03),inset 0 1px 0 rgba(255,255,255,.65);--bt-nav-thumb-bg:color-mix(in srgb,var(--bt-card) 82%,var(--bt-active));--bt-nav-thumb-shadow:0 1px 2px rgba(20,20,20,.06),inset 0 .5px 0 rgba(255,255,255,.8);--bt-select-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");--bt-accent-soft:color-mix(in srgb,var(--bt-accent) 14%,transparent);--bt-danger-soft:color-mix(in srgb,var(--bt-danger) 14%,transparent);--bt-danger-glow:color-mix(in srgb,var(--bt-danger) 24%,transparent);-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;--bt-font:var(--dsw-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif)}
 body{--bt-im-telegram:#229ed9;--bt-im-weixin:#07c160;--bt-im-feishu:#3370ff;--bt-im-dingtalk:#1e88e5;--bt-im-wecom:#0082ef;--bt-im-qq:#e03e3e;--bt-im-discord:#5865f2;--bt-im-slack:#4a154b;--bt-im-mark-ink:#ffffff;--bt-qr-paper:#ffffff;--bt-qr-ink:#141414;--bt-ink:#141414;--bt-danger:#e02135;--bt-warn:#8a5a00;--bt-ink-2:rgba(20,20,20,.6);--bt-ink-3:rgba(20,20,20,.36);--bt-bubble:#eeeeee;--bt-sidebar:#f7f7f7;--bt-main:#fcfcfc;--bt-line:rgba(20,20,20,.08);--bt-line-2:rgba(20,20,20,.15);--bt-line-weak:rgba(20,20,20,.1);--bt-hover:rgba(119,119,119,.09);--bt-active:rgba(119,119,119,.17);--bt-card:#ffffff;--bt-accent:#4d6bfe;--bt-green:#00c972;--bt-star:#ff9800;--bt-user:#070707;--bt-user-ink:#fcfcfc;--bt-tag-bg:rgba(20,20,20,.06);--bt-tag-ink:rgba(20,20,20,.56);--bt-knob:#ffffff;--bt-glass-bg:color-mix(in srgb,var(--bt-main) 78%,transparent);--bt-glass-border:rgba(255,255,255,.72);--bt-glass-rim:rgba(20,20,20,.09);--bt-glass-shadow:0 8px 28px -6px rgba(0,0,0,.08),0 2px 6px -1px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.82);--bt-island-rim:rgba(255,255,255,.92);--bt-island-shadow:0 22px 54px -16px rgba(15,23,42,.15),0 6px 20px -6px rgba(15,23,42,.07),0 0 0 .5px rgba(15,23,42,.08),inset 0 1px 0 rgba(255,255,255,1),inset 0 -1px 0 rgba(15,23,42,.04);--bt-island-sheen:linear-gradient(180deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,.06) 34%,transparent 60%);--bt-island-well:rgba(20,20,20,.045);--bt-island-well-focus:rgba(255,255,255,.92);--bt-island-btn:rgba(255,255,255,.75);--bt-island-btn-hover:rgba(20,20,20,.07);--bt-island-btn-shadow:0 2px 8px -2px rgba(0,0,0,.22);--bt-dialog-shadow:0 28px 90px -12px rgba(0,0,0,.22),0 8px 24px -4px rgba(0,0,0,.08),inset 0 1px 0 rgba(255,255,255,.78);--bt-card-shadow:0 1px 2px rgba(20,20,20,.03),inset 0 1px 0 rgba(255,255,255,.65);--bt-nav-thumb-bg:color-mix(in srgb,var(--bt-card) 82%,var(--bt-active));--bt-nav-thumb-shadow:0 1px 2px rgba(20,20,20,.06),inset 0 .5px 0 rgba(255,255,255,.8);--bt-select-arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");--bt-accent-soft:color-mix(in srgb,var(--bt-accent) 14%,transparent);--bt-danger-soft:color-mix(in srgb,var(--bt-danger) 14%,transparent);--bt-danger-glow:color-mix(in srgb,var(--bt-danger) 24%,transparent);-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;--bt-font:var(--dsw-font-family,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);--bt-mono:var(--dsh-font-mono,ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace)}
 /* iOS waits out a double-tap zoom on buttons; the plugin's own controls never zoom. */
 :is(.bt-tool,.bt-menu button,.bt-icon-btn,.bt-round,.bt-pill,.bt-account,.bt-set-row,.bt-settings-item,.bt-react-strip button,.bt-palette-row,.bt-palette-clear,.bt-tab,.bt-ptab,.bt-ptab-x,.bt-bcard-x,.bt-plus,.bt-q-btn,.bt-q-fold,.bt-q-x,.bt-x,.bt-nc-send,.bt-send,.bt-soft,.bt-mini,.bt-side-send,.bt-shape,.bt-swatch,.bt-color,.bt-newchat,.bt-task-day,.bt-task-remove){touch-action:manipulation}
@@ -48750,7 +48751,6 @@ var MEMBER_CSS = `
 
 // src/client/group-members.js
 var import_react74 = require("react");
-var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
 function GroupMembers({ room: room3, roster, actions, useWork, run: run2 }) {
   const [adding, setAdding] = (0, import_react74.useState)(false);
   const [query, setQuery] = (0, import_react74.useState)("");
@@ -48808,7 +48808,7 @@ function GroupMembers({ room: room3, roster, actions, useWork, run: run2 }) {
           if (!busy) setAdding(false);
         }
       } },
-      (0, import_react74.createElement)(import_dsh_client_ui_primitives6.Input, { autoFocus: true, value: query, disabled: busy, placeholder: t("Search Bots"), "aria-label": t("Search Bots"), onChange: (event) => setQuery(event.target.value) }),
+      (0, import_react74.createElement)(import_dsh_client_ui_primitives.Input, { autoFocus: true, value: query, disabled: busy, placeholder: t("Search Bots"), "aria-label": t("Search Bots"), onChange: (event) => setQuery(event.target.value) }),
       matches3.length ? matches3.map((bot) => (0, import_react74.createElement)(
         "button",
         { key: bot.id, type: "button", className: "bt-member-name bt-group-pick", disabled: busy, onClick: () => void add(bot.id) },
@@ -48816,14 +48816,13 @@ function GroupMembers({ room: room3, roster, actions, useWork, run: run2 }) {
         (0, import_react74.createElement)("span", null, bot.name),
         (0, import_react74.createElement)(PlusIcon)
       )) : (0, import_react74.createElement)("p", { className: "bt-muted" }, t(outside.length ? "No matching Bots" : "All Bots are already members")),
-      (0, import_react74.createElement)(import_dsh_client_ui_primitives6.Button, { disabled: busy, onClick: () => setAdding(false) }, t("Cancel"))
-    ) : (0, import_react74.createElement)(import_dsh_client_ui_primitives6.Button, { disabled: Boolean(roster.readOnly), onClick: () => setAdding(true) }, (0, import_react74.createElement)(PlusIcon), t("Add member"))
+      (0, import_react74.createElement)(import_dsh_client_ui_primitives.Button, { disabled: busy, onClick: () => setAdding(false) }, t("Cancel"))
+    ) : (0, import_react74.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(roster.readOnly), onClick: () => setAdding(true) }, (0, import_react74.createElement)(PlusIcon), t("Add member"))
   );
 }
 
 // src/client/group-library.js
 var import_react75 = require("react");
-var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
 function GroupLibrary({ room: room3, roster, actions }) {
   const [view, setView] = (0, import_react75.useState)(null);
   const [document2, setDocument] = (0, import_react75.useState)(null);
@@ -48891,7 +48890,7 @@ function GroupLibrary({ room: room3, roster, actions }) {
     "div",
     { className: "bt-group-library", "aria-busy": busy },
     error ? (0, import_react75.createElement)("div", { className: "bt-error", role: "alert" }, hostText(error)) : null,
-    !view ? error ? (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { onClick: () => void run2(refresh) }, t("Retry")) : (0, import_react75.createElement)("div", { className: "bt-mem-skel", "aria-label": t("Loading…") }, (0, import_react75.createElement)("span"), (0, import_react75.createElement)("span")) : null,
+    !view ? error ? (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { onClick: () => void run2(refresh) }, t("Retry")) : (0, import_react75.createElement)("div", { className: "bt-mem-skel", "aria-label": t("Loading…") }, (0, import_react75.createElement)("span"), (0, import_react75.createElement)("span")) : null,
     view ? (0, import_react75.createElement)(
       "div",
       null,
@@ -48899,29 +48898,29 @@ function GroupLibrary({ room: room3, roster, actions }) {
       document2 ? (0, import_react75.createElement)(
         "div",
         { className: "bt-group-document" },
-        (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { onClick: () => setDocument(null) }, t("Back to library")),
+        (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { onClick: () => setDocument(null) }, t("Back to library")),
         (0, import_react75.createElement)("h3", null, document2.name),
         (0, import_react75.createElement)("pre", null, document2.text)
       ) : draft ? (0, import_react75.createElement)(
         "form",
         { className: "bt-group-add", onSubmit: save },
-        (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Input, { autoFocus: true, value: draft.name, "aria-label": t("File name"), placeholder: "notes.md", maxLength: 120, disabled: busy, onChange: (event) => setDraft({ ...draft, name: event.target.value }) }),
+        (0, import_react75.createElement)(import_dsh_client_ui_primitives.Input, { autoFocus: true, value: draft.name, "aria-label": t("File name"), placeholder: "notes.md", maxLength: 120, disabled: busy, onChange: (event) => setDraft({ ...draft, name: event.target.value }) }),
         (0, import_react75.createElement)("textarea", { className: "bt-bs-textarea", "aria-label": t("Document content"), value: draft.text, disabled: busy, rows: 10, onChange: (event) => setDraft({ ...draft, text: event.target.value }) }),
-        (0, import_react75.createElement)("div", { className: "bt-group-actions" }, (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { type: "button", disabled: busy, onClick: () => setDraft(null) }, t("Cancel")), (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { type: "submit", disabled: busy || !draft.name.trim() }, t("Save")))
+        (0, import_react75.createElement)("div", { className: "bt-group-actions" }, (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", disabled: busy, onClick: () => setDraft(null) }, t("Cancel")), (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { type: "submit", disabled: busy || !draft.name.trim() }, t("Save")))
       ) : (0, import_react75.createElement)(
         "div",
         null,
         (0, import_react75.createElement)(
           "div",
           { className: "bt-group-actions" },
-          (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { disabled: busy || Boolean(roster.readOnly), onClick: () => setDraft({ name: "", text: "" }) }, (0, import_react75.createElement)(PlusIcon), t("New document")),
-          (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { disabled: busy || Boolean(roster.readOnly), onClick: () => file.current?.click() }, t("Upload file")),
-          (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { disabled: busy, onClick: () => void run2(refresh) }, t("Refresh"))
+          (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { disabled: busy || Boolean(roster.readOnly), onClick: () => setDraft({ name: "", text: "" }) }, (0, import_react75.createElement)(PlusIcon), t("New document")),
+          (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { disabled: busy || Boolean(roster.readOnly), onClick: () => file.current?.click() }, t("Upload file")),
+          (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { disabled: busy, onClick: () => void run2(refresh) }, t("Refresh"))
         ),
         (0, import_react75.createElement)("input", { type: "file", hidden: true, ref: file, accept: ".md,.txt,.csv,.json,.yaml,.yml", onChange: (event) => void importFile(event) }),
         (0, import_react75.createElement)("p", { className: "bt-set-hint" }, t("UTF-8 text files · up to {size} KB", { size: Math.floor(view.maxBytes / 1024) })),
         view.files.length ? (0, import_react75.createElement)("div", { role: "list", className: "bt-members" }, view.files.map((item) => (0, import_react75.createElement)("button", { key: item.name, type: "button", className: "bt-member-name bt-group-pick", disabled: busy, onClick: () => read(item.name) }, item.name))) : (0, import_react75.createElement)("p", { className: "bt-muted" }, t("No group documents yet")),
-        view.nextCursor ? (0, import_react75.createElement)(import_dsh_client_ui_primitives7.Button, { disabled: busy, onClick: () => void run2(async () => {
+        view.nextCursor ? (0, import_react75.createElement)(import_dsh_client_ui_primitives.Button, { disabled: busy, onClick: () => void run2(async () => {
           const next = await actions.groupLibraryList(room3.id, view.nextCursor);
           setView({ ...next, files: [...view.files, ...next.files] });
         }) }, t("Load more")) : null

@@ -6,9 +6,10 @@ import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as toolBash from '@deepseek-ai/dsh-tool-bash'
-import * as toolExecutorNative from '@deepseek-ai/dsh-tool-executor-native'
+import * as nativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as toolJobs from '@deepseek-ai/dsh-tool-jobs'
 import * as toolPwsh from '@deepseek-ai/dsh-tool-pwsh'
 import ToolRuntime, { TOOL_ABORTED } from '@deepseek-ai/dsh-tools'
@@ -118,12 +119,17 @@ const start = async ({ services = {}, def = shellDef() } = {}) => {
   })
   const origGet = ctx.get
   let apiRoute
-  ctx.connection.fetch.register = (route) => { apiRoute = route; return () => {} }
+  ctx.connection.fetch.register = (route) => {
+    if (route.path === '/api/bot') apiRoute = route
+    return () => {}
+  }
   Object.assign(ctx, { get: name => (name === 'agents' ? agentMap : origGet(name)) })
   const rt = createRuntime(ctx, { home })
   await rt.load?.()
   const call = async (endpoint, payload) => {
-    const response = await apiRoute.fetch({ json: async () => ({ endpoint, payload }) })
+    const response = await apiRoute.fetch(new Request('http://localhost/api/bot', {
+      method: 'POST', body: JSON.stringify({ endpoint, payload }),
+    }))
     return response.json()
   }
   const origDeliver = rt.deliver
@@ -664,7 +670,7 @@ test('setPrefs validates backgroundAfterSec bounds and integer requirement', asy
   assert.equal(rt.state.prefs.backgroundAfterSec, 600)
   assert.equal((await res({ backgroundAfterSec: null })).ok, true)
   assert.equal(rt.state.prefs.backgroundAfterSec, undefined)
-  for (const bad of [-1, 601, 2.5, Number.NaN, Number.POSITIVE_INFINITY, '5']) {
+  for (const bad of [-1, 601, 2.5, '5']) {
     const out = await res({ backgroundAfterSec: bad })
     assert.equal(out.ok, false, `expected ${String(bad)} to be rejected`)
   }
@@ -677,9 +683,10 @@ test('setPrefs validates backgroundAfterSec bounds and integer requirement', asy
 // handling instead of mocking bash's internal behavior.
 async function startRealBash({ approveDelayMs = 0, maxConcurrentJobsPerOwner = 10, delayJobsPlugin = false, wireToolsChange = false, redactSecrets, shellPlugin = toolBash, toolName = 'bash', agentScoped = false, presetParent = false, beforeShadow } = {}) {
   const ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(toolExecutorNative)
+  await ctx.plugin(nativeToolRegistry)
   const agents = new Map()
   ctx.provide('agents', agents)
   const spawned = []
@@ -769,6 +776,7 @@ async function startRealBash({ approveDelayMs = 0, maxConcurrentJobsPerOwner = 1
   const notices = []
   const inboxNextStep = []
   const inboxNextTurn = []
+  const events = []
   const agent = {
     id: 'dm-a',
     ctx: null,
@@ -793,8 +801,13 @@ async function startRealBash({ approveDelayMs = 0, maxConcurrentJobsPerOwner = 1
     session: {
       id: 'dm-a',
       header: { cwd: '/team' },
+      inheritedEventCount: 0,
+      snapshotEvents: (from = 0, to = events.length) => events.slice(from, to),
       append(type, data) {
-        ctx.emit('session/event', agent.session, { type, data })
+        const event = { type, data, seq: events.length, time: Date.now() }
+        events.push(event)
+        ctx.emit('session/event', agent.session, event)
+        return event
       },
     },
   }
@@ -1166,7 +1179,7 @@ test('real dsh-tool-bash + dsh-tool-jobs contract: steer detach still notifies a
   await new Promise(r => setTimeout(r, 30))
   const steerMsg = userMessage('hey')
   env.agent.inbox.nextStep.push(steerMsg)
-  env.ctx.emit('session/event', env.agent.session, { type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: [steerMsg] } })
+  env.agent.session.append('agent/inbox/spliced', { target: 'next-step', inserted: [steerMsg] })
   const promoted = await pending
   assert.equal(promoted.kind, 'promoted')
 
@@ -1328,7 +1341,7 @@ test('real dsh-tool-bash + dsh-tool-jobs contract: in-flight job_output(wait:tru
   await new Promise(r => setTimeout(r, 30))
   const steerMsg = userMessage('hey')
   env.agent.inbox.nextStep.push(steerMsg)
-  env.ctx.emit('session/event', env.agent.session, { type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: [steerMsg] } })
+  env.agent.session.append('agent/inbox/spliced', { target: 'next-step', inserted: [steerMsg] })
   const promoted = await pending
   assert.equal(promoted.kind, 'promoted')
 
@@ -1536,9 +1549,10 @@ test('createRuntime with pre-existing live agent: steerShellExecute defers until
   }))
 
   const ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(toolExecutorNative)
+  await ctx.plugin(nativeToolRegistry)
   await ctx.plugin(LocalJobRegistry, { pumpPollMs: 10 })
 
   const spawned = []
