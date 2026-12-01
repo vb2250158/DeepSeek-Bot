@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
@@ -18,21 +19,26 @@ const OPTIONAL = {
 }
 
 const harness = process.env.DSH_HARNESS
-const frontend = harness === undefined ? undefined
-  : [join(harness, 'apps/web/dist/assets'), join(harness, 'node_modules/@deepseek-ai/dsh-web-frontend/dist/assets')].find(existsSync)
+assert.ok(harness, 'The test launcher must provide the current Core source checkout')
+const { parse } = createRequire(join(harness, 'packages/ptc-runtime/ptc-runtime-node/package.json'))('acorn')
 
-// The browser bundle hands plugins the primitives module as a frozen namespace object:
-// `"@deepseek-ai/dsh-client-ui-primitives":X`, with `X=Object.freeze(...{__proto__:null,A:a,...})`.
+// The Web loader receives the package's client.js factory. Check its top-level
+// exports directly, so Web entry chunk ordering and minified identifiers do not matter.
 function hostExports() {
-  for (const file of readdirSync(frontend).filter(name => /^index-.*\.js$/.test(name))) {
-    const source = readFileSync(join(frontend, file), 'utf8')
-    const binding = /"@deepseek-ai\/dsh-client-ui-primitives":([\w$]+)/.exec(source)?.[1]
-    if (binding === undefined) continue
-    const start = source.indexOf(`${binding}=Object.freeze(`)
-    const body = source.slice(start, source.indexOf('},Symbol.toStringTag', start))
-    return new Set([...body.matchAll(/(?:\{__proto__:null,|,)([A-Za-z_$][\w$]*):/g)].map(match => match[1]))
+  const source = readFileSync(join(harness, 'packages/client/ui-primitives/lib/client.js'), 'utf8')
+  const program = parse(source, { ecmaVersion: 'latest', sourceType: 'script' })
+  const registrations = program.body
+    .filter(row => row.expression?.callee?.property?.name === 'load')
+    .map(row => row.expression.arguments[0].properties)
+  const entry = registrations.find(properties => !properties.some(prop => prop.key.name === 'chunk'))
+  const factory = entry?.find(prop => prop.key.name === 'factory')
+  assert.equal(factory?.value.type, 'ArrowFunctionExpression', 'the current primitives bundle must register a Web factory')
+  const names = new Set()
+  for (const row of factory.value.body.body) {
+    const left = row.expression?.type === 'AssignmentExpression' ? row.expression.left : undefined
+    if (left?.object?.name === 'exports' && left.computed === false) names.add(left.property.name)
   }
-  return undefined
+  return names
 }
 
 // `import * as ui from '…primitives'` then `ui.Name`, and `import { Name } from '…primitives'` or `export { Name } from '…primitives'`.
@@ -56,9 +62,9 @@ function clientReads() {
   return reads
 }
 
-test('every UI primitive the client reads is one the DSH under test exports, or a listed fallback', { skip: frontend === undefined && 'no DSH web frontend in the harness' }, () => {
+test('every UI primitive the client reads is one the DSH under test exports, or a listed fallback', () => {
   const exported = hostExports()
-  assert.ok(exported?.size > 100, 'the primitives namespace was not found in the DSH web bundle')
+  assert.ok(exported.size > 100, 'the current DSH Web factory must expose its primitives namespace')
   const reads = clientReads()
   assert.ok(reads.size > 0)
   const missing = [...reads].filter(([name]) => !exported.has(name) && !(name in OPTIONAL))

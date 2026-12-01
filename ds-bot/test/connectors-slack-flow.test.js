@@ -95,20 +95,26 @@ const within = async (check, timeout = 5000) => {
 const setup = async (t) => {
   const server = slackServer()
   const real = globalThis.fetch
+  const home = teamHome()
+  const ctx = fakeContext()
   // 127.0.0.1 is the loopback the browser actually answers on: leave it alone.
   const local = url => String(url?.url ?? url).startsWith('http://127.0.0.1:')
   globalThis.fetch = (url, init) => local(url) ? real(url, init) : server.fetch(url, init)
-  t.after(() => { globalThis.fetch = real })
-  const home = teamHome()
-  const ctx = fakeContext()
+  t.after(async () => {
+    try {
+      await ctx.dispose()
+    } finally {
+      globalThis.fetch = real
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
   const rt = createRuntime(ctx, { home, github: false })
-  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true }) })
   await rt.load()
   const saved = () => JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).connectors?.slack ?? {}
   return { rt, internals: rt.connectorsInternals, tokens: server.tokens, saved }
 }
 
-test('a hand-typed Slack client signs the token request and the flow connects', async (t) => {
+test('a hand-typed Slack client signs the token request and the flow connects', { timeout: 20000 }, async (t) => {
   const { rt, internals, tokens, saved } = await setup(t)
 
   // Slack publishes no registration and no client-metadata support: the row asks
@@ -128,7 +134,7 @@ test('a hand-typed Slack client signs the token request and the flow connects', 
   const back = new URL(pending.redirectUri)
   back.searchParams.set('code', CODE)
   back.searchParams.set('state', pending.expectedState)
-  const page = await fetch(back)
+  const page = await fetch(back, { signal: AbortSignal.any([t.signal, AbortSignal.timeout(10000)]) })
   assert.equal(page.status, 200)
 
   // Mounting the real server cannot run here, so that failure is expected: only
@@ -151,7 +157,7 @@ test('a hand-typed Slack client signs the token request and the flow connects', 
   assert.equal(rt.secretValue('CONNECTOR_SLACK_CLIENT_SECRET'), CLIENT_SECRET)
 })
 
-test('reopening the form keeps the one callback address and the one listener', async (t) => {
+test('reopening the form keeps the one callback address and the one listener', { timeout: 20000 }, async (t) => {
   const { rt, internals } = await setup(t)
   await rt.connectorEndpoint('connector-connect', { id: 'slack' })
   const first = internals.pendings.get('slack')
@@ -174,24 +180,25 @@ test('reopening the form keeps the one callback address and the one listener', a
   const back = new URL(third.redirectUri)
   back.searchParams.set('code', CODE)
   back.searchParams.set('state', third.expectedState)
-  assert.equal((await fetch(back)).status, 200)
+  assert.equal((await fetch(back, { signal: AbortSignal.any([t.signal, AbortSignal.timeout(10000)]) })).status, 200)
   assert.ok(await within(() => rt.secretValue('CONNECTOR_SLACK_TOKEN') !== undefined))
 })
 
-test('ending a sign-in does not wait for a browser connection left open', async (t) => {
+test('ending a sign-in does not wait for a browser connection left open', { timeout: 20000 }, async (t) => {
   const { rt, internals } = await setup(t)
   if (!await callbackPortFree()) { t.skip('the callback port is in use on this host'); return }
   await rt.connectorEndpoint('connector-connect', { id: 'slack' })
   const pending = internals.pendings.get('slack')
   const socket = net.connect({ port: Number(new URL(pending.redirectUri).port), host: '127.0.0.1' })
-  await once(socket, 'connect')
   t.after(() => socket.destroy())
+  await once(socket, 'connect', { signal: AbortSignal.any([t.signal, AbortSignal.timeout(10000)]) })
   // close() waits for the connections still open on it; without tearing the
   // socket down first, cancelling would hang until the browser let go.
+  let deadline
   const cancelled = await Promise.race([
     rt.connectorEndpoint('connector-cancel', { id: 'slack' }).then(() => true),
-    new Promise(resolve => setTimeout(() => resolve(false), 3000)),
-  ])
+    new Promise(resolve => { deadline = setTimeout(() => resolve(false), 3000) }),
+  ]).finally(() => clearTimeout(deadline))
   assert.equal(cancelled, true)
   assert.equal(await callbackPortFree(), true)
 })

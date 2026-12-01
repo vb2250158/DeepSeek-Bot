@@ -228,8 +228,8 @@ test('picture, file and richText callbacks download media via robot/messageFiles
   const messages = []
   const handle = dingtalk.connect(FIELDS, env(fake), { onMessage: async msg => { messages.push(msg) }, onAction: () => {}, onStatus: () => {} })
   t.after(() => { handle.stop(); fake.close() })
-  const ws = await until(() => fake.sockets[0])
-  await until(() => fake.acks.includes('sys1'))
+  const ws = await until(() => fake.acks.includes('sys1') ? fake.sockets[0] : undefined, 240)
+  assert.ok(ws, 'DingTalk stream acknowledged its first packet before media callbacks')
   fake.push(ws, callback({
     conversationType: '1', senderStaffId: 'u1', senderNick: 'Fei', msgtype: 'picture', msgId: 'm-pic',
     content: { downloadCode: 'pic1' }, robotCode: 'bot-code-1',

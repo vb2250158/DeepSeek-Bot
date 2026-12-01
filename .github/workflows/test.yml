@@ -75,9 +75,18 @@ jobs:
       - name: Install the phone link build dependencies
         working-directory: link
         run: npm ci --no-fund --no-audit
+      - name: Slack fixed callback port regression
+        working-directory: ds-bot
+        run: node --import ./test/harness-resolve.mjs --test --test-reporter=tap test/connectors-slack-flow.test.js
       - name: Current behavior and saved-data regressions
         working-directory: ds-bot
-        run: node --import ./test/harness-resolve.mjs --test --test-concurrency=4 --test-reporter=tap "test/*.test.js"
+        run: |
+          $files = @(Get-ChildItem -LiteralPath test -File -Filter '*.test.js' |
+            Where-Object Name -ne 'connectors-slack-flow.test.js' |
+            Sort-Object Name |
+            ForEach-Object { Join-Path test $_.Name })
+          if ($files.Count -eq 0) { throw 'No main suite test files found' }
+          node --import ./test/harness-resolve.mjs --test --test-concurrency=4 --test-reporter=tap @files
       - name: Check generated plugin artifacts
         working-directory: ds-bot
         run: node scripts/build-client.mjs --check && node scripts/build-link.mjs --check
