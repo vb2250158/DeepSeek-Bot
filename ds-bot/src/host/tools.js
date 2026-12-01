@@ -46,6 +46,12 @@ const AVATAR_PARAM = {
 }
 const WORKING_DIRECTORY_TOOL = 'working_directory'
 
+// Name-only consumers can read the scoped registry without generating schemas.
+export function servedToolNames(tools, agent) {
+  const entries = typeof tools?.schemas === 'function' ? tools.schemas(agent) : tools?.getAll?.(agent) ?? []
+  return entries.map(tool => tool.name)
+}
+
 export function install(rt) {
   const { ctx, state } = rt
   installBuiltinPacks(rt)
@@ -1237,9 +1243,6 @@ export function install(rt) {
     }
   }
 
-  const servedToolNames = (agent) => (typeof ctx.tools.schemas === 'function'
-    ? ctx.tools.schemas(agent) : ctx.tools.getAll(agent)).map(tool => tool.name)
-
   // Per-Bot connector switches (state.connectors[id].offFor): deny the served
   // tools matching each off connector's prefix. Re-applied on tools/change.
   const maskConnectorTools = (agent, held) => {
@@ -1249,9 +1252,9 @@ export function install(rt) {
     // Reading the scoped tool list is the expensive part: every schema is walked when the
     // tool scope is taken, and most Bots have no connector off.
     if (prefixes.length === 0 && (held.connectorLifts?.length ?? 0) === 0 && (held.connectorDenied?.size ?? 0) === 0) return
-    // schemas(agent) omits tools our current mask already hid. Keep those names
+    // The scoped registry omits tools our current mask already hid. Keep those names
     // while computing the next mask, or the next tools/change would lift it.
-    const served = new Set([...servedToolNames(agent), ...(held.connectorDenied ?? [])])
+    const served = new Set([...servedToolNames(ctx.tools, agent), ...(held.connectorDenied ?? [])])
     // One restrict() per connector: one per tool would take the scope once for each.
     // A tool two prefixes match is denied once, by the first prefix that names it.
     const deny = new Set()
@@ -1341,7 +1344,7 @@ export function install(rt) {
     scoped.set(id, held)
     filterBotAssembly(agent, held)
     if (held.restricted !== true && typeof agent.ctx?.tools?.restrict === 'function') {
-      maskHiddenTools(agent, held, new Set(servedToolNames(agent)))
+      maskHiddenTools(agent, held, new Set(servedToolNames(ctx.tools, agent)))
     }
     maskConnectorTools(agent, held)
   }
