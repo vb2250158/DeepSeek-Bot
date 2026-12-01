@@ -77,7 +77,8 @@ jobs:
         run: npm ci --no-fund --no-audit
       - name: Slack fixed callback port regression
         working-directory: ds-bot
-        run: node --import ./test/harness-resolve.mjs --test --test-reporter=tap test/connectors-slack-flow.test.js
+        timeout-minutes: 2
+        run: node --import ./test/harness-resolve.mjs --test --test-isolation=none --test-reporter=tap test/connectors-slack-flow.test.js
       - name: Current behavior and saved-data regressions
         working-directory: ds-bot
         run: |

@@ -5,6 +5,7 @@
 // callback address, or Slack refuses the redirect the app has configured.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { get } from 'node:http'
 import net from 'node:net'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -92,14 +93,27 @@ const within = async (check, timeout = 5000) => {
   return false
 }
 
+function callbackStatus(url, t) {
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(10000)])
+  return new Promise((resolve, reject) => {
+    // One loopback request owns one socket. No pooled connection can outlive the test.
+    const request = get(url, { agent: false, signal }, response => {
+      response.once('error', reject)
+      response.once('end', () => resolve(response.statusCode))
+      response.resume()
+    })
+    request.once('error', reject)
+    t.after(() => request.destroy())
+  })
+}
+
 const setup = async (t) => {
   const server = slackServer()
   const real = globalThis.fetch
   const home = teamHome()
   const ctx = fakeContext()
-  // 127.0.0.1 is the loopback the browser actually answers on: leave it alone.
-  const local = url => String(url?.url ?? url).startsWith('http://127.0.0.1:')
-  globalThis.fetch = (url, init) => local(url) ? real(url, init) : server.fetch(url, init)
+  // Only the provider is mocked. Its loopback browser callback uses callbackStatus().
+  globalThis.fetch = server.fetch
   t.after(async () => {
     try {
       await ctx.dispose()
@@ -113,6 +127,9 @@ const setup = async (t) => {
   const saved = () => JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).connectors?.slack ?? {}
   return { rt, internals: rt.connectorsInternals, tokens: server.tokens, saved }
 }
+
+const finishSignIn = ({ internals, saved }) => within(() =>
+  Number.isFinite(saved().connectedAt) && ['ready', 'error'].includes(internals.statuses.get('slack')?.state))
 
 test('a hand-typed Slack client signs the token request and the flow connects', { timeout: 20000 }, async (t) => {
   const { rt, internals, tokens, saved } = await setup(t)
@@ -134,14 +151,10 @@ test('a hand-typed Slack client signs the token request and the flow connects', 
   const back = new URL(pending.redirectUri)
   back.searchParams.set('code', CODE)
   back.searchParams.set('state', pending.expectedState)
-  const page = await fetch(back, { signal: AbortSignal.any([t.signal, AbortSignal.timeout(10000)]) })
-  assert.equal(page.status, 200)
+  assert.equal(await callbackStatus(back, t), 200)
 
-  // Mounting the real server cannot run here, so that failure is expected: only
-  // an attempt that stored nothing counts as finished.
-  const done = () => Number.isFinite(saved().connectedAt)
-    || (internals.statuses.get('slack')?.state === 'error' && rt.secretValue('CONNECTOR_SLACK_TOKEN') === undefined)
-  assert.ok(await within(done))
+  // The fake MCP server cannot mount, but OAuth and the following sync must settle.
+  assert.ok(await finishSignIn({ internals, saved }))
   assert.doesNotMatch(String(internals.statuses.get('slack')?.error ?? ''), /bad_client_secret|invalid_client/)
   // The root cause of bad_client_secret: the secret never reached the token request.
   assert.equal(tokens.length, 1)
@@ -158,7 +171,7 @@ test('a hand-typed Slack client signs the token request and the flow connects', 
 })
 
 test('reopening the form keeps the one callback address and the one listener', { timeout: 20000 }, async (t) => {
-  const { rt, internals } = await setup(t)
+  const { rt, internals, saved } = await setup(t)
   await rt.connectorEndpoint('connector-connect', { id: 'slack' })
   const first = internals.pendings.get('slack')
   // The attempt that shows the client form already holds the listener, so the
@@ -180,8 +193,9 @@ test('reopening the form keeps the one callback address and the one listener', {
   const back = new URL(third.redirectUri)
   back.searchParams.set('code', CODE)
   back.searchParams.set('state', third.expectedState)
-  assert.equal((await fetch(back, { signal: AbortSignal.any([t.signal, AbortSignal.timeout(10000)]) })).status, 200)
-  assert.ok(await within(() => rt.secretValue('CONNECTOR_SLACK_TOKEN') !== undefined))
+  assert.equal(await callbackStatus(back, t), 200)
+  assert.ok(await finishSignIn({ internals, saved }))
+  assert.equal(rt.secretValue('CONNECTOR_SLACK_TOKEN'), 'xoxp-TEST-OK')
 })
 
 test('ending a sign-in does not wait for a browser connection left open', { timeout: 20000 }, async (t) => {
