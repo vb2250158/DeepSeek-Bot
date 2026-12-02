@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSections, renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
-import * as nativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as nativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as subagentControl from '@deepseek-ai/dsh-tool-subagent-control'
 import { ToolsService } from '@deepseek-ai/dsh-tools'
 import * as time from '@deepseek-ai/dsh-util-time'
@@ -305,7 +306,7 @@ test('Bot Sessions filter the hidden tools and their guidance out of the prompt 
   await rt.resolveAgent('chief')
   assert.equal(scopedListeners.length, before)
   assert.equal(scopedListeners.filter(record => record.event === 'system-prompt/assemble').length, 2)
-  const hostAssemble = ctx.listeners.get('system-prompt/assemble').find(listener => listener.name === 'scopeTeamTools')
+  const hostAssemble = ctx.listeners.get('system-prompt/assemble').find(listener => listener.name === 'assembleBotPrompt')
   assert.ok(hostAssemble)
   const filtered = await hostAssemble({}, { agent: chief }, async () => ({
     sections: [{ name: 'bot-identity' }, { name: 'tool:goal' }, { name: 'tool:workflow' }, { name: 'tool:subagent' }, { name: 'tool:bash' }],
@@ -410,9 +411,10 @@ test('a Bot schedules only into its own chat', async (t) => {
 // keep it and plugin teardown lifts the shadow cleanly.
 test('Bot Sessions shadow DSH required subagent:identity in assemble and refreshContext (#2795)', async (t) => {
   const root = new Context()
+  await root.plugin(SessionProjectionRegistry)
   await root.plugin(SystemPrompt)
   await root.plugin(ToolsService)
-  await root.plugin(nativeToolExecutor)
+  await root.plugin(nativeToolRegistry)
   root.provide('subagents', { namesOf: () => ({ self: 'lead', parent: undefined }) })
   root.provide('agents', {})
   await root.plugin(subagentControl)

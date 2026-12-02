@@ -224,7 +224,7 @@ test('#2553 system-prompt assembly never throws when schemas is absent', async t
   await env.rt.load()
   const agent = env.agentOf('chief')
   env.rt.hideBotUnusedTools(agent)
-  const listener = env.ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'scopeTeamTools')
+  const listener = env.ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'assembleBotPrompt')
   assert.ok(listener)
   const assembled = await listener({}, { agent }, async () => ({ tools: [{ name: 'unrelated' }] }))
   // Never throws; unrelated assembly shape is preserved.
@@ -923,8 +923,8 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
   const fakeAcp = fileURLToPath(new URL('./fixtures/fake-acp.mjs', import.meta.url))
 
   for (const variant of [
-    { label: 'DSH 0.2.2 PTC root (function-body)', programFormat: 'function-body', hideBulkEnumeration: false },
-    { label: 'DSH 0.2.3 PTC root run_code-only getAll (repl expression)', programFormat: 'repl', hideBulkEnumeration: true },
+    { label: 'Current PTC root with a function-body runtime', programFormat: 'function-body', hideBulkEnumeration: false },
+    { label: 'Current PTC root with a REPL runtime and hidden bulk enumeration', programFormat: 'repl', hideBulkEnumeration: true },
   ]) {
     await t.test(variant.label, async t => {
       const ctx = new Context()
@@ -938,11 +938,12 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
         async run(spec) {
           const logs = []
           const bindings = spec.bindings.find(binding => binding.global === 'tools').functions
-          const console_ = { log: value => logs.push(String(value)) }
+          const inspect = value => logs.push(String(value))
+          const console_ = { log: inspect }
           try {
             let value
             if (format === 'function-body') {
-              value = await new AsyncFunction('tools', 'console', spec.program)(bindings, console_)
+              value = await new AsyncFunction('tools', 'console', 'inspect', spec.program)(bindings, console_, inspect)
             } else {
               // Mirror the real node-runtime REPL contract faithfully: a bare
               // top-level `return` is a parse error, a `return` nested inside a
@@ -951,6 +952,7 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
               try {
                 replServer.context.tools = bindings
                 replServer.context.console = console_
+                replServer.context.inspect = inspect
                 value = await new Promise(resolve => replServer.eval(`${spec.program}\n`, replServer.context, 'ptc-repl', (error, result) => {
                   if (error) resolve({ error })
                   else resolve({ result })
@@ -961,9 +963,9 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
                 replServer.close()
               }
             }
-            return { logs, ...(value === undefined ? {} : { value }) }
+            return { output: logs.map(text => ({ type: 'text', text })), ...(value === undefined ? {} : { value }) }
           } catch (error) {
-            return { logs, error: { kind: 'exception', message: error.message } }
+            return { output: logs.map(text => ({ type: 'text', text })), error: { kind: 'exception', message: error.message } }
           }
         }
       }
@@ -1032,6 +1034,7 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
           tools: {
             getAll: () => [{ name: 'run_code', description: 'PTC', parameters: {} }],
             get: (name, scope) => ctx.tools.get(name, scope),
+            registered: (name, scope) => ctx.tools.registered(name, scope),
           },
         }
         : {
@@ -1264,12 +1267,12 @@ test('#2576 R2b real PtcExecutor partial sandbox output still allows Allow once 
       try {
         const value = await new AsyncFunction('tools', 'console', spec.program)(bindings, { log: value => logs.push(String(value)) })
         return {
-          logs,
+          output: logs.map(text => ({ type: 'text', text })),
           ...(value === undefined ? {} : { value }),
           sandbox: { mode: 'workspace-write', denied: false, enforcement: 'partial' },
         }
       } catch (error) {
-        return { logs, error: { kind: 'exception', message: error.message }, sandbox: { mode: 'workspace-write', denied: false, enforcement: 'partial' } }
+        return { output: logs.map(text => ({ type: 'text', text })), error: { kind: 'exception', message: error.message }, sandbox: { mode: 'workspace-write', denied: false, enforcement: 'partial' } }
       }
     }
   }
@@ -1453,6 +1456,7 @@ test('#2553 P1a DSH 0.2.3-alpha.3 PTC output contract: discardCompletion discard
               try {
                 replServer.context.tools = bindings
                 replServer.context.console = console_
+                replServer.context.inspect = inspect
                 replServer.context.inspect = inspect
                 value = await new Promise(resolve => replServer.eval(`${spec.program}\n`, replServer.context, 'ptc-repl', (error, result) => resolve(error ? { error } : { result })))
                 if (value.error !== undefined) throw value.error

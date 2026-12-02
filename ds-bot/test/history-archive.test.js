@@ -799,7 +799,7 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   })
 
-  // Seed a v6 database with existing messages to verify v6 -> v7 upgrades in place without wiping messages.
+  // Seed a v6 derived index; v8 rebuilds it from authoritative Session events.
   const preDb = new DatabaseSync(join(home, 'chat-index.sqlite'))
   preDb.exec(`
     CREATE TABLE messages (id INTEGER PRIMARY KEY, text, session, seq, time, who);
@@ -902,16 +902,17 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
   assert.match(fileHit, /edit_file\(docs\/notes\.md\) -> ok \[call_id: c-edit\]/)
   assert.doesNotMatch(fileHit, /c-lookup-self/)
   const overview = await readOwnChat.execute({ view: 'overview' }, dmExec)
-  assert.match(overview, /part 1 .* · 1 msg, 2 tools \(1 err\)/)
+  // Replaying authoritative history retains both the user and assistant message.
+  assert.match(overview, /part 1 .* · 2 msg, 2 tools \(1 err\)/)
   const selfRecall = await readOwnChat.execute({ call_id: 'c-lookup-self' }, dmExec)
   assert.match(selfRecall, /read_own_chat \(c-lookup-self, ok\)/)
 
-  // Verify v6 -> v7 in-place upgrade preserved existing `messages` row and bumped user_version to 7.
+  // Verify v8 replaces stale derived data with the authoritative Session message.
   const dbCheck = new DatabaseSync(join(home, 'chat-index.sqlite'))
   try {
-    assert.equal(dbCheck.prepare('PRAGMA user_version').get().user_version, 7)
+    assert.equal(dbCheck.prepare('PRAGMA user_version').get().user_version, 8)
     const msgRow = dbCheck.prepare('SELECT text FROM messages WHERE session = ? AND seq = 1').get('dm-p1')
-    assert.equal(msgRow?.text, 'Preserved v6 message')
+    assert.equal(msgRow?.text, 'Update notes.md for release deploy')
   } finally {
     dbCheck.close()
   }
@@ -948,7 +949,7 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
   assert.match(beforeHeadBrowse, /part: 1, after_seq: 0/)
 
   // 5) P2-2: Combined search (`scope: "all"`) strictly obeys total `limit` and includes `and around` hint.
-  const combinedOne = await readOwnChat.execute({ query: 'Preserved', scope: 'all', limit: 1 }, dmExec)
+  const combinedOne = await readOwnChat.execute({ query: 'Update notes', scope: 'all', limit: 1 }, dmExec)
   const combinedMatches = combinedOne.match(/\[part \d+ #\d+/g) ?? []
   assert.equal(combinedMatches.length, 1)
   const combinedTwo = await readOwnChat.execute({ query: 'deploy', scope: 'all', limit: 2 }, dmExec)

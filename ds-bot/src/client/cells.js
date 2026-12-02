@@ -2208,7 +2208,7 @@ export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork,
   // A running tool shows only as the activity row's phrase.
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ''}`, note)
   useShownCards(actions, sessionId, drawn.filter(call => (CARDS.has(toolName(call)) || isComputerCall(toolName(call))) && call.callId).map(call => call.callId))
-  const say = !hidden && root.kind === 'tool-result' ? assistantSayResultText(root, root.meta) : undefined
+  const say = !hidden && safeRoot?.kind === 'tool-result' ? assistantSayResultText(safeRoot, safeRoot.meta) : undefined
   if (say !== undefined) {
     return h(Bubbles, {
       texts: [say], roster, selfId: roster.byId[sessionId]?.id ?? sessionId,

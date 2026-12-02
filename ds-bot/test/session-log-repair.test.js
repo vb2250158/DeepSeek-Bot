@@ -20,8 +20,9 @@ import { apply as applyJsonlPersistence } from '@deepseek-ai/dsh-session-persist
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import * as toolJobs from '@deepseek-ai/dsh-tool-jobs'
+import { createScope } from '@deepseek-ai/dsh-scope'
 import { createRuntime } from '../index.js'
-import { CodeModeExecutor } from '../src/host/code-mode.js'
+import * as codeMode from '../code-mode.js'
 import { mountBrowserPlugin } from '../src/host/browser/mount.js'
 import {
   diagnoseV4Log,
@@ -382,51 +383,51 @@ test('fail-all diagnostics report multiple distinct violations in one pass and r
   assert.equal(plan.repaired, false)
 })
 
-test('host prevention: CodeModeExecutor refuses tool/call and tool/result appends when turn or step is closed', async (t) => {
-  const ctx = new Context()
-  t.after(() => ctx.fiber.dispose())
-  await mountAgentLoopTestDependencies(ctx)
+test('host prevention: current code-mode and Core drain an aborted program before closing its step and turn', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-code-mode-drain-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  t.after(() => release.resolve())
+  const { root, agents } = await bootRealSessionRuntime(t, {
+    storageRoot: join(home, 'sessions'), workspace: home,
+    onTurn: () => ({ toolCall: { id: 'tc-code', name: 'run_code', args: { code: 'return 1', description: 'test' } } }),
+  })
   class InlinePtcRuntime extends PtcRuntime {
     language = 'typescript'
     isolation = 'test'
-    resolve(req) { return { ...req, cwd: process.cwd(), timeoutMs: 30_000 } }
-    async run() { return { logs: [], value: 'done' } }
+    resolve(req) { return { ...req, cwd: home, timeoutMs: 30_000 } }
+    async run() {
+      entered.resolve()
+      await release.promise
+      return { output: [], value: 'done' }
+    }
   }
-  await ctx.plugin(InlinePtcRuntime)
-  await provideWorkingDirectoryFixture(ctx)
-
-  const executor = new CodeModeExecutor(ctx, { mode: 'hybrid' })
-  const events = [
-    { seq: 0, type: 'turn/start', data: { turn: 1 } },
-    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
-    { seq: 2, type: 'step/end', data: { turn: 1, step: 1 } },
-    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'aborted' } } },
-  ]
-  const agent = {
-    ctx,
-    session: {
-      id: 's-closed',
-      get seq() { return events.length },
-      eventAt: seq => events[seq],
-      header: { cwd: process.cwd() },
-      append(type, data) {
-        const ev = { seq: events.length, type, data }
-        events.push(ev)
-        return ev
-      },
-    },
-  }
-
-  await assert.rejects(
-    () => executor.execute({
-      calls: [{ type: 'tool-call', id: 'tc-code', name: 'run_code', arguments: JSON.stringify({ code: 'return 1', description: 'test' }) }],
-      agent,
-      log: { turn: 1, step: 1 },
-      signal: new AbortController().signal,
-    }),
-    err => err?.code === 'CODE_MODE_CLOSED_TURN',
-  )
-  assert.equal(events.length, 4, 'must not append tool/call or tool/result after turn/end')
+  await root.plugin(InlinePtcRuntime)
+  await provideWorkingDirectoryFixture(root)
+  const { agent } = await agents.create({ sessionId: SessionId('s-code-drain'), agentOptions: { provider: 'mock', model: 'm' }, meta: { cwd: home } })
+  const scope = createScope(agent.ctx, agent)
+  t.after(() => scope.dispose())
+  agent.ctx = scope.ctx
+  await scope.ctx.plugin(codeMode, { mode: 'hybrid' })
+  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Run the program' }], source: { kind: 'user' } }))
+  await entered.promise
+  agent.cancel({ kind: 'user' })
+  assert.equal(agent.session.snapshotEvents().some(event => event.type === 'turn/end'), false,
+    'the Core loop must not close while the program is in flight')
+  release.resolve()
+  await agent.whenIdle()
+  const events = agent.session.snapshotEvents()
+  const end = events.findLast(event => event.type === 'turn/end')
+  const stepEnd = events.findLast(event => event.type === 'step/end')
+  assert.equal(end?.data.reason.kind, 'aborted')
+  const calls = events.filter(event => event.type === 'tool/call')
+  const results = events.filter(event => event.type === 'tool/result')
+  assert.equal(calls.length, 1)
+  assert.equal(results.length, 1)
+  assert.equal(results[0].data.message.toolCallId, 'tc-code')
+  assert.ok(calls[0].seq < results[0].seq && results[0].seq < stepEnd.seq && stepEnd.seq < end.seq)
+  assert.equal(events.some(event => event.seq > end.seq && (event.type === 'tool/call' || event.type === 'tool/result')), false)
 })
 
 test('host prevention: browser/mount pre-step aborts screenshot replacement when turn closes across async await', async () => {

@@ -1,5 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import { SystemPointerRequest as CuaSystemPointerRequest } from '@deepseek-ai/dsh-cua/protocol'
+import { SystemInputRequest as CuaSystemInputRequest } from '@deepseek-ai/dsh-cua/protocol'
 import { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -202,7 +202,7 @@ test('a Bot assembly can omit sections and tools without per-Agent hooks', async
     await toolsCreated({ agent })
   }
   assert.deepEqual(perAgentFilterHooks, [])
-  const listener = host.ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'scopeTeamTools')
+  const listener = host.ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'assembleBotPrompt')
   assert.ok(listener)
   assert.deepEqual(await listener({}, { agent: host.agentOf('a') }, async () => ({})), {})
   const sample = () => ({
@@ -248,7 +248,7 @@ test('team-admin filtering preserves other tools and sessions, including empty a
 function attachHostBuiltinFilters(root, host) {
   root.on('session/event', host.ctx.listeners.get('session/event').find(listener => listener.name === 'freezeBuiltinPacks'))
   root.on('llm/stream', host.ctx.listeners.get('llm/stream').find(listener => listener.name === 'filterBuiltinTools'))
-  root.on('system-prompt/assemble', host.ctx.listeners.get('system-prompt/assemble').find(listener => listener.name === 'scopeTeamTools'))
+  root.on('system-prompt/assemble', host.ctx.listeners.get('system-prompt/assemble').find(listener => listener.name === 'assembleBotPrompt'))
   host.ctx.llm.stream = options => root.llm.stream(options)
 }
 
@@ -928,7 +928,7 @@ test('the real DSH loop strips recursive $ref/$defs from cua, Notion MCP, and bu
   root.on('llm/stream', listener)
   host.ctx.llm.stream = options => root.llm.stream(options)
 
-  const cuaParameters = { ...z.record(z.string(), z.json()).parse(z.toJSONSchema(CuaSystemPointerRequest)), type: 'object' }
+  const cuaParameters = { ...z.record(z.string(), z.json()).parse(z.toJSONSchema(CuaSystemInputRequest)), type: 'object' }
   const notionParameters = {
     type: 'object',
     $defs: {
@@ -1392,6 +1392,7 @@ test('real DSH ToolsService + ReactLoopAgent contract: mail_* unmount/restore wi
     execute: async () => 'ok',
   })
   let schemaReads = 0
+  delete host.ctx.tools.schemas
   host.ctx.tools.getAll = (agent) => { schemaReads += 1; return root.tools.getAll(agent) }
   let localCliNotifications = 0
   rt.notifyLocalAgentToolsChanged = () => { localCliNotifications += 1 }

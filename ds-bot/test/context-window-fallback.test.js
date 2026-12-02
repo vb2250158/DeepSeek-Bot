@@ -463,7 +463,7 @@ test('parts.js agent/request-error learns overflow ceiling on CONTEXT_WINDOW_EXC
   assert.ok(currentTokens >= after.check && currentTokens < after.hard, 'Part 2 triggers steward cleanly before overflowing again')
 })
 
-test('real DSH pi-ai adapter HTTP 413 (mapped to CONTEXT_WINDOW_EXCEEDED) and byte-limit 413 never poison learned ceilings', async (t) => {
+test('real DSH pi-ai byte-limit HTTP 413 failures never poison learned ceilings', async (t) => {
   // Unit assertions for HTTP 413 / byte-limit failures that arrive WITH code === 'CONTEXT_WINDOW_EXCEEDED'.
   assert.equal(isTokenContextOverflow({ code: 'CONTEXT_WINDOW_EXCEEDED', message: '413 Payload Too Large' }), false)
   assert.equal(isTokenContextOverflow({ code: 'CONTEXT_WINDOW_EXCEEDED', status: 413, message: 'request rejected' }), false)
@@ -517,21 +517,21 @@ test('real DSH pi-ai adapter HTTP 413 (mapped to CONTEXT_WINDOW_EXCEEDED) and by
     return finish?.failure
   }
 
-  // Case 1: bare HTTP 413 Payload Too Large -> real pi-ai maps it to CONTEXT_WINDOW_EXCEEDED.
+  // The current adapter keeps byte-size rejects distinct from token-window overflow.
   const bareFailure = await stream413Failure('Payload Too Large')
-  assert.equal(bareFailure?.code, 'CONTEXT_WINDOW_EXCEEDED', 'real dsh-llm-pi-ai translates bare HTTP 413 into CONTEXT_WINDOW_EXCEEDED')
-  assert.equal(isTokenContextOverflow(bareFailure), false, 'bare 413 with CONTEXT_WINDOW_EXCEEDED must not be treated as token overflow')
+  assert.equal(bareFailure?.code, 'INVALID_REQUEST')
+  assert.equal(isTokenContextOverflow(bareFailure), false, 'a bare 413 carries no token-window evidence')
 
-  // Case 2: HTTP 413 byte limit ("input limit is 32768 bytes") -> also mapped to CONTEXT_WINDOW_EXCEEDED.
+  // An explicit byte size also leaves the model token window intact.
   const byteLimitFailure = await stream413Failure('413 request body too large; input limit is 32768 bytes')
-  assert.equal(byteLimitFailure?.code, 'CONTEXT_WINDOW_EXCEEDED')
+  assert.equal(byteLimitFailure?.code, 'INVALID_REQUEST')
   assert.equal(parseContextWindowLimit(byteLimitFailure?.message), undefined, 'bytes must never parse as token window')
   assert.equal(isTokenContextOverflow(byteLimitFailure), false)
 
   // Case 3: HTTP 413 with "maximum context length is 32768 bytes" -> DSH text classifier matches phrase,
   // but byte-unit / 413 guard requires explicit token evidence so 128k ceiling stays untouched.
   const contextBytesFailure = await stream413Failure('413 Payload Too Large: maximum context length is 32768 bytes')
-  assert.equal(contextBytesFailure?.code, 'CONTEXT_WINDOW_EXCEEDED')
+  assert.ok(['INVALID_REQUEST', 'CONTEXT_WINDOW_EXCEEDED'].includes(contextBytesFailure?.code))
   assert.equal(parseContextWindowLimit(contextBytesFailure?.message), undefined, 'context bytes must never parse as token window')
   assert.equal(isTokenContextOverflow(contextBytesFailure), false)
 

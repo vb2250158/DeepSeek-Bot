@@ -30,7 +30,7 @@ const NOT_PUBLIC = /(^|[\s(`'"]|\.\.\/)(spec|research|backup|shots|attachments|w
 const LEGACY_FILES = /(^|\/)(src\/client\/storage\.js|src\/legacy\.mjs|test\/legacy[\w-]*\.test\.(?:js|mjs))$/
 const PUBLIC_REPOSITORY_URL = /(?<![\w/:.+-])(?:git\+)?https:\/\/(?:github\.com\/|api\.github\.com\/repos\/|raw\.githubusercontent\.com\/)([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/(DeepSeek-Bot)(?:\.git)?(?=$|[/?#\s"'`<>)\]},;:。！，、])/gi
 
-const checkout = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'))
+const checkout = realpathSync.native(join(dirname(fileURLToPath(import.meta.url)), '..'))
 const localRules = readLocalRules(checkout)
 const extra = extraPatterns(localRules)
 
@@ -88,7 +88,7 @@ const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : nul
 const showAll = args.includes('--all')
 
 const findings = []
-const checkedRoot = realpathSync(root)
+const checkedRoot = realpathSync.native(root)
 const ignoreLocalRules = localRules !== undefined
   && independentlyUntracked(checkout)
   && independentlyUntracked(checkedRoot, { allowExport: true })
@@ -180,7 +180,7 @@ function independentlyUntracked(dir, { allowExport = false } = {}) {
   const result = spawnSync('git', ['rev-parse', '--show-toplevel'], options)
   if (result.error !== undefined) return false
   if (result.status !== 0) return allowExport && /not a git repository/i.test(result.stderr)
-  const top = realpathSync(result.stdout.trim())
+  const top = realpathSync.native(result.stdout.trim())
   if (relative(top, dir) !== '') return allowExport
   const tracked = spawnSync('git', ['ls-files', '--', '.scan-extra'], options)
   return tracked.status === 0 && tracked.stdout === ''

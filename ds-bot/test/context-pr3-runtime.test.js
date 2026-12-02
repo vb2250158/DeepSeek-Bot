@@ -374,7 +374,7 @@ test('L2: system-prompt/assemble keeps only CLI-compatible sections for local CL
   t.after(() => host.stop())
   await host.rt.load()
 
-  const assembleHook = host.ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'scopeTeamTools')
+  const assembleHook = host.ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'assembleBotPrompt')
   assert.ok(assembleHook)
   const sampleAssembled = {
     sections: [

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fsp from 'node:fs/promises'
 import { createServer, request as httpRequest } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -390,6 +392,45 @@ function longWaitHarness(t) {
   })
   return { home, rt, bots, auth, counter, runs, routes, openai, mcp, sessionListeners }
 }
+
+test('a token reload cannot hold a read handle across synchronous revocation', async t => {
+  const { home, auth } = longWaitHarness(t)
+  const created = auth.createToken({ name: 'ReloadRace', scopes: ['read'], targetScope: 'all_public' })
+  const tokensPath = join(home, 'api-tokens.json')
+  const originalReadFile = fsp.readFile
+  let opened
+  let release
+  const readerOpened = new Promise(resolve => { opened = resolve })
+  const readerReleased = new Promise(resolve => { release = resolve })
+  const readMock = t.mock.method(fsp, 'readFile', async (path, options) => {
+    if (path !== tokensPath) return originalReadFile(path, options)
+    const file = await fsp.open(path, 'r')
+    try {
+      const snapshot = await file.readFile(options)
+      opened()
+      await readerReleased
+      return snapshot
+    } finally {
+      await file.close()
+    }
+  })
+  syncBuiltinESMExports()
+  const reload = auth.reloadTokensAsync()
+  try {
+    // The old async read pauses with a real file handle open. A synchronous
+    // snapshot instead completes before the admin mutation can run.
+    await Promise.race([readerOpened, reload])
+    assert.doesNotThrow(() => auth.revokeToken(created.meta.keyId))
+  } finally {
+    release()
+    await reload
+    readMock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(JSON.parse(readFileSync(tokensPath, 'utf8')).find(token => token.keyId === created.meta.keyId).revoked, true)
+  const checked = await auth.authenticate({ headers: { host: 'localhost', authorization: `Bearer ${created.token}` }, socket: { remoteAddress: 'local' } })
+  assert.equal(checked.ok, false, 'a completed reload must not resurrect the revoked token')
+})
 
 test('in-flight waitForRun aborts immediately on token revoke, scope shrink, privacy flip, or client disconnect', async t => {
   const { bots, auth, counter, runs, routes, openai, mcp, sessionListeners } = longWaitHarness(t)

@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { Context } from '@deepseek-ai/cordis'
 
 const execFileP = promisify(execFile)
 
@@ -1137,20 +1138,19 @@ test('an expired remote MCP session remounts only its connector without replayin
   const ctx = fakeContext({ services: { loader: { import: async () => plugin } } })
   const tools = new Map()
   const ready = new Map()
+  const mcpContext = new Context()
+  mcpContext.provide('logger', { ...ctx.logger, error() {} })
+  mcpContext.provide('tools', {
+    register(tool) {
+      tools.set(tool.name, tool)
+      return () => { if (tools.get(tool.name) === tool) tools.delete(tool.name) }
+    },
+  })
   ctx.plugin = (mounted, config) => {
-    const disposers = []
-    const fiber = { uid: 1 }
-    const child = {
-      root: ctx, fiber, get() {}, logger: ctx.logger, on() {}, inject() {},
-      effect(fn) { disposers.push(fn()) },
-      tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
-    }
-    const startup = mounted.apply(child, mounted.Config(config))
+    const fiber = mcpContext.plugin(mounted, config)
+    const startup = fiber.await()
     ready.set(config.serverName, startup)
-    return {
-      await: () => startup,
-      async dispose() { fiber.uid = null; for (const dispose of disposers.reverse()) await dispose() },
-    }
+    return fiber
   }
   const sessions = new Map()
   const calls = []
@@ -1194,6 +1194,7 @@ test('an expired remote MCP session remounts only its connector without replayin
   })
   t.after(async () => {
     await ctx.dispose()
+    await mcpContext.fiber.dispose()
     upstream.closeAllConnections()
     await new Promise(resolve => upstream.close(resolve))
     rmSync(home, { recursive: true, force: true })

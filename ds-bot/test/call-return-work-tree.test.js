@@ -630,6 +630,7 @@ test('Empirical #1 (real ReactLoopAgent): preStep hard error (info === undefined
   assert.ok(first.claimToken)
   assert.ok(first.activeDeliveryKey)
   preStepRelease.resolve()
+  await rig.agents.get('dm-b').whenIdle()
   await settle(
     () => rig.rt.coordDb.listWorks({ activeOnly: true }).filter(w => w.kind !== 'foreground' && w.originKind !== 'request_dedup').length === 0,
     4000,
@@ -824,3 +825,49 @@ test('R1 P1-3: resumePausedWork on group room_work (paused and needs_verificatio
   )
 })
 
+
+test('real Core pre-step failure of a user turn does not settle a Bot delivery parked behind it', async (t) => {
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  t.after(() => release.resolve())
+  const rig = await createRealAgentRig(t, {
+    async preStepHook(payload, next) {
+      if (payload.agent.id !== 'dm-b') return next()
+      entered.resolve()
+      await release.promise
+      throw new LlmError('User turn cannot authenticate', 'AUTH')
+    },
+    async *streamHandler() { yield { type: 'finish', reason: { kind: 'stop' } } },
+  })
+  const writer = rig.agents.get('dm-b')
+  writer.followup(createUserMessage({ content: textBlock('Unrelated user request'), source: { kind: 'user' } }))
+  await entered.promise
+  await rig.tool('delegate_work', { to: 'Writer', goal: 'Do not attribute the user failure', when: 'queue' }, 'dm-a')
+  const queued = rig.rt.coordDb.listWorks({ botId: 'b', activeOnly: true }).find(work => work.title === 'Do not attribute the user failure')
+  assert.equal(queued.status, 'running')
+  assert.ok(writer.inbox.nextTurn.some(message => message.source?.coordWorkId === queued.workId))
+  release.resolve()
+  await writer.whenIdle()
+  assert.equal(rig.rt.coordDb.getWork(queued.workId).status, 'running')
+  assert.equal(rig.rt.coordDb.listInbox(queued.workId, { unreadOnly: true }).length, 1)
+  assert.ok(writer.session.snapshotEvents().some(event => event.type === 'turn/end' && event.data.reason.error?.code === 'AUTH'))
+})
+
+test('a parked delivery without matching claim events is not proof of pre-step failure ownership', async (t) => {
+  const { rt, agents, emit, tool } = await startHost(t)
+  await tool('delegate_work', { to: 'Writer', goal: 'Parked but not claimed' }, 'dm-a')
+  const message = agents.get('dm-b').calls.at(-1)[1]
+  const workId = message.source.coordWorkId
+  const writer = agents.get('dm-b')
+  writer.session.events.length = 0
+  writer.inbox.nextTurn.push(message)
+  emit('dm-b', 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+  emit('dm-b', 'turn/start', { turn: 40 })
+  emit('dm-b', 'turn/end', { turn: 40, reason: { kind: 'error', error: { code: 'AUTH', message: 'unrelated failure' } } })
+  const status = await rt.queryDeliveryStatus('dm-b', { idempotencyKey: message.source.idempotencyKey })
+  assert.equal(status.status, 'queued')
+  await realDelay(0)
+  assert.equal(rt.coordDb.getWork(workId).status, 'running')
+  assert.equal(rt.coordDb.listInbox(workId, { unreadOnly: true }).length, 1)
+  assert.ok(writer.inbox.nextTurn.some(item => item.source?.idempotencyKey === message.source.idempotencyKey))
+})

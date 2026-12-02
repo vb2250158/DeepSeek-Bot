@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
+import { ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
 import { install as installSessionLifecycle } from '../src/host/session-lifecycle.js'
 import { install as installTools } from '../src/host/tools.js'
 import { install as installAgentCommands } from '../src/host/agent-commands.js'
@@ -224,7 +225,7 @@ test('models.js skips full listSessions() for live sessions and unmatched routes
     },
   })
   ctx.sessionController = {
-    selectModel: async ({ sessionId, provider, model }) => {
+    selectSessionModel: async ({ sessionId, provider, model }) => {
       selected.push(`${sessionId}:${provider}/${model}`)
       return { selected: { provider, model } }
     },
@@ -488,17 +489,14 @@ test('computer/index.js does not rebuild applied restrictions on archived Agents
   await ctx.dispose()
 })
 
-test('bot-code-mode disposes native fallback fiber when an archived Agent is released without agent/disposed', async (t) => {
+test('bot-code-mode disposes native fallback registry and fiber when an archived Agent is released without agent/disposed', async (t) => {
   const root = new Context()
   t.after(() => root.fiber.dispose())
-  const executors = new Map()
+  const registries = new Map()
   const toolsService = {
-    setExecutor() {
-      return () => {}
-    },
-    selectExecutor(key) {
-      if (!executors.has(key)) throw new Error('no executor')
-      return executors.get(key)
+    getAll(key) {
+      if (!registries.has(key)) throw new ToolRegistryUnavailableError()
+      return registries.get(key)
     },
   }
   root.provide('tools', toolsService)
@@ -507,19 +505,19 @@ test('bot-code-mode disposes native fallback fiber when an archived Agent is rel
   t.after(() => agentScope.dispose())
 
   let fallbackFiberDisposed = false
-  let fallbackExecutorDisposed = false
-  const fakeFallbackExec = { kind: 'native-fallback' }
+  let fallbackRegistryDisposed = false
+  const fakeFallbackRegistry = { kind: 'native-fallback' }
 
   const origPlugin = agentScope.ctx.plugin.bind(agentScope.ctx)
   agentScope.ctx.plugin = (pluginObj) => {
     if (pluginObj?.name === 'ds-bot-code-mode-fallback') {
       const child = {
         tools: {
-          setExecutor(exec) {
-            executors.set(fakeAgent, exec)
+          setRoot(registry) {
+            registries.set(fakeAgent, registry)
             return () => {
-              fallbackExecutorDisposed = true
-              if (executors.get(fakeAgent) === exec) executors.delete(fakeAgent)
+              fallbackRegistryDisposed = true
+              if (registries.get(fakeAgent) === registry) registries.delete(fakeAgent)
             }
           },
         },
@@ -548,7 +546,7 @@ test('bot-code-mode disposes native fallback fiber when an archived Agent is rel
 
   const fakePlugin = {
     apply: () => {},
-    createFallbackExecutor: () => fakeFallbackExec,
+    createFallbackRegistry: () => fakeFallbackRegistry,
   }
   installBotCodeMode(rt, { ctx: root, plugin: fakePlugin, config: {} })
 
@@ -558,14 +556,14 @@ test('bot-code-mode disposes native fallback fiber when an archived Agent is rel
   isBot = false
   rt.chatOwners.delete('cm-old')
   await rt.scopeCodeMode(fakeAgent)
-  assert.equal(executors.get(fakeAgent), fakeFallbackExec, 'native fallback executor is mounted after losing Bot ownership')
+  assert.equal(registries.get(fakeAgent), fakeFallbackRegistry, 'native fallback registry is mounted after losing Bot ownership')
 
-  // Now archive the session WITHOUT agent/disposed: fallback fiber & executor must be disposed!
+  // Now archive the session WITHOUT agent/disposed: fallback fiber and registry must be disposed!
   root.emit('workspace/session-archived', { sessionId: 'cm-old' })
   await rt.awaitSessionRelease('cm-old')
-  assert.equal(fallbackExecutorDisposed, true, 'fallback executor must be disposed on archive release')
+  assert.equal(fallbackRegistryDisposed, true, 'fallback registry must be disposed on archive release')
   assert.equal(fallbackFiberDisposed, true, 'fallback fiber must be disposed on archive release')
-  assert.equal(executors.has(fakeAgent), false)
+  assert.equal(registries.has(fakeAgent), false)
 
   // Restore the deleted Bot's chat in Classic mode (still the same live Agent, not a Bot session):
   // `workspace/session-unarchiving` must restore a working native executor so tools can execute again,
@@ -575,12 +573,12 @@ test('bot-code-mode disposes native fallback fiber when an archived Agent is rel
     list: () => [fakeAgent],
   })
   await root.parallel('workspace/session-unarchiving', { sessionId: 'cm-old' })
-  assert.equal(toolsService.selectExecutor(fakeAgent), fakeFallbackExec, 'restored non-Bot live Agent must regain native executor on unarchive')
+  assert.equal(toolsService.getAll(fakeAgent), fakeFallbackRegistry, 'restored non-Bot live Agent must regain native registry on unarchive')
 
   // Simulate archive -> hot-reload (new installBotCodeMode instance) -> unarchive.
   root.emit('workspace/session-archived', { sessionId: 'cm-old' })
   await rt.awaitSessionRelease('cm-old')
-  assert.equal(executors.has(fakeAgent), false)
+  assert.equal(registries.has(fakeAgent), false)
   const reloadedScope = root.plugin({
     name: 'reloaded-code-mode-host',
     apply(c) {
@@ -589,7 +587,7 @@ test('bot-code-mode disposes native fallback fiber when an archived Agent is rel
   })
   t.after(() => reloadedScope.dispose())
   await root.parallel('workspace/session-unarchiving', { sessionId: 'cm-old' })
-  assert.equal(toolsService.selectExecutor(fakeAgent), fakeFallbackExec, 'reloaded code-mode instance still restores native executor on unarchive')
+  assert.equal(toolsService.getAll(fakeAgent), fakeFallbackRegistry, 'reloaded code-mode instance still restores native registry on unarchive')
 })
 
 test('session-lifecycle tracks async teardown barrier and drains it during workspace/session-unarchiving', async (t) => {

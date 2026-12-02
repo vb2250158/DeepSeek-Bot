@@ -409,14 +409,6 @@ export function createApiAuth(rt) {
     }
   }
 
-  const loadTokensAsync = async () => {
-    try {
-      return JSON.parse(await readFile(tokensPath, 'utf8'))
-    } catch (error) {
-      return error?.code === 'ENOENT' ? [] : tokens
-    }
-  }
-
   const loadUsageSync = () => {
     try {
       const raw = JSON.parse(readFileSync(tokenUsagePath, 'utf8'))
@@ -491,7 +483,9 @@ export function createApiAuth(rt) {
     const seqBefore = tokenMutationSeq
     const gen = ++tokenReloadGen
     const statBefore = await statTokensAsync()
-    const raw = await loadTokensAsync()
+    // Close the token reader before yielding: a live read handle prevents the
+    // synchronous admin writer's atomic replacement on Windows.
+    const raw = loadTokensSync()
     if (seqBefore !== tokenMutationSeq || gen < appliedReloadGen) return tokens
     appliedReloadGen = gen
     if (statBefore !== null) lastTokensStat = statBefore

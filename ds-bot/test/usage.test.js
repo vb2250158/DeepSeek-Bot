@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { SESSION_FORMAT_VERSION, Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as Jsonl from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SqliteSessionQueryEngine from '@deepseek-ai/dsh-session-query-sqlite'
 import { apply } from '../index.js'
@@ -1345,6 +1346,7 @@ test('real DSH zstd persistence + sessionQuery contract: incremental revision ca
     rmSync(root, { recursive: true, force: true, maxRetries: 5 })
   })
   await host.plugin(SessionStore)
+  await host.plugin(SessionProjectionRegistry)
   await host.plugin(SessionPersistence, { root: sessionsRoot })
   await host.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'never' })
   await new Promise((resolve, reject) => {

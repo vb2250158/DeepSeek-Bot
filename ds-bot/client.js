@@ -54329,7 +54329,7 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
   const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, roster?.byId?.[sessionId]) : null;
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ""}`, note);
   useShownCards(actions, sessionId, drawn.filter((call2) => (CARDS.has(toolName(call2)) || isComputerCall(toolName(call2))) && call2.callId).map((call2) => call2.callId));
-  const say = !hidden && root.kind === "tool-result" ? assistantSayResultText(root, root.meta) : void 0;
+  const say = !hidden && safeRoot?.kind === "tool-result" ? assistantSayResultText(safeRoot, safeRoot.meta) : void 0;
   if (say !== void 0) {
     return (0, import_react43.createElement)(Bubbles, {
       texts: [say],

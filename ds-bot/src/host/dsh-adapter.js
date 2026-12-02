@@ -1836,7 +1836,7 @@ export function install(rt) {
             if (activeClaims.get(sessionId) === active) activeClaims.delete(sessionId)
             if (activeWorkClaims.get(active.workId) === sessionId) activeWorkClaims.delete(active.workId)
           }
-          if (event.type === 'turn/failed' && !turnCommittedAny && !deliveryStillParked && event.verifiedDeliveryKey === undefined) {
+          if (event.type === 'turn/failed' && !turnCommittedAny && event.verifiedDeliveryKey === undefined) {
             // A pre-commit failure carries no user/message evidence yet. Prove ownership from D2
             // before attributing it; an unrelated user turn on the same session must never settle this work.
             const activeSnapshot = active
@@ -1848,8 +1848,8 @@ export function install(rt) {
                 if (!disposed) rt.warn?.('ds-bot: delivery ownership check for work %s failed: %s', activeSnapshot.workId, error?.message ?? error)
                 return
               }
-              // The live claim was already released above: session claims are strictly 1:1, so the entry
-              // can only still be `activeSnapshot` (legacy replay) or `undefined` (released). Anything
+              // A parked delivery retains its live claim; an absent one released it above. The entry
+              // can only still be `activeSnapshot` or `undefined` (released). Anything
               // else means another work now owns this session and settlement must not proceed.
               const currentClaim = activeClaims.get(sessionId)
               if (disposed || (currentClaim !== activeSnapshot && currentClaim !== undefined)) return
@@ -1860,7 +1860,13 @@ export function install(rt) {
                 if (activeWorkClaims.get(activeSnapshot.workId) === sessionId) activeWorkClaims.delete(activeSnapshot.workId)
                 return
               }
+              // Core restores a failed pre-step claim before publishing turn/end. A parked
+              // message alone grants no ownership: D2 must prove this exact key failed in
+              // this turn without consumption, and no newer turn may have taken over.
+              const observed = latestObservedTurn.get(sessionId)
+              if (deliveryStillParked && (observed?.turn !== event.turn || observed.active)) return
               const ownsTurn = status?.turn === event.turn && status?.status !== 'not_found' && status?.status !== 'queued'
+                && (!deliveryStillParked || (status.status === 'failed' && status.consumed === false))
               if (ownsTurn) {
                 notifyTurnLifecycle({
                   ...event,

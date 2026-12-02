@@ -2697,7 +2697,7 @@ export function install(rt) {
     return next()
   })
 
-  ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+  ctx.on('system-prompt/assemble', async function assembleBotPrompt(_assembly, context, next) {
     const agent = context?.agent
     if (agent === undefined) return next()
     const id = agent.session?.id ?? agent.id

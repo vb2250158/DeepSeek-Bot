@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -416,20 +415,8 @@ test('bot-extra-folders renders after the static DSH prefix and per-Bot identity
 })
 
 test('approval inspection round 2 passes real LlmRuntime and pi-ai context conversion', async t => {
-  const { build } = await import('esbuild')
-  const outfile = fileURLToPath(new URL('../dev/harness/.prompt-cache-pi-context.mjs', import.meta.url))
-  await build({
-    entryPoints: [fileURLToPath(new URL('../dev/harness/node_modules/@deepseek-ai/dsh-llm-pi-ai/src/context.ts', import.meta.url))],
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    outfile,
-    external: ['@deepseek-ai/*', '@earendil-works/pi-ai'],
-    logLevel: 'silent',
-  })
-  t.after(() => rmSync(outfile, { force: true }))
-  const { toPiContext } = await import(pathToFileURL(outfile).href)
-
+  const piAdapter = import.meta.resolve('@deepseek-ai/dsh-llm-pi-ai')
+  const { toPiContext } = await import(new URL('../src/context.ts', piAdapter))
   const llmContext = new Context()
   await llmContext.plugin(LlmRuntime)
   t.after(() => llmContext.fiber.dispose())
