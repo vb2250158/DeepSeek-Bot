@@ -1362,11 +1362,16 @@ writeFileSync(join(dir, 'cordis.patch.yml'), '[]\\n')
 writeFileSync(join(dir, 'index.js'), 'export default {}\\n')
 process.exit(0)
 `)
-  const fakePnpm = join(profileDir, 'fake-pnpm.sh')
-  writeFileSync(fakePnpm, `#!/bin/sh
+  const windows = process.platform === 'win32'
+  const fakePnpm = join(profileDir, windows ? 'fake-pnpm.cmd' : 'fake-pnpm.sh')
+  if (windows) {
+    writeFileSync(fakePnpm, `@"${process.execPath}" "${fakePnpmScript}" %*\r\n`)
+  } else {
+    writeFileSync(fakePnpm, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fakePnpmScript)} "$@"
 `)
-  chmodSync(fakePnpm, 0o755)
+    chmodSync(fakePnpm, 0o755)
+  }
   // No loader, no custom runner: loadDshModule falls back to direct imports of the real
   // dsh-plugin-manager operations and dsh-atomic-write, so withFileLock and the pnpm
   // child-process plumbing run for real against the fake pnpm binary. The configured
