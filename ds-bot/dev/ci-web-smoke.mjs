@@ -1,0 +1,139 @@
+// Starts the built source Web profile and checks a locally authenticated DS Bot route.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const shellScript = fileURLToPath(import.meta.url)
+const plugin = resolve(dirname(shellScript), '..')
+assert(process.env.DSH_HARNESS, 'Set DSH_HARNESS to the tested Core source checkout')
+const core = realpathSync.native(process.env.DSH_HARNESS)
+const coreRequire = createRequire(join(core, 'apps/cli/package.json'))
+const link = file => pathToFileURL(file).href
+
+if (process.argv[2] === '--host') {
+  const { runProfile } = await import(link(coreRequire.resolve('@deepseek-ai/dsh/profile-boot')))
+  const { loadLayeredEnv } = await import(link(coreRequire.resolve('@deepseek-ai/dsh-app-boot')))
+  const { readClientBuildRecord } = await import(link(join(core, 'scripts/client-build-environment.ts')))
+  Object.assign(process.env, readClientBuildRecord(core).environment)
+  const port = Number(process.argv[3])
+  const app = await runProfile({
+    environment: loadLayeredEnv('dsh', process.env.DSH_HOME),
+    profile: 'web',
+    args: ['--no-open', '--host', '127.0.0.1', '--port', String(port)],
+    patchFiles: [],
+  })
+  process.once('message', async command => {
+    assert.equal(command, 'shutdown')
+    await app.shutdown.shutdown(0)
+    process.disconnect?.()
+  })
+  const entries = []
+  app.ctx.emit(app.ctx.webServer, 'webserver/entry-url', 'http://127.0.0.1:' + port, entries)
+  const entry = entries.find(item => item.label === 'dsh web')
+  assert(entry, 'Source Web did not publish its authenticated entry')
+  process.send(entry.url)
+} else {
+  const temp = realpathSync.native(tmpdir())
+  const home = mkdtempSync(join(temp, 'ds-bot-ci-web-'))
+  const profile = join(home, 'profiles', 'web')
+  const modules = join(profile, 'node_modules')
+  mkdirSync(modules, { recursive: true })
+  symlinkSync(plugin, join(modules, 'ds-bot'), process.platform === 'win32' ? 'junction' : 'dir')
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-web',
+    private: true,
+    dependencies: { 'ds-bot': 'link:' + plugin },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'ds-bot'] } },
+  }))
+  const portLease = createServer()
+  portLease.listen(0, '127.0.0.1')
+  await once(portLease, 'listening')
+  const { port } = portLease.address()
+  await new Promise((done, reject) => portLease.close(error => error ? reject(error) : done()))
+  const inherited = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|PROGRAMDATA|COMSPEC|PROGRAMFILES(?:\(X86\))?|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE)$/i
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => inherited.test(name)))
+  Object.assign(env, {
+    DSH_HARNESS: core,
+    DSH_HOME: home,
+    DSH_SOURCE_ROOT: core,
+    DSH_TELEMETRY_DISABLED: '1',
+    TSX_TSCONFIG_PATH: join(core, 'tsconfig.json'),
+    USERPROFILE: home,
+    HOME: home,
+    TEMP: home,
+    TMP: home,
+    APPDATA: join(home, 'roaming'),
+    LOCALAPPDATA: join(home, 'local'),
+  })
+  const child = spawn(process.execPath, [
+    '--import', link(coreRequire.resolve('tsx/esm')),
+    '--import', link(join(plugin, 'test/harness-resolve.mjs')),
+    shellScript, '--host', String(port),
+  ], { env, cwd: home, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+  const exited = once(child, 'exit').then(([code, signal]) => ({ code, signal }))
+  let output = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output = (output + chunk).slice(-6000) })
+  let ready = false
+  try {
+    const entry = await Promise.race([once(child, 'message').then(([value]) => value), exited, delay(120_000, undefined, { ref: false })])
+    assert.equal(typeof entry, 'string', 'Source Web did not become ready')
+    ready = true
+    const origin = 'http://127.0.0.1:' + port
+    assert.equal(new URL(entry).origin, origin)
+    const login = await fetch(entry, { redirect: 'manual', signal: AbortSignal.timeout(15_000) })
+    assert.equal(login.status, 303)
+    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    assert(cookie)
+    const headers = { cookie, origin, referer: origin + '/', 'sec-fetch-site': 'same-origin' }
+    const web = await fetch(origin, { headers, signal: AbortSignal.timeout(15_000) })
+    assert.equal(web.status, 200)
+    const bot = await fetch(origin + '/api/bot', {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'state', payload: {} }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    assert.equal(bot.status, 200)
+    assert.equal((await bot.json()).ok, true)
+    const client = readFileSync(join(plugin, 'client.js'), 'utf8')
+    const built = client.replace(/(?:\r?\n)?\/\/[#@] sourceMappingURL=[^\r\n]*\r?\n?$/u, '')
+    const routes = new Set()
+    for (const match of (await web.text()).matchAll(/<(?:script|link)\b[^>]*(?:src|href)=["']([^"']+)["']/gu)) {
+      const url = new URL(match[1].replaceAll('&amp;', '&'), origin)
+      if (url.pathname === '/plugins/') {
+        assert.equal(url.origin, origin)
+        routes.add(url)
+      }
+    }
+    assert(routes.size, 'The Web page has no plugin resource')
+    const bodies = await Promise.all([...routes].map(async route => {
+      const response = await fetch(route, { headers, signal: AbortSignal.timeout(15_000) })
+      assert.equal(response.status, 200)
+      return response.text()
+    }))
+    assert(bodies.some(body => body.includes(built)), 'The Web profile did not serve the built DS Bot client')
+    console.log('Source Web served the built DS Bot client and authenticated Bot state')
+  } catch (error) {
+    console.error(output.replace(/([?&](?:token|key)=)[A-Za-z0-9_-]+/giu, '$1[redacted]'))
+    throw error
+  } finally {
+    if (ready && child.connected) child.send('shutdown')
+    else if (child.exitCode === null && child.signalCode === null) child.kill()
+    const ended = await Promise.race([exited, delay(30_000, undefined, { ref: false })])
+    if (ended === undefined) {
+      child.kill()
+      await exited
+      throw new Error('Source Web did not stop after shutdown')
+    }
+    if (ready) assert.deepEqual(ended, { code: 0, signal: null })
+    assert.equal(dirname(realpathSync.native(home)), temp)
+    rmSync(home, { recursive: true, maxRetries: 8, retryDelay: 50 })
+  }
+}
