@@ -45,13 +45,13 @@ test('Antigravity reads its file-backed ACP token on Windows, Linux, and file-ba
   const keychainMiss = (_file, _args, options) => spawn(process.execPath, ['-e', 'process.exit(44)'], options)
   const keychainHit = (_file, _args, options) => spawn(process.execPath, ['-e', 'process.exit(0)'], options)
   const { signedIn } = ENGINES['local-antigravity']
-  assert.equal(await probeSignIn('/bench/bin/agy', signedIn, { home, platform: 'win32', spawnKeychain: keychainMiss }), true)
+  assert.equal(await probeSignIn('/bench/bin/agy', signedIn, { home, platform: 'win32', spawnWinCred: keychainMiss }), true)
   assert.equal(await probeSignIn('/bench/bin/agy', signedIn, { home, platform: 'linux', spawnKeychain: keychainMiss }), true)
   assert.equal(await probeSignIn('/bench/bin/agy', signedIn, { home, platform: 'darwin', spawnKeychain: keychainMiss }), true)
   assert.equal(await probeSignIn('/bench/bin/agy', signedIn, { home, platform: 'darwin', spawnKeychain: keychainHit }), true)
 
   writeFileSync(tokenFile, JSON.stringify({ access_token: 'at-only' }))
-  assert.equal(await probeSignIn('/bench/bin/agy', signedIn, { home, platform: 'win32', spawnKeychain: keychainMiss }), null)
+  assert.equal(await probeSignIn('/bench/bin/agy', signedIn, { home, platform: 'win32', spawnWinCred: keychainMiss }), null)
 })
 
 test('an OpenCode-shaped cold probe discovers thought levels hidden behind the default model (#2564)', async (t) => {
