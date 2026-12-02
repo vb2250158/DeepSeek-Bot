@@ -9,6 +9,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
+import { loopTurn } from './relay-rows.js'
 
 // #976: a plugin update replaces the files under a running dsh and loads the plugin
 // again in place. The process keeps its turns and child agents; the plugin's maps do
@@ -34,7 +35,7 @@ const team = () => ({
 
 const settle = async (check, ms = 2000) => {
   const until = Date.now() + ms
-  while (!check() && Date.now() < until) await new Promise(resolve => setImmediate(resolve))
+  while (!check() && Date.now() < until) await loopTurn()
   assert.ok(check(), 'condition not reached')
 }
 // A group post resolves its Agent in another turn of the loop, so waiting with
@@ -76,7 +77,7 @@ function dshSide() {
   }
   const services = {
     agents: { list: () => [...agentMap.values()], get: id => agentMap.get(id) },
-    subagents: { listDescendants: async parent => [...agentMap.values()].filter(agent => agent.session.header.parentSession === parent).map(agent => ({ kind: 'child', id: agent.id, parentId: parent, depth: 1 })), drainChildren: async (parent, ids) => { for (const id of ids) { if (agentMap.get(id)?.status !== 'running') continue; interrupted.push([id, { reason: 'parent stopped' }]); agentMap.get(id)?.cancel(); if (agentMap.has(id)) agentMap.get(id).status = 'idle' } }, interrupt: async (id, options) => { interrupted.push([id, options]) } },
+    subagents: { interrupt: async (id, options) => { interrupted.push([id, options]) } },
   }
   const props = {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
@@ -84,7 +85,7 @@ function dshSide() {
     sessionController: {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
-      selectSessionModel: async () => {},
+      selectModel: async () => {},
       page: async () => ({ records: [], hasMore: false }),
       inspect: async () => ({ events: [] }),
     },
@@ -109,6 +110,126 @@ const freshHome = () => {
   writeFileSync(join(home, 'state.json'), JSON.stringify(team()))
   return home
 }
+
+test('a real DSH transport failure drains the pending inbox without another send', async (t) => {
+  const root = new Context()
+  const entered = Promise.withResolvers()
+  const fail = Promise.withResolvers()
+  const home = freshHome()
+  const dsh = dshSide()
+  let plugin
+  t.after(async () => {
+    fail.resolve()
+    await root.fiber.dispose()
+    await plugin?.ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  await mountAgentLoopTestDependencies(root)
+  let calls = 0
+  class Adapter extends LlmAdapter {
+    async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100000 } } }
+    async *stream() {
+      if (++calls === 2) {
+        entered.resolve()
+        await fail.promise
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'TRANSPORT', message: 'Connection error.' } } }
+      } else {
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+  }
+  root.llm.registerAdapter(['queue-test'], new Adapter())
+  await mountAgentLoopTestHarness(root)
+  const agent = await root.agentLoop.create(SessionId('b'), { provider: 'queue-test', model: 'test' })
+  dsh.agentMap.set('b', agent)
+  dsh.services.agents = root.agents
+  plugin = await loadPlugin(dsh, home)
+  await plugin.rt.load()
+  root.on('session/event', (session, event) => {
+    for (const listener of plugin.ctx.listeners.get('session/event') ?? []) {
+      if (listener.length >= 2) listener(session, event)
+    }
+  })
+  for (const name of ['agent/status', 'agent/inbox/discarded']) {
+    root.on(name, payload => plugin.ctx.emit(name, payload))
+  }
+  const userMessage = text => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
+  const steer = userMessage('Spliced before the failure')
+  const followup = userMessage('Queued after the steer')
+  const opening = userMessage('Start the work')
+  const off = root.on('agent/turn-stopping', () => {
+    off()
+    agent.steer(steer)
+  })
+  agent.followup(opening)
+  await entered.promise
+  agent.followup(followup)
+  await plugin.rt.deliver({ fromId: 'a', toId: 'b', role: 'reply', exchangeId: 'reply', text: 'Work from Chief' })
+  await plugin.rt.deliver({ toId: 'b', role: 'task-report', exchangeId: 'report', text: 'Task finished' })
+  await settle(() => plugin.rt.unreadOf('b').length === 2)
+  fail.resolve()
+  await agent.whenIdle()
+  assert.equal(agent.inbox.nextTurn.length, 0, 'the pending inbox should drain after the failed turn')
+  const events = agent.session.snapshotEvents()
+  assert.deepEqual(events.filter(event => event.type === 'turn/end').map(event => event.data.reason.kind), ['error', 'completed', 'completed', 'completed'])
+  assert.equal(events.find(event => event.type === 'turn/end').data.reason.error.code, 'TRANSPORT')
+  const messages = events.filter(event => event.type === 'user/message')
+  assert.deepEqual(messages.filter(event => event.data.source.kind === 'user').map(event => event.data.id), [opening.id, steer.id, followup.id])
+  assert.deepEqual(messages.flatMap(event => event.data.source.exchangeId ?? []), ['reply', 'report'])
+  assert.deepEqual(plugin.rt.unreadOf('b'), [])
+})
+
+test('a pending subagent settlement wakes the parent after a transport failure', async (t) => {
+  const root = new Context()
+  const entered = Promise.withResolvers()
+  const fail = Promise.withResolvers()
+  const home = freshHome()
+  const dsh = dshSide()
+  let plugin
+  t.after(async () => {
+    fail.resolve()
+    await root.fiber.dispose()
+    await plugin?.ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  await mountAgentLoopTestDependencies(root)
+  let calls = 0
+  class Adapter extends LlmAdapter {
+    async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100000 } } }
+    async *stream() {
+      if (++calls === 1) {
+        entered.resolve()
+        await fail.promise
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'TRANSPORT', message: 'Connection error.' } } }
+      } else {
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+  }
+  root.llm.registerAdapter(['queue-test'], new Adapter())
+  await mountAgentLoopTestHarness(root)
+  const agent = await root.agentLoop.create(SessionId('b'), { provider: 'queue-test', model: 'test' })
+  dsh.agentMap.set('b', agent)
+  dsh.services.agents = root.agents
+  plugin = await loadPlugin(dsh, home)
+  await plugin.rt.load()
+  root.on('agent/status', payload => plugin.ctx.emit('agent/status', payload))
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Start the work' }] }))
+  await entered.promise
+  const result = createUserMessage({
+    source: { kind: 'subagent-settled', form: 'notice', senderSessionId: 'child', summary: 'Child finished' },
+    content: [{ type: 'text', text: 'Child finished' }],
+  })
+  agent.steer(result)
+  assert.deepEqual(agent.inbox.nextTurn, [])
+  assert.deepEqual(agent.inbox.nextStep.map(message => message.id), [result.id])
+  fail.resolve()
+  await agent.whenIdle()
+  const events = agent.session.snapshotEvents()
+  assert.deepEqual(events.filter(event => event.type === 'turn/end').map(event => event.data.reason.kind), ['error', 'completed'])
+  assert.equal(events.filter(event => event.type === 'user/message' && event.data.id === result.id).length, 1)
+  assert.deepEqual(agent.inbox.nextStep, [])
+})
 // The plugin stops before its data goes, so nothing it still writes lands in a folder
 // that is being removed.
 const cleanup = (t, home, ctx) => t.after(async () => {
@@ -124,7 +245,7 @@ const emit = (ctx, id, type, data) => {
   }
 }
 
-test('unloading drains its owned children and a reload adopts the running parent', async (t) => {
+test('a plugin loaded again adopts a running turn and its child, so the group view and Stop still see it', async (t) => {
   const home = freshHome()
   const dsh = dshSide()
   // Writer is answering in the group, and the child it started there still runs.
@@ -132,15 +253,14 @@ test('unloading drains its owned children and a reload adopts the running parent
   dsh.agentOf('child1', { parent: 'gb' })
 
   const first = await loadPlugin(dsh, home)
-  await first.rt.load()
   await settle(() => first.rt.hasSubagents('gb') === true)
   await first.ctx.dispose()
 
   // Loaded again: the new runtime starts empty and adopts what dsh still runs.
   const second = await loadPlugin(dsh, home)
   cleanup(t, home, second.ctx)
-  assert.equal(second.rt.hasSubagents('gb'), false)
-  await settle(() => second.rt.live.get('gb')?.turn !== undefined)
+  await settle(() => second.rt.hasSubagents('gb') === true)
+  assert.equal(second.rt.live.get('gb')?.turn !== undefined, true, 'the running turn is known again')
   // The group view shows the member at work there, not idle.
   const work = second.rt.roomWorkView().r1 ?? []
   assert.equal(work.some(item => item.botId === 'b'), true)
@@ -162,7 +282,6 @@ test('a child still running after the reload shows in its group, and settling cl
   await settle(() => first.rt.hasSubagents('gb') === true)
   await first.ctx.dispose()
 
-  child.status = 'running' // A live child introduced after unload is still adopted.
   const second = await loadPlugin(dsh, home)
   cleanup(t, home, second.ctx)
   await settle(() => second.rt.hasSubagents('gb') === true)
@@ -191,8 +310,7 @@ test('a failure the reload left only a settlement notice for shows in its group 
 
   const second = await loadPlugin(dsh, home)
   cleanup(t, home, second.ctx)
-  assert.equal(dsh.agentOf('child1').status, 'idle', 'unload drained its owned child before reload')
-  assert.equal(second.rt.hasSubagents('gb'), false)
+  await settle(() => second.rt.hasSubagents('gb') === true)
   // The child's catalog carries the label the group knows it by; the lifecycle ending
   // was lost with the old plugin, so the notice is the only ending the new one sees.
   emit(second.ctx, 'gb', 'subagent/catalog', { childId: 'child1', label: 'Export the deck' })
@@ -247,9 +365,9 @@ test('a plugin loaded again gives a live Bot Session its tools before its next r
     },
     on: () => () => {},
   }
-  const served = ['read', 'subagent', 'workflow', 'message_bot', 'bot_remember', 'bot_recall', 'request_secret']
+  const served = ['read', 'subagent', 'workflow', 'delegate_work', 'bot_remember', 'bot_recall', 'request_secret']
   const first = await loadPlugin(dsh, home, { served })
-  await settle(() => registered.includes('message_bot'))
+  await settle(() => registered.includes('delegate_work'))
   await first.ctx.dispose()
   // The reload lifts the old scope with the old runtime; loading again puts the same
   // scope back, before any request of the running turn assembles.
@@ -257,11 +375,11 @@ test('a plugin loaded again gives a live Bot Session its tools before its next r
   denied.length = 0
   const second = await loadPlugin(dsh, home, { served })
   cleanup(t, home, second.ctx)
-  await settle(() => registered.includes('message_bot'))
+  await settle(() => registered.includes('delegate_work'))
   for (const name of ['bot_remember', 'bot_recall', 'request_secret']) assert.equal(registered.includes(name), true, name)
-  // Native DSH delegation remains available in this fork.
-  assert.equal(denied.includes('subagent'), false)
-  assert.equal(denied.includes('workflow'), false)
+  // The delegation tools a Bot Session must not use stay masked.
+  assert.equal(denied.includes('subagent'), true)
+  assert.equal(denied.includes('workflow'), true)
 })
 
 test('Bot memory tools coexist with another plugin memory tools in a Bot Session', async (t) => {
@@ -286,7 +404,7 @@ test('Bot memory tools coexist with another plugin memory tools in a Bot Session
   }
   const { ctx, rt } = await loadPlugin(dsh, home)
   cleanup(t, home, ctx)
-  await settle(() => registered.has('message_bot'))
+  await settle(() => registered.has('delegate_work'))
   rt.syncScopedTools()
   for (const name of ['bot_remember', 'bot_forget', 'bot_recall']) {
     assert.equal(typeof registered.get(name)?.execute, 'function', name)

@@ -71,7 +71,7 @@ function start({ replies = [], config = {}, history = {}, seed = TEAM, learningS
           },
         },
       }),
-      selectSessionModel: async () => {},
+      selectModel: async () => {},
       page: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? ownChat).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)
@@ -84,7 +84,7 @@ function start({ replies = [], config = {}, history = {}, seed = TEAM, learningS
   let route
   const register = ctx.connection.fetch.register
   ctx.connection.fetch.register = options => {
-    if (options.path === '/api/bot') route = options
+    route = options
     return register(options)
   }
   const settings = {
@@ -385,7 +385,7 @@ test('AGENTS review falls back to another contributor when its Bot is deleted', 
   assert.match(runtime.requests.at(-1).messages[0].content[0].text, /Work from b3/)
 })
 
-test('a known public AGENTS folder queue is removed when all contributing Bots are deleted', async t => {
+test('AGENTS folder queue is removed when all contributing Bots are deleted', async t => {
   const folder = projectFolder(t)
   const folderPath = realpathSync(folder)
   const seed = JSON.parse(JSON.stringify(TEAM))
@@ -397,8 +397,8 @@ test('a known public AGENTS folder queue is removed when all contributing Bots a
         [folderPath]: {
           botId: 'b2',
           records: [
-            { botId: 'b2', privateBotId: null, text: 'User: Work from b2', time: 1, order: 0 },
-            { botId: 'b3', privateBotId: null, text: 'User: Work from b3', time: 2, order: 1 },
+            { botId: 'b2', text: 'User: Work from b2', time: 1, order: 0 },
+            { botId: 'b3', text: 'User: Work from b3', time: 2, order: 1 },
           ],
         },
       },
@@ -586,12 +586,28 @@ test('long turns ending during review remain pending for the next pass', async t
     config: { learningTimes: { tickMs: 100_000 } },
   })
   t.after(() => runtime.stop())
+  // Every load and save rebuilds the owner maps from the roster, and the startup model sync
+  // saves while the test runs: b3 is put back after each of them.
+  const owned = () => { runtime.rt.chatOwners.set('b3', 'b2') }
+  const load = runtime.rt.load
+  runtime.rt.load = async (...args) => {
+    const result = await load(...args)
+    owned()
+    return result
+  }
+  const save = runtime.rt.save
+  runtime.rt.save = (...args) => {
+    const result = save(...args)
+    owned()
+    return result
+  }
+  owned()
   const b3Statuses = []
   runtime.ctx.on('agent/status', ({ agent, status }) => {
     if (agent?.id === 'b3') b3Statuses.push(status)
   })
-  assert.equal(runtime.rt.isBotSession('b2'), true)
-  assert.equal(runtime.rt.isBotSession('b3'), false)
+  assert.equal(runtime.rt.chatOwners.get('b3'), 'b2')
+  assert.equal(runtime.rt.isBotSession('b3'), true)
   await finishTurn(runtime.ctx)
   await until(() => runtime.learningState().pending?.b2?.includes('b2'))
 
@@ -606,13 +622,6 @@ test('long turns ending during review remain pending for the next pass', async t
         { event: { seq: 13, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'The second chat has new work.' }] } } } },
       )
       await finishTurn(runtime.ctx, { id: 'b2' })
-      // The review spans a rollover: the old chat ends, then its fresh part does.
-      const bot = runtime.rt.botOf('b2')
-      ;(bot.segments ??= []).push({ sessionId: 'b2', endedAt: Date.now() })
-      bot.sessionId = 'b3'
-      await runtime.rt.save()
-      assert.equal(runtime.rt.isBotSession('b2'), false)
-      assert.equal(runtime.rt.isBotSession('b3'), true)
       await finishTurn(runtime.ctx, { id: 'b3' })
       assert.deepEqual(b3Statuses, ['running', 'idle'])
     }
@@ -974,164 +983,6 @@ test('a failed chat read keeps that Bot pending while other Bots are reviewed', 
   assert.equal(runtime.requests.length, 1)
 })
 
-
-test('Rabi skill proposals stay open without blocking independent project upkeep', async t => {
-  const folder = projectFolder(t)
-  const seed = structuredClone(TEAM)
-  seed.bots.b2.workDir = folder
-  const old = { ...JSON.parse(createReply), id: 'old-skill', kind: 'skill', botId: 'b2', at: 1 }
-  const runtime = await startRuntime({
-    seed, replies: [agentsEdit], learningSeed: { proposals: { [old.id]: old } },
-    config: { learningTimes: { tickMs: 100_000 } },
-  })
-  t.after(() => runtime.stop())
-  runtime.rt.rabiRoleOf = bot => bot?.id === 'b2' ? 'fixture' : undefined
-  await finishTurn(runtime.ctx)
-  await runtime.rt.learningRun()
-  assert.equal(runtime.requests.length, 1)
-  assert.match(runtime.requests[0].system, /AGENTS.md/)
-  const proposals = runtime.learningState().proposals
-  assert.ok(proposals[old.id])
-  assert.equal(Object.values(proposals).filter(item => item.kind === 'agents').length, 1)
-  const rejected = await runtime.call('learning-answer', { id: old.id, approve: true })
-  assert.equal(rejected.ok, false)
-  assert.match(JSON.stringify(rejected), /Rabi owns/)
-  assert.ok(runtime.learningState().proposals[old.id])
-  assert.equal(runtime.teamState().capabilities.items['release-checks'], undefined)
-  const project = Object.values(proposals).find(item => item.kind === 'agents')
-  assert.equal((await runtime.call('learning-answer', { id: project.id, approve: true })).value.applied, true)
-})
-
-test('a learning reply cannot save a skill after its Bot binds to Rabi', async t => {
-  const runtime = await startRuntime({ config: { agentsMd: false, learningTimes: { tickMs: 100_000 } } })
-  t.after(() => runtime.stop())
-  let bound = false
-  runtime.rt.rabiRoleOf = () => bound ? 'fixture' : undefined
-  runtime.rt.botShot = async () => { bound = true; return createReply }
-  await finishTurn(runtime.ctx)
-  await runtime.rt.learningRun()
-  assert.deepEqual(runtime.learningState().proposals, {})
-  assert.equal(runtime.teamState().capabilities.items['release-checks'], undefined)
-})
-
-test('approval checks the current Rabi binding and permits an unbound Bot', async t => {
-  const runtime = await startRuntime({ replies: [createReply], config: { agentsMd: false, learningTimes: { tickMs: 100_000 } } })
-  t.after(() => runtime.stop())
-  let bound = false
-  runtime.rt.rabiRoleOf = () => bound ? 'fixture' : undefined
-  await finishTurn(runtime.ctx)
-  await runtime.rt.learningRun()
-  const proposal = Object.values(runtime.learningState().proposals)[0]
-  bound = true
-  assert.equal((await runtime.call('learning-answer', { id: proposal.id, approve: true })).ok, false)
-  assert.ok(runtime.learningState().proposals[proposal.id])
-  assert.equal(runtime.teamState().capabilities.items['release-checks'], undefined)
-  bound = false
-  assert.equal((await runtime.call('learning-answer', { id: proposal.id, approve: true })).value.applied, true)
-  assert.ok(runtime.teamState().bots.b2.capabilities.includes('release-checks'))
-})
-
-for (const privateFirst of [false, true]) test(`project upkeep separates public and private work (private first: ${privateFirst})`, async t => {
-  const folder = projectFolder(t)
-  const seed = structuredClone(TEAM)
-  seed.bots.b2.workDir = folder
-  seed.bots.b3 = { ...seed.bots.b2, id: 'b3', sessionId: 'b3', name: 'Private', private: true }
-  const runtime = await startRuntime({ seed, replies: [noneReply, noneReply, agentsEdit, agentsEdit], config: { learningTimes: { tickMs: 100_000 } } })
-  t.after(() => runtime.stop())
-  runtime.rt.partLines = async function* (id) { yield { seq: 11, time: 1, who: 'user', text: `User: work-only-${id}` } }
-  for (const id of privateFirst ? ['b3', 'b2'] : ['b2', 'b3']) await finishTurn(runtime.ctx, { id })
-  await runtime.rt.learningRun()
-  const reviews = runtime.requests.filter(request => request.system.includes('AGENTS.md'))
-  assert.equal(reviews.length, 2)
-  for (const request of reviews) {
-    const text = request.messages[0].content[0].text
-    assert.equal(text.includes('work-only-b2') && text.includes('work-only-b3'), false)
-  }
-  const proposals = Object.values(runtime.learningState().proposals)
-  assert.ok(proposals.some(item => item.kind === 'agents' && item.botId === 'b2' && item.privateBotId === null))
-  assert.ok(proposals.some(item => item.kind === 'agents' && item.botId === 'b3' && item.privateBotId === 'b3'))
-})
-
-test('private and unknown legacy project work never fall back to a public contributor', async t => {
-  const folder = projectFolder(t)
-  const folderPath = realpathSync(folder)
-  const records = [
-    { botId: 'gone-private', privateBotId: 'gone-private', text: 'User: private material', order: 0 },
-    { botId: 'gone-legacy', text: 'User: unknown material', order: 1 },
-    { botId: 'b2', privateBotId: null, text: 'User: public material', order: 2 },
-  ]
-  const runtime = await startRuntime({
-    learningSeed: { agentsPending: { [folderPath]: { botId: 'gone-private', records } } },
-    replies: [agentsEdit], config: { learningTimes: { tickMs: 100_000 } },
-  })
-  t.after(() => runtime.stop())
-  await runtime.rt.learningRun()
-  assert.equal(runtime.requests.length, 1)
-  const text = runtime.requests[0].messages[0].content[0].text
-  assert.match(text, /public material/)
-  assert.doesNotMatch(text, /private material|unknown material/)
-  assert.deepEqual(runtime.learningState().agentsPending[folderPath].records, records.slice(0, 2))
-})
-
-test('private declined proposals stay with their owner and legacy unknown declines are preserved', async t => {
-  const history = { b2: [...ownChat], b3: [...ownChat] }
-  const seed = structuredClone(TEAM)
-  seed.bots.b3 = { ...seed.bots.b2, id: 'b3', sessionId: 'b3', name: 'Private', private: true }
-  const legacy = { name: 'unknown-declined', description: 'legacy private detail' }
-  const proposal = { ...JSON.parse(createReply), id: 'private-proposal', kind: 'skill', botId: 'b3', privateBotId: 'b3' }
-  const runtime = await startRuntime({
-    seed, history, replies: [noneReply, noneReply],
-    learningSeed: { proposals: { [proposal.id]: proposal }, declined: [legacy] },
-    config: { agentsMd: false, learningTimes: { tickMs: 100_000 } },
-  })
-  t.after(() => runtime.stop())
-  await runtime.call('learning-answer', { id: proposal.id, approve: false })
-  await finishTurn(runtime.ctx, { id: 'b2' })
-  await finishTurn(runtime.ctx, { id: 'b3' })
-  await runtime.rt.learningRun()
-  assert.equal(runtime.requests.length, 2)
-  assert.doesNotMatch(runtime.requests[0].messages[0].content[0].text, /release-checks|unknown-declined|legacy private detail/)
-  assert.match(runtime.requests[1].messages[0].content[0].text, /release-checks/)
-  assert.doesNotMatch(runtime.requests[1].messages[0].content[0].text, /unknown-declined|legacy private detail/)
-  assert.deepEqual(runtime.learningState().declined[0], legacy)
-})
-
-for (const changed of [false, true]) test(`a saved skill update retries after restart only with its own content (externally changed: ${changed})`, async t => {
-  const seed = structuredClone(TEAM)
-  const name = 'release-checks'
-  seed.bots.b2.capabilities = [name]
-  seed.capabilities.items[name] = { name, kind: 'skill', description: 'Use when checking a release.', content: 'Old steps.', createdAt: 1, updatedAt: 1 }
-  const update = JSON.stringify({ action: 'update', name, description: 'Use when checking a release.', content: 'New steps.', why: 'The work showed another check.' })
-  const first = await startRuntime({ seed, replies: [update], learningSeed: { learned: { b2: [name] } }, config: { agentsMd: false, learningTimes: { tickMs: 100_000 } } })
-  t.after(() => first.stop())
-  await finishTurn(first.ctx)
-  await first.rt.learningRun()
-  const proposal = Object.values(first.learningState().proposals)[0]
-  await first.call('bot-capability', { botId: 'b2', name, attached: false })
-  const endpoint = first.rt.capabilityEndpoint
-  first.rt.capabilityEndpoint = async (kind, body, ...rest) => {
-    if (kind === 'bot-capability') throw new Error('attachment failed')
-    return endpoint(kind, body, ...rest)
-  }
-  assert.equal((await first.call('learning-answer', { id: proposal.id, approve: true })).ok, false)
-  assert.equal(first.learningState().proposals[proposal.id].saved, true)
-  assert.equal(first.teamState().capabilities.items[name].content, 'New steps.')
-  if (changed) await first.call('capability-save', { name, kind: 'skill', description: 'Use when checking a release.', content: 'External steps.' })
-  await first.ctx.dispose()
-  const second = await startRuntime({ seed: first.teamState(), learningSeed: first.learningState(), config: { agentsMd: false, learningTimes: { tickMs: 100_000 } } })
-  t.after(() => second.stop())
-  const result = await second.call('learning-answer', { id: proposal.id, approve: true })
-  assert.equal(result.ok, !changed)
-  if (changed) {
-    assert.match(JSON.stringify(result), /changed since/)
-    assert.ok(second.learningState().proposals[proposal.id])
-    assert.equal(second.teamState().capabilities.items[name].content, 'External steps.')
-  } else {
-    assert.equal(result.value.applied, true)
-    assert.ok(second.teamState().bots.b2.capabilities.includes(name))
-    assert.equal(second.learningState().proposals[proposal.id], undefined)
-  }
-})
 test('a learning review retries TRANSPORT and TIMEOUT failures on the same route and discards partial text', async t => {
   const runtime = await startRuntime({
     replies: [

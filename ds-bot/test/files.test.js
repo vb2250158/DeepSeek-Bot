@@ -65,7 +65,7 @@ test('a Windows file retry finishes while the application clock is frozen', asyn
   syncBuiltinESMExports()
   t.mock.timers.enable({ apis: ['setTimeout'] })
   try {
-    const pending = replaceFile(`${path}.tmp`, path, undefined, 1000)
+    const pending = replaceFile(`${path}.tmp`, path)
     const finished = await Promise.race([
       pending.then(() => true),
       new Promise(resolve => { deadline = realTimeout(resolve, 1000, false) }),
@@ -79,24 +79,6 @@ test('a Windows file retry finishes while the application clock is frozen', asyn
   } finally {
     realClearTimeout(deadline)
     t.mock.timers.reset()
-    fsp.rename = rename
-    syncBuiltinESMExports()
-    Object.defineProperty(process, 'platform', platform)
-  }
-})
-
-// The profile can opt out of replacement retries; preserve that explicit policy.
-test('an explicit zero replacement budget returns the first busy error', async () => {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform')
-  const rename = fsp.rename
-  let attempts = 0
-  Object.defineProperty(process, 'platform', { value: 'win32' })
-  fsp.rename = async () => { attempts += 1; throw Object.assign(new Error('busy fixture'), { code: 'EPERM' }) }
-  syncBuiltinESMExports()
-  try {
-    await assert.rejects(replaceFile('synthetic.tmp', 'synthetic.json', undefined, 0), { code: 'EPERM' })
-    assert.equal(attempts, 1)
-  } finally {
     fsp.rename = rename
     syncBuiltinESMExports()
     Object.defineProperty(process, 'platform', platform)

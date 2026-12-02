@@ -3,23 +3,24 @@
 // and "Ask or update", one model call that answers from the entries or changes them.
 // Modeled on ChatGPT's memory summary.
 import { createElement as h, Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { useEscape } from './overlay-hooks.js'
+import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, DotsIcon, MemoryIcon, MoveIcon, PinIcon, TrashIcon } from './icons.js'
 import { dateLocale, hostText, t } from './i18n.js'
 import { summaryBlocks } from './text.js'
 import { stepMenuFocus, useLinger } from './motion.js'
-import { RabiWorkspaceDialog } from './rabi-workspace.js'
+import { lruSet } from './memo.js'
 
 const POLL_MS = 1500
 const MENU_EXIT_MS = 120
 const MOVE_MENU_GAP = 12
+const MAX_COUNTS = 200
 
 // Entry counts per Bot or group, for the details pane; the dialog updates them as it loads.
-const counts = new Map()
+export const counts = new Map()
 const countListeners = new Set()
 function noteCount(id, count) {
   if (counts.get(id) === count) return
-  counts.set(id, count)
+  lruSet(counts, id, count, MAX_COUNTS)
   for (const listener of countListeners) listener()
 }
 
@@ -32,8 +33,7 @@ function useMenuDismiss(open, menuRef, triggerRef, close) {
       close()
     }
     const onKey = (event) => {
-      if (stepMenuFocus(menuRef.current, event, triggerRef.current)) return
-      if (event.key === 'Escape') { event.stopPropagation(); close(); triggerRef.current?.focus() }
+      stepMenuFocus(menuRef.current, event, triggerRef.current)
     }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey, true)
@@ -42,6 +42,7 @@ function useMenuDismiss(open, menuRef, triggerRef, close) {
       window.removeEventListener('keydown', onKey, true)
     }
   }, [open])
+  useEscape(() => { close(); triggerRef.current?.focus() }, open, { priority: ESCAPE_PRIORITY.MENU })
 }
 
 export function useMemoryCount(id, actions) {
@@ -58,10 +59,9 @@ export function useMemoryCount(id, actions) {
 }
 
 // The details pane's row: how much the Bot or group keeps, and the way into the dialog.
-export function MemoryRow({ owner: given, bot, actions }) {
-  const owner = given ?? bot
+export function MemoryRow({ owner, actions }) {
   const count = useMemoryCount(owner.id, actions)
-  const label = owner.rabiPersona && owner.rabiPersona.enabled !== false ? t('Managed by Rabi') : count === null ? t('Loading…') : count === 0 ? t('Nothing saved yet') : count === 1 ? t('1 entry') : t('{count} entries', { count })
+  const label = count === null ? t('Loading…') : count === 0 ? t('Nothing saved yet') : count === 1 ? t('1 entry') : t('{count} entries', { count })
   return h('div', null,
     h('div', { className: 'bt-section-title' }, t('Memory')),
     h('button', { type: 'button', className: 'bt-mem-row', 'aria-label': t("Manage {name}'s memory", { name: owner.name }), onClick: () => actions.openMemory(owner.id) },
@@ -248,43 +248,31 @@ export function History({ owner, actions, undo, now }) {
   const [rows, setRows] = useState(null)
   const [more, setMore] = useState(null)
   const [paging, setPaging] = useState(false)
-  const [error, setError] = useState('')
-  const alive = useRef(true)
-  const latest = useRef(0)
+  const [loadError, setLoadError] = useState('')
   const load = useCallback(async (before) => {
-    const ticket = ++latest.current
-    setError('')
     try {
+      setLoadError('')
       const page = await actions.memoryHistory(owner.id, before)
-      if (!alive.current || ticket !== latest.current) return
-      setRows(current => before === undefined ? page.rows : [...(current ?? []), ...page.rows])
+      setRows(prev => (before === undefined ? page.rows : [...(prev ?? []), ...page.rows]))
       setMore(page.more)
     } catch (failure) {
-      if (alive.current && ticket === latest.current) setError(failure?.message ?? String(failure))
+      setLoadError(failure?.message ?? String(failure))
+      setRows(prev => prev ?? [])
     }
-  }, [owner.id, actions])
-  useEffect(() => {
-    alive.current = true
-    setRows(null)
-    setMore(null)
-    void load()
-    return () => { alive.current = false; latest.current += 1 }
   }, [owner.id])
+  useEffect(() => { void load() }, [owner.id])
   const reload = async () => { setRows(null); setMore(null); await load() }
-  const undoRow = async row => (await undo(row) && alive.current ? reload() : false)
+  const undoRow = async row => (await undo(row) ? reload() : false)
   const moreClick = async () => {
     setPaging(true)
-    try { await load(rows === null ? undefined : more) } finally { if (alive.current) setPaging(false) }
+    try { await load(more) } finally { setPaging(false) }
   }
-  if (rows === null && !error) return h(Skeleton)
-  if (rows?.length === 0 && !error) return h('div', { className: 'bt-mem-none' }, t('No changes yet'))
+  if (rows === null) return h(Skeleton)
+  if (loadError) return h('div', { className: 'bt-error', role: 'alert' }, hostText(loadError))
+  if (rows.length === 0) return h('div', { className: 'bt-mem-none' }, t('No changes yet'))
   return h('div', { className: 'bt-mem-entries' },
-    error ? h('div', { className: 'bt-mem-failed', role: 'alert' },
-      h('span', null, hostText(error)),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: paging, onClick: () => void moreClick() }, t('Try again'))) : null,
-    rows?.length === 0 && !error ? h('div', { className: 'bt-mem-none' }, t('No changes yet')) : null,
-    rows?.length ? h('ul', { className: 'bt-mem-list' }, rows.map(row => h(HistoryRow, { key: row.id, row, undo: undoRow, now }))) : null,
-    more && !error ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: paging, onClick: () => void moreClick() }, t('Load more')) : null)
+    h('ul', { className: 'bt-mem-list' }, rows.map(row => h(HistoryRow, { key: row.id, row, undo: undoRow, now }))),
+    more ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: paging, onClick: () => void moreClick() }, t('Load more')) : null)
 }
 
 function Reply({ answer, dismiss }) {
@@ -344,14 +332,7 @@ function useNow(every) {
   return now
 }
 
-export function MemoryDialog({ owner: given, bot, actions, leaving = false }) {
-  const owner = given ?? bot
-  return owner.rabiPersona && owner.rabiPersona.enabled !== false
-    ? h(RabiWorkspaceDialog, { bot: owner, actions })
-    : h(LocalMemoryDialog, { owner, actions, leaving })
-}
-
-function LocalMemoryDialog({ owner, actions, leaving = false }) {
+export function MemoryDialog({ owner, actions, leaving = false }) {
   const { view, error, load, show } = useMemoryView(owner.id, actions)
   const [page, setPage] = useState('summary')
   const [menu, setMenu] = useState(false)

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { flatWidthOf, layoutOf, widthOf } from '../src/client/themes.js'
 
-const bundle = readFileSync(new URL('../client-app.js', import.meta.url), 'utf8')
+const bundle = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 // The declarations of the rule whose whole selector is `selector`.
 const ruleOf = (selector) => {
   const start = bundle.search(new RegExp(`(^|[\\n}\`])${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{`))
@@ -27,7 +27,7 @@ test('every message takes the share of the column that the width setting gives',
   for (const selector of ['.bt-msg', '.bt-astack[data-lead]>.bt-msg', '.bt-ustack', '.bt-ububble', '.bt-think']) {
     assert.match(ruleOf(selector), /max-width:[^;]*var\(--bt-msg-w\)/, selector)
   }
-  assert.match(bundle, /\nbody\{--bt-msg-w:\.8;--bt-flat-w:1(?:;|\})/)
+  assert.match(bundle, /\nbody\{--bt-msg-w:\.8;--bt-flat-w:1\}/)
 })
 
 test('a Bot bubble keeps room for the toolbar beside it; flat Bot text takes the flat width', () => {

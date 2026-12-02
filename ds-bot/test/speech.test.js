@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createRuntime } from '../index.js'
 import { base64Of, closingReplyText, preparationStep, requestPreparation, speechCatalog, transcribeWave, turnDetector, waveBytes } from '../src/client/speech.js'
+import { spacedDictation } from '../src/client/composer.js'
+import { fakeContext } from './fake-ctx.js'
 
 const catalog = (phase, extra = {}) => ({
   providers: [{ id: 'sensevoice', preparation: { phase } }],
@@ -116,43 +122,54 @@ test('turnDetector ends a turn after a pause that follows speech', () => {
   assert.equal(detect(0.01, 2200), 'done')
 })
 
-
-test('assistant voice speaks the same committed say text as chat and ignores execution narration', () => {
-  const root = { kind: 'tool-result', seq: 5, isError: false, content: [{ type: 'text', text: '{"text":"Visible say"}' }], meta: { kind: 'rabi-assistant-say', text: 'Visible say' } }
-  const chat = { timeline: { turns: new Map([[1, { end: { seq: 6 }, data: { get: () => ({ closing: { blocks: [{ kind: 'text', text: 'Execution narration' }] } }) } }]]) },
-    nodes: { turnDataSource: () => ({ getSnapshot: () => [{ root }] }) } }
-  assert.equal(closingReplyText(chat, 1, { since: 2 }), 'Visible say')
-  root.isError = true
-  assert.equal(closingReplyText(chat, 1, { since: 2 }), '')
-  assert.equal(closingReplyText(chat, 1, { since: 9 }), 'Execution narration')
+test('spacedDictation separates adjacent Latin/numeric words without adding spaces around CJK or punctuation', () => {
+  assert.equal(spacedDictation('world', 'o', ''), ' world')
+  assert.equal(spacedDictation('world', ' ', ''), 'world')
+  assert.equal(spacedDictation('world', '', 's'), 'world ')
+  assert.equal(spacedDictation('world', 'o', 's'), ' world ')
+  assert.equal(spacedDictation('world', '.', ''), 'world')
+  assert.equal(spacedDictation('世界', '好', ''), '世界')
+  assert.equal(spacedDictation('世界', '', '呀'), '世界')
+  assert.equal(spacedDictation('API', '用', ''), 'API')
 })
 
-test('assistant voice uses a completed schedule reply when the turn has no explicit say', () => {
-  const reply = { turn: 1, seq: 5, text: 'The check finished.' }
-  const location = { turn: 1, end: { seq: 6, data: { reason: { kind: 'completed' } } }, data: new Map([['dsBotAssistantScheduleReply', reply]]) }
-  const chat = { timeline: { turns: new Map([[1, location]]) }, nodes: { turnDataSource: () => ({ getSnapshot: () => [] }) } }
-  assert.equal(closingReplyText(chat, 1, { since: 2 }), reply.text)
-  location.end.data.reason.kind = 'aborted'
-  assert.equal(closingReplyText(chat, 1, { since: 2 }), '')
-})
+test('read-only host allows speech-catalog but refuses mutating speech-* endpoints with bot/read-only', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-speech-ro-'))
+  writeFileSync(join(home, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other' }))
+  const ctx = fakeContext()
+  const called = []
+  const speechController = {
+    catalog: async () => { called.push('catalog'); return catalog('ready') },
+    configure: async () => { called.push('configure'); return catalog('ready') },
+    prepare: async () => { called.push('prepare') },
+    cancelPreparation: async () => { called.push('cancel'); return true },
+    transcribe: async () => { called.push('transcribe'); return { text: 'hi' } },
+  }
+  ctx.get = key => (key === 'speechController' ? speechController : undefined)
+  let route
+  const register = ctx.connection.fetch.register
+  ctx.connection.fetch.register = (options) => { route = options; return register(options) }
+  createRuntime(ctx, { home })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
 
-test('assistant voice speaks a settled native conclusion in a marked user turn', () => {
-  const closing = { step: 3, status: 'settled', finalNode: { seq: 10, messageId: 'complete' }, blocks: [{ kind: 'text', text: 'The task finished.' }] }
-  const tail = { closing, branchUnavailable: false }
-  const data = new Map([['dsBotAssistantNativeReply', { turn: 1, steps: [1] }], ['turn-tail', tail]])
-  const chat = { timeline: { turns: new Map([[1, { end: { seq: 12 }, data }]]) }, nodes: { turnDataSource: () => ({ getSnapshot: () => [] }) } }
-  assert.equal(closingReplyText(chat, 1, { since: 2 }), 'The task finished.')
-  data.delete('dsBotAssistantNativeReply')
-  assert.equal(closingReplyText(chat, 1, { since: 2 }), '')
-})
+  const post = async (endpoint, payload) => {
+    const res = await route.fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }) }))
+    return res.json()
+  }
 
+  const readRes = await post('speech-catalog', {})
+  assert.equal(readRes.ok, true)
+  assert.equal(readRes.value.selection.providerId, 'sensevoice')
 
-test('voice uses the confirmed action result when the same step started with native text', () => {
-  const closing = { step: 1, status: 'settled', finalNode: { seq: 10, messageId: 'tool-step' },
-    blocks: [{ kind: 'text', text: 'Doing that now.' }, { kind: 'tool-call' }] }
-  const data = new Map([['dsBotAssistantNativeReply', { turn: 1, steps: [1] }], ['turn-tail', { closing, branchUnavailable: false }]])
-  const text = 'The renderer confirmed it moved.'
-  const root = { kind: 'tool-result', seq: 11, isError: false, content: [{ type: 'text', text: JSON.stringify({ status: 'applied', text }) }], meta: { kind: 'rabi-assistant-say', text } }
-  const chat = { timeline: { turns: new Map([[1, { end: { seq: 12 }, data }]]) }, nodes: { turnDataSource: () => ({ getSnapshot: () => [{ root }] }) } }
-  assert.equal(closingReplyText(chat, 1, { since: 2 }), 'The renderer confirmed it moved.')
+  for (const [endpoint, payload] of [
+    ['speech-configure', { providerId: 'sensevoice' }],
+    ['speech-prepare', { providerId: 'sensevoice' }],
+    ['speech-cancel', { providerId: 'sensevoice' }],
+    ['speech-transcribe', { audioBase64: 'AQID' }],
+  ]) {
+    const res = await post(endpoint, payload)
+    assert.equal(res.ok, false, `${endpoint} must be refused in read-only mode`)
+    assert.equal(res.error.code, 'bot/read-only')
+  }
+  assert.deepEqual(called, ['catalog'], 'mutating speech controller methods must never run under read-only')
 })

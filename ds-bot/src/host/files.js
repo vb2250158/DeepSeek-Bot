@@ -11,20 +11,16 @@ const WAIT_MS = 40
 /**
  * Moves `temp` over `path`, trying again for a moment while Windows reports `path` busy.
  * `check` runs before each new try and throws to stop, as when the lock that allows the
- * write was lost in the meantime. An explicit retryMs preserves a caller-owned
- * monotonic budget; zero refuses a busy file without waiting.
+ * write was lost in the meantime.
  */
-export async function replaceFile(temp, path, check = () => {}, retryMs) {
-  const started = performance.now()
+export async function replaceFile(temp, path, check = () => {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await rename(temp, path)
     } catch (error) {
-      const remaining = retryMs === undefined ? undefined : retryMs - (performance.now() - started)
-      if (process.platform !== 'win32' || !BUSY.has(error?.code)
-        || (remaining === undefined ? attempt >= TRIES : remaining <= 0)) throw error
+      if (process.platform !== 'win32' || attempt >= TRIES || !BUSY.has(error?.code)) throw error
       // Real filesystem contention must clear even while tests freeze application timers.
-      await delay(remaining === undefined ? WAIT_MS * attempt : Math.min(WAIT_MS * attempt, remaining))
+      await delay(WAIT_MS * attempt)
       check()
     }
   }

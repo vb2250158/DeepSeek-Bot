@@ -165,7 +165,7 @@ async function setup({ state = team(), scripts = [], gate = false, messages, seq
     list: async () => ({ items: [] }),
     projections: async () => null,
     page: async () => ({ records: [], hasMore: false }),
-    selectSessionModel: async () => {},
+    selectModel: async () => {},
     prompt: async () => {},
   }
   ctx.sessions = { flush: async () => {}, messageProjections: [] }
@@ -173,7 +173,7 @@ async function setup({ state = team(), scripts = [], gate = false, messages, seq
   ctx.sessionTitle = { rename: async () => {} }
   let route
   const register = ctx.connection.fetch.register
-  ctx.connection.fetch.register = (options) => { if (options.path === '/api/bot') route = options; return register(options) }
+  ctx.connection.fetch.register = (options) => { route = options; return register(options) }
   const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
   let notices = 0
   const saved = rt.stateSaved
@@ -648,3 +648,4 @@ test('a side question retries transient TRANSPORT failures and stops immediately
   assert.equal(entry.status, 'done')
   assert.equal(entry.answer, 'Clean answer.')
 })
+

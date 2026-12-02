@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -61,91 +61,87 @@ const TEAM = {
   questions: {},
 }
 
-async function team(t, archived) {
+async function team(t, archived, restoredIds) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-archived-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const ctx = fakeContext({})
   const registry = await dshRegistry(t, join(home, 'dsh'), ['m1', 'w1', 'w2', 'g1', 'gw', 'outside'], ctx)
   for (const id of archived) await registry.archiveSession(SessionId(id), { stopActivity: true })
+  const restored = new Map(restoredIds.map(id => [id, Promise.withResolvers()]))
+  const unarchiveSession = registry.unarchiveSession.bind(registry)
+  t.mock.method(registry, 'unarchiveSession', (sessionId) => {
+    const result = unarchiveSession(sessionId)
+    restored.get(sessionId)?.resolve(result)
+    return result
+  })
   ctx.workspaceRegistry = registry
   const register = ctx.connection.fetch.register
-  ctx.connection.fetch.register = (route) => { if (route.path === '/api/bot') ctx.route = route; return register(route) }
-  const rt = createRuntime(ctx, { home })
+  ctx.connection.fetch.register = (route) => { ctx.route = route; return register(route) }
+  createRuntime(ctx, { home })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   const call = async (endpoint, payload = {}) => (await ctx.route.fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }) }))).json()
-  return { home, registry, call, rt }
+  return { registry, call, restored: Promise.all([...restored.values()].map(({ promise }) => promise)) }
 }
 
-const settled = async (check) => {
-  for (let i = 0; i < 50 && !check(); i += 1) await new Promise(resolve => setTimeout(resolve, 10))
-}
-
-test('Agent roster keeps the team live without opening chats; the Bot sidebar receives its previews once ready', async t => {
-  const { call, rt } = await team(t, [])
-  const gate = Promise.withResolvers()
-  const reads = []
-  const pages = []
-  rt.ctx.sessionController = {
-    async projections(req) { reads.push(req); return { values: { dsBotAssistantChat: { since: null } } } },
-    async page({ address }) {
-      pages.push(address.sessionId)
-      await gate.promise
-      return { hasMore: false, records: [{ event: { type: 'assistant/message', seq: 7, time: 20,
-        data: { turn: 1, message: { content: [{ type: 'text', text: 'Last reply: ' + address.sessionId }] } } } }] }
-    },
-  }
-  const agent = (await call('state', { chatPreviews: false })).value
-  assert.equal(agent.bots.length, 2)
-  assert.ok(agent.work.approvals)
-  assert.deepEqual(reads, [])
-  assert.deepEqual(pages, [])
-  const opening = (await call('state', { since: agent.revision, chatPreviews: true })).value
-  assert.equal(opening.bots.length, 2)
-  await settled(() => pages.length === 2)
-  assert.deepEqual(reads.map(r => r.keys), [['dsBotAssistantChat'], ['dsBotAssistantChat']])
-  gate.resolve()
-  await settled(() => rt.chatPreviewRevision() === 2)
-  const loaded = (await call('state', { since: opening.revision, chatPreviews: true, previewKey: opening.previewKey })).value
-  assert.equal(loaded.revision, opening.revision)
-  assert.notEqual(loaded.previewKey, opening.previewKey)
-  assert.deepEqual(loaded.bots.map(b => b.preview), ['Last reply: m1', 'Last reply: w2'])
-  const current = (await call('state', { since: loaded.revision, chatPreviews: true, previewKey: loaded.previewKey })).value
-  assert.equal(current.unchanged, true)
-  const reconnected = (await call('state', { since: loaded.revision, chatPreviews: true, previewKey: 'previous-process:2' })).value
-  assert.deepEqual(reconnected.bots, loaded.bots)
-  const olderClient = (await call('state')).value
-  assert.deepEqual(olderClient.bots, loaded.bots)
-  assert.equal(pages.length, 2)
-  assert.equal(reads.length, 2)
+test('a pruned task Session stays archived when the DSH Workspace registry reopens', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-retired-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const team = structuredClone(TEAM)
+  team.bots.w1.tasks = Array.from({ length: 51 }, (_, n) => ({
+    id: `old-task-${n}`, sessionId: `task-session-${n}`, origin: 'user', status: 'completed',
+  }))
+  writeFileSync(join(home, 'state.json'), JSON.stringify(team))
+  const dsh = join(home, 'dsh')
+  await t.test('archive during startup reconciliation', async (phase) => {
+    const ctx = fakeContext({})
+    ctx.workspaceRegistry = await dshRegistry(phase, dsh, ['task-session-0'], ctx)
+    const rt = createRuntime(ctx, { home })
+    phase.after(() => ctx.dispose())
+    await rt.load()
+    await rt.reconcileTasksAfterRestart()
+    assert.deepEqual([...ctx.workspaceRegistry.archivedSessionIds], ['task-session-0'])
+    assert.equal(rt.botOf('w1').tasks.length, 50)
+  })
+  const registry = await dshRegistry(t, dsh, [], fakeContext({}))
+  assert.deepEqual([...registry.archivedSessionIds], ['task-session-0'])
 })
 
-test('the removed manual switch keeps the active and archived Session identities', async (t) => {
-  const { home, registry, call } = await team(t, ['w1'])
-  await call('state')
-  const result = await call('bot-open-part', { botId: 'w1', sessionId: 'w1' })
-  assert.equal(result.error?.code, 'bot/not-found')
-  assert.deepEqual([...registry.archivedSessionIds], ['w1'])
-  const saved = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).bots.w1
-  assert.equal(saved.sessionId, 'w2')
-  assert.deepEqual(saved.segments.map(segment => segment.sessionId), ['w1'])
+test('settled fg-handoff Sessions are archived on startup and stay archived when the DSH Workspace registry reopens (#2374)', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-fg-handoff-archived-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const team = structuredClone(TEAM)
+  team.bots.w1.tasks = [
+    { id: 'k_fg_1', sessionId: 'fg-old-1', from: 'w2', origin: 'fg-handoff', status: 'completed' },
+    { id: 'k_fg_2', sessionId: 'fg-old-2', from: 'w2', origin: 'fg-handoff', status: 'failed' },
+  ]
+  writeFileSync(join(home, 'state.json'), JSON.stringify(team))
+  const dsh = join(home, 'dsh')
+  await t.test('archive settled fg-handoff tasks without pruning them', async (phase) => {
+    const ctx = fakeContext({})
+    ctx.workspaceRegistry = await dshRegistry(phase, dsh, ['w2', 'fg-old-1', 'fg-old-2'], ctx)
+    const rt = createRuntime(ctx, { home })
+    phase.after(() => ctx.dispose())
+    await rt.load()
+    await rt.reconcileTasksAfterRestart()
+    assert.deepEqual([...ctx.workspaceRegistry.archivedSessionIds].sort(), ['fg-old-1', 'fg-old-2'])
+    assert.equal(rt.botOf('w1').tasks.length, 2, 'settled fg-handoff tasks remain in bot.tasks[] for Bot mode')
+  })
+  const registry = await dshRegistry(t, dsh, [], fakeContext({}))
+  assert.deepEqual([...registry.archivedSessionIds].sort(), ['fg-old-1', 'fg-old-2'])
 })
 
-test('loading the team preserves current and earlier DSH Session archives', async (t) => {
-  const { registry, call } = await team(t, ['w1', 'w2', 'g1', 'gw', 'outside'])
-  const unarchive = t.mock.method(registry, 'unarchiveSession')
-  await call('state')
-  assert.equal(unarchive.mock.callCount(), 0)
-  assert.deepEqual([...registry.archivedSessionIds].sort(), ['g1', 'gw', 'outside', 'w1', 'w2'])
+test('current team Sessions held archived in DSH are taken back out; earlier parts stay', async (t) => {
+  const { registry, call, restored } = await team(t, ['w1', 'w2', 'g1', 'gw', 'outside'], ['w2', 'gw', 'g1'])
+  await Promise.all([call('state'), restored])
+  assert.deepEqual([...registry.archivedSessionIds].sort(), ['outside', 'w1'])
 })
 
-test('indexing the team preserves a current Session explicitly archived with stopActivity', async (t) => {
-  const { registry, call, rt } = await team(t, [])
-  const unarchive = t.mock.method(registry, 'unarchiveSession')
-  await call('state')
-  await registry.archiveSession(SessionId('w2'), { stopActivity: true })
-  await registry.archiveSession(SessionId('gw'))
-  await registry.archiveSession(SessionId('outside'))
-  await rt.save()
-  assert.equal(unarchive.mock.callCount(), 0)
-  assert.deepEqual([...registry.archivedSessionIds].sort(), ['gw', 'outside', 'w2'])
+test('a current Session archived in DSH while the team runs is taken back out', async (t) => {
+  const { registry, call, restored } = await team(t, [], ['w2', 'gw'])
+  await Promise.all([restored, call('state').then(async () => {
+    await registry.archiveSession(SessionId('w2'), { stopActivity: true })
+    await registry.archiveSession(SessionId('gw'))
+    await registry.archiveSession(SessionId('outside'))
+  })])
+  assert.deepEqual([...registry.archivedSessionIds], ['outside'])
 })

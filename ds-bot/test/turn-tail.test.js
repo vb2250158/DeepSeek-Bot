@@ -17,7 +17,7 @@ runInNewContext(bundle.outputFiles[0].text, {
   module, exports: module.exports, AbortController, fetch,
   require: (name) => {
     const platform = {
-      react: { createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx }, useContext: ctx => ctx.value, useCallback: fn => fn, useId: () => 'dv-id', useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
+      react: { createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx }, useContext: ctx => ctx.value, useCallback: fn => fn, useId: () => 'dv-id', useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(), 
         createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
         useState: initial => [initial, () => {}], useEffect: (run) => { effects.push(run) }, useRef: current => ({ current }),
         useLayoutEffect: () => {}, useMemo: make => make(), Fragment: 'fragment',
@@ -69,35 +69,6 @@ function cellProps({ closingSeq = 10, turn = finished } = {}) {
 }
 const markdownOf = props => find(expand(AssistantCell(props), ['Bubbles', 'Bubble']), node => node.type === MarkdownText)
 
-test('a steer starts an independent reply and keeps reasoning on its own side', () => {
-  const { props } = cellProps()
-  const steps = [
-    { turn: 3, step: 1, status: 'settled', finalNode: { seq: 10 }, blocks: [{ kind: 'reasoning', text: 'Before thought' }, { kind: 'text', text: 'Before reply' }] },
-    { turn: 3, step: 2, status: 'running', blocks: [{ kind: 'reasoning', text: 'After thought' }] },
-  ]
-  const render = (current, anchorSeq, prefs, sessionId = 'agent') => AssistantCell({ ...props, sessionId,
-    actions: { ...props.actions, turnHistory() {} },
-    node: { ...props.node, anchorSeq, data: current },
-    useTurnSteps: () => steps,
-    useTurnSteering: () => [{ seq: 12 }],
-    useRoster: select => select({ ...roster, prefs }),
-  })
-  const before = render(steps[0], 8, { thinking: true })
-  const after = render(steps[1], 15, { thinking: true })
-  assert.equal(find(before, node => node.type === ThinkingRow)[0]?.props.text, 'Before thought')
-  assert.equal(find(after, node => node.type === ThinkingRow)[0]?.props.text, 'After thought')
-  assert.equal(find(after, node => node.type?.name === 'SpeakerReply').length, 0)
-  assert.equal(find(before, node => node.type === ThinkingRow)[0]?.props.live, false)
-  assert.notEqual(find(before, node => node.type === ThinkingRow)[0]?.props.viewKey,
-    find(after, node => node.type === ThinkingRow)[0]?.props.viewKey)
-  steps[1].blocks.push({ kind: 'text', text: 'After reply' })
-  for (const prefs of [{}, { thinking: true }]) {
-    const bot = render(steps[1], 15, prefs, 'b')
-    assert.equal(find(bot, node => node.type === ThinkingRow).length, 0)
-    assert.equal(find(bot, node => node.type?.name === 'SpeakerReply').length, 1)
-  }
-})
-
 test('a reply that closes its turn links the files the turn changed or delivered', () => {
   const { props, asked, links } = cellProps()
   const [markdown] = markdownOf(props)
@@ -125,26 +96,12 @@ test('the turn tail entry notes when the turn ended and shows the pause before t
     sessionId: 'b',
     useTurnClock: select => select(clock),
     useUi: () => undefined,
+    useRoster: select => select(roster),
     actions: { noteTurnTime: (...args) => noted.push(args) },
   })
   for (const run of effects) run()
   assert.deepEqual(noted, [['b', 3, 'end', 2_000]])
   assert.equal(find(out, node => node.props?.className === 'bt-time-sep').length, 1)
-})
-
-test('sparse start times update the opening and the next visible separator', () => {
-  const { openingTurn } = module.exports
-  const before = { 7: { first: 4_000_000 }, 3: { end: 1 }, 9: { first: 4_000_000 } }
-  const outline = '3,7,9'
-  assert.equal(openingTurn(before, outline), null)
-  assert.equal(openingTurn(before, outline, [3])?.turn, 7)
-  const tail = turns => TurnTailCell({ turn: { turn: 2, end: { time: 1 } }, sessionId: 'b',
-    useTurnClock: select => select({ b: turns }), useUi: () => undefined, actions: {} })
-  assert.equal(find(tail(before), node => node.props?.className === 'bt-time-sep').length, 1)
-  const after = { ...before, 3: { first: 2, end: 3 } }
-  assert.equal(openingTurn(after, outline)?.turn, 3)
-  assert.equal(tail(after), null)
-  assert.equal(openingTurn(before, outline, [3])?.turn, 7)
 })
 
 // #206: the user reads a Bot's reply in its own chat, so it folds only where rendering
@@ -163,15 +120,15 @@ test('a Bot reply in its own chat stays whole up to 20,000 characters', () => {
 // #465: the thinking row stays a switchable extra, and the one activity row is
 // never given up to it.
 test('the thinking row shows only with its switch on, and the activity row is never yielded to it', () => {
-  const cell = (prefs, blocks, steps, sessionId = 'agent') => {
+  const cell = (prefs, blocks, steps) => {
     effects.length = 0
     const noted = []
     const { props } = cellProps()
     props.node.data = { turn: 3, step: 1, seq: 10, status: 'running', finalNode: { seq: 10 }, blocks }
     props.useTurnSteps = () => steps
-    props.actions = { noteLive: (sessionId, id) => noted.push(id), turnHistory() {} }
+    props.actions = { noteLive: (sessionId, id) => noted.push(id) }
     const useRoster = select => select({ ...roster, prefs })
-    const out = expand(AssistantCell({ ...props, sessionId, useRoster }), [])
+    const out = expand(AssistantCell({ ...props, useRoster }), [])
     for (const run of effects) run()
     return { out, noted }
   }
@@ -186,9 +143,6 @@ test('the thinking row shows only with its switch on, and the activity row is ne
   assert.equal(find(on.out, node => node.type === ThinkingRow).length, 1)
   assert.equal(on.noted.filter(id => id.startsWith('think:')).length, 0)
   assert.deepEqual(on.noted, [])
-  const bot = cell({ thinking: true }, reason, [thinking], 'b')
-  assert.equal(bot.out.type, CellEmpty)
-  assert.deepEqual(bot.noted, [])
   // A reply streaming in does give the activity row its one note, on or off.
   const replying = { turn: 3, step: 1, status: 'running', blocks: [{ kind: 'reasoning', text: 'Weighing it' }, { kind: 'text', text: 'Done' }] }
   for (const prefs of [{}, { thinking: true }]) {

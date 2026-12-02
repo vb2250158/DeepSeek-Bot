@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
-import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -15,7 +15,23 @@ test('relay optionally serves the web app with confined paths and security heade
   await writeFile(join(webDir, 'app.js'), 'console.log("app")')
   await writeFile(join(webDir, 'app.css'), 'body {}')
   await writeFile(join(directory, 'private.txt'), 'private')
-  await symlink(join(directory, 'private.txt'), join(webDir, 'escape.txt'))
+  const privateFile = join(directory, 'private.txt')
+  let escapePath = 'escape.txt'
+  let escapeTarget = privateFile
+  try {
+    await symlink(privateFile, join(webDir, escapePath))
+  } catch (error) {
+    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+    // Windows can create a directory junction without file symlink privileges.
+    const outsideDir = join(directory, 'outside')
+    await mkdir(outsideDir)
+    escapeTarget = join(outsideDir, 'private.txt')
+    await writeFile(escapeTarget, 'private')
+    await symlink(outsideDir, join(webDir, 'escape'), 'junction')
+    escapePath = 'escape/private.txt'
+    t.diagnostic('File symlink creation denied; checked confinement through a directory junction')
+  }
+  assert.equal(await realpath(join(webDir, escapePath)), await realpath(escapeTarget))
   const server = await startRelayServer({ webDir })
   t.after(() => server.close())
   const origin = new URL(server.url.replace('ws:', 'http:')).origin
@@ -69,7 +85,7 @@ test('relay optionally serves the web app with confined paths and security heade
   assert.equal((await get('/web/', 'POST')).status, 404)
   assert.equal((await get('/other')).status, 404)
   assert.equal((await get('/healthz')).body, 'ok\n')
-  for (const path of ['/web/%2e%2e/private.txt', '/web/..%2fprivate.txt', '/web/%5c..%5cprivate.txt', '/web/%2fprivate.txt', '/web/%00', '/web/escape.txt']) {
+  for (const path of ['/web/%2e%2e/private.txt', '/web/..%2fprivate.txt', '/web/%5c..%5cprivate.txt', '/web/%2fprivate.txt', '/web/%00', `/web/${escapePath}`]) {
     const response = await get(path)
     assert.equal(response.status, 403, path)
     assert.equal(response.body, '')

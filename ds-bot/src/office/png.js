@@ -5,29 +5,20 @@ import { deflateSync, inflateSync } from 'node:zlib'
 
 function fail(message) { const error = new Error(message); error.code = 'png'; throw error }
 
-// Bound both the inflated scanlines and the RGBA allocation before decoding.
-const MAX_DECODE_BYTES = 256 * 1024 * 1024
-
 /**
- * Decode a PNG to 8-bit RGBA; scanlines and RGBA pixels must each fit 256 MiB.
+ * Decode a PNG to 8-bit RGBA.
  * @returns {{ width: number, height: number, data: Buffer }} RGBA pixels, row-major
  */
 export function decodePng(buf) {
-  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47 || buf.readUInt32BE(4) !== 0x0d0a1a0a) fail('not a PNG file')
+  if (buf.readUInt32BE(0) !== 0x89504e47 || buf.readUInt32BE(4) !== 0x0d0a1a0a) fail('not a PNG file')
   let width, height, depth, color, interlace
   let palette, trns
   const idat = []
   for (let pos = 8; pos < buf.length;) {
-    if (pos + 12 > buf.length) fail('truncated PNG chunk')
     const len = buf.readUInt32BE(pos), type = buf.toString('latin1', pos + 4, pos + 8)
-    if (pos + 12 + len > buf.length) fail(`truncated PNG ${type} chunk`)
-    if (width === undefined && type !== 'IHDR') fail('PNG must start with IHDR')
     const data = buf.subarray(pos + 8, pos + 8 + len)
     if (type === 'IHDR') {
-      if (width !== undefined || len !== 13) fail('invalid PNG IHDR')
       width = data.readUInt32BE(0); height = data.readUInt32BE(4)
-      if (width === 0 || height === 0 || width > 0x7fffffff || height > 0x7fffffff) fail('invalid PNG dimensions')
-      if (data[10] !== 0 || data[11] !== 0) fail('unsupported PNG compression or filter method')
       depth = data[8]; color = data[9]; interlace = data[12]
     } else if (type === 'PLTE') palette = data
     else if (type === 'tRNS') trns = data
@@ -39,17 +30,8 @@ export function decodePng(buf) {
   if (interlace !== 0) fail('interlaced PNG unsupported')
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[color]
   if (channels === undefined) fail(`PNG color type ${color} unsupported`)
+  const raw = inflateSync(Buffer.concat(idat))
   const stride = width * channels
-  const rawBytes = (stride + 1) * height
-  const rgbaBytes = width * height * 4
-  if (!Number.isSafeInteger(rawBytes) || rawBytes > MAX_DECODE_BYTES || rgbaBytes > MAX_DECODE_BYTES) fail('PNG decoded data exceeds 256 MiB')
-  let raw
-  try { raw = inflateSync(Buffer.concat(idat), { maxOutputLength: rawBytes }) }
-  catch (error) {
-    if (error instanceof RangeError || error?.code === 'ERR_BUFFER_TOO_LARGE') fail('PNG inflates past its declared dimensions')
-    fail('corrupt PNG image data')
-  }
-  if (raw.length !== rawBytes) fail('PNG scanline size does not match its dimensions')
   const out = Buffer.alloc(stride * height)
   for (let y = 0, pos = 0; y < height; y++) {
     const filter = raw[pos++]
@@ -70,7 +52,7 @@ export function decodePng(buf) {
     }
     pos += stride
   }
-  const rgba = Buffer.alloc(rgbaBytes)
+  const rgba = Buffer.alloc(width * height * 4)
   for (let i = 0; i < width * height; i++) {
     const s = i * channels, d = i * 4
     if (color === 0) { rgba[d] = rgba[d + 1] = rgba[d + 2] = out[s]; rgba[d + 3] = 255 }

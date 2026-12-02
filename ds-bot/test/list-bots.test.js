@@ -12,7 +12,7 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-// Chief and Writer in Ops; Writer and Editor in Desk; Diary is a private Bot.
+// Chief (Main) and Writer in Ops; Writer and Editor in Desk; Diary is a private Bot.
 const team = ({ questions = {}, views = {}, openPart = false } = {}) => ({
   version: 1,
   mainBotIds: ['a'],
@@ -43,7 +43,7 @@ async function start(cards) {
   const ctx = fakeContext()
   Object.assign(ctx, {
     workspaceRegistry: { get: () => undefined, resolveByPath: async () => undefined, create: async path => ({ id: 'w1', path }), archiveSession: async () => {} },
-    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup() {} } }), selectSessionModel: async () => {} },
+    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup() {} } }), selectModel: async () => {} },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
   })
@@ -80,13 +80,12 @@ test('without a filter list_bots lists the whole team and every group the caller
   t.after(stop)
   assert.equal(await list({}, 'c'), [
     'Bots:',
-    '- Chief (Boss)\n  now: idle',
+    '- Chief (Boss, Main Bot)\n  now: idle',
     '- Writer (Write)\n  now: idle',
     '- Editor (Edit, you)',
     '- Diary (Notes, private Bot, closed to other Bots)',
     '',
     'Group chats:',
-    '- "Ops" — members: Chief (admin), Writer; plain messages go to the admin first',
     '- "Desk" — members: Writer, Editor (you); every member replies in turn',
   ].join('\n'))
 })
@@ -99,13 +98,12 @@ test('bot lists only that Bot and the groups it is in that the caller can see', 
     '- Writer (Write)\n  now: idle',
     '',
     'Group chats:',
-    '- "Ops" — members: Chief (admin), Writer; plain messages go to the admin first',
     '- "Desk" — members: Writer, Editor (you); every member replies in turn',
   ].join('\n'))
   const chief = await list({ bot: '@writer' }, 'a')
   assert.match(chief, /- "Ops" — /)
   assert.match(chief, /- "Desk" — /)
-  assert.equal(await list({ bot: 'Chief' }, 'c'), 'Bots:\n- Chief (Boss)\n  now: idle\n\nGroup chats:\n- "Ops" — members: Chief (admin), Writer; plain messages go to the admin first')
+  assert.equal(await list({ bot: 'Chief' }, 'c'), 'Bots:\n- Chief (Boss, Main Bot)\n  now: idle\n\nGroup chats: Chief is in none you can see.')
 })
 
 test('group lists only its members and that group', async (t) => {
@@ -134,12 +132,12 @@ test('bot and group together list that member and that group, and refuse a Bot o
   assert.equal(await list({ bot: 'Editor', group: 'Ops' }, 'a'), 'Editor is not in group "Ops". Members: Chief, Writer')
 })
 
-test('unknown names get a plain answer and equal team members can inspect public groups', async (t) => {
+test('an unknown name, or a group the caller cannot see, gets a plain answer with the valid names', async (t) => {
   const { list, stop } = await start()
   t.after(stop)
   assert.equal(await list({ bot: 'Nobody' }, 'a'), 'No Bot named Nobody. Team: Chief, Writer, Editor, Diary')
   assert.equal(await list({ group: 'Nowhere' }, 'a'), 'No group chat called "Nowhere" that you can see. Groups: "Ops", "Desk".')
-  assert.equal(await list({ group: 'Ops' }, 'c'), 'Bots:\n- Chief (Boss)\n  now: idle\n- Writer (Write)\n  now: idle\n\nGroup chats:\n- "Ops" — members: Chief (admin), Writer; plain messages go to the admin first')
+  assert.equal(await list({ group: 'Ops' }, 'c'), 'No group chat called "Ops" that you can see. Groups: "Desk".')
 })
 
 test('a private Bot stays closed to other Bots when it is asked for by name', async (t) => {

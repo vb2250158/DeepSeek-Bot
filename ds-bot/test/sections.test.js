@@ -56,7 +56,7 @@ function start(saved) {
     sessionController: {
       create: async () => ({ sessionId: `s${++sessions}` }),
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId }, followup() {} } }),
-      selectSessionModel: async () => {},
+      selectModel: async () => {},
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -64,7 +64,7 @@ function start(saved) {
   let route
   const register = ctx.connection.fetch.register
   ctx.connection.fetch.register = (options) => {
-    if (options.path === '/api/bot') route = options
+    route = options
     return register(options)
   }
   const rt = createRuntime(ctx, { home })
@@ -142,6 +142,19 @@ test('sections can be created, renamed, colored, collapsed, reordered, and ungro
   assert.equal(del.value.bots.find(b => b.id === 'editor').sectionId, undefined)
 })
 
+test('a fold reply can include the matching section and roster revision', async (t) => {
+  const { call, stop } = start(baseTeam())
+  t.after(stop)
+  const { value: { id } } = await call('section-save', { name: 'Work' })
+  const first = (await call('section-save', { id, collapsed: true, withRevision: true })).value
+  const latest = (await call('section-save', { id, collapsed: false, withRevision: true })).value
+  const state = (await call('state', {})).value
+  assert.equal(first.section.collapsed, true)
+  assert.ok(first.revision < latest.revision)
+  assert.deepEqual(latest, { section: state.sections[0], revision: state.revision })
+  assert.equal(latest.section.collapsed, undefined)
+})
+
 test('a rejected section update leaves its name, color, and collapsed state unchanged', async (t) => {
   const { call, stop, home } = start(baseTeam())
   t.after(stop)
@@ -159,23 +172,24 @@ test('a rejected section update leaves its name, color, and collapsed state unch
   assert.deepEqual(saved.sections, [section])
 })
 
-test('every Bot can join a section, and duplicating a Bot keeps its sectionId', async (t) => {
+test('first Main Bot never joins a section, and duplicating a Bot keeps its sectionId', async (t) => {
   const { call, stop } = start(baseTeam())
   t.after(stop)
 
   const sec = (await call('section-save', { name: '研发组', items: ['chief', 'writer'] })).value
   let state = (await call('state', {})).value
-  assert.equal(state.bots.find(b => b.id === 'chief').sectionId, sec.id)
+  assert.equal(state.bots.find(b => b.id === 'chief').sectionId, undefined)
   assert.equal(state.bots.find(b => b.id === 'writer').sectionId, sec.id)
 
   // Duplicating writer keeps sectionId on the copy
   const copy = (await call('duplicate-bot', { id: 'writer' })).value
   assert.equal(copy.sectionId, sec.id)
 
-  // Legacy role controls leave the section unchanged.
+  // Promoting writer to first Main Bot clears its sectionId
   await call('set-main', { id: 'writer', main: true, primary: true })
   state = (await call('state', {})).value
-  assert.equal(state.bots.find(b => b.id === 'writer').sectionId, sec.id)
+  assert.equal(state.mainBotId, 'writer')
+  assert.equal(state.bots.find(b => b.id === 'writer').sectionId, undefined)
 })
 
 test('Main Bot tools create_bot, update_bot, create_group, update_group, and list_bots support sections', async (t) => {
@@ -198,11 +212,11 @@ test('Main Bot tools create_bot, update_bot, create_group, update_group, and lis
   assert.ok(sec)
   assert.equal(state.bots.find(b => b.name === 'Designer').sectionId, sec.id)
 
-  // Public Bots share section management.
-  const updated = await tool('update_bot').execute({ section: '短视频线' }, workerExec)
-  assert.doesNotMatch(updated, /Only the user/)
+  // Non-Main Bot cannot move itself between sidebar sections
+  const denied = await tool('update_bot').execute({ section: '短视频线' }, workerExec)
+  assert.match(denied, /Only the user or a Main Bot can move/)
 
-  // Another public Bot can move Writer and Video Room into the section
+  // Main Bot moves Writer and Video Room into the section
   await tool('update_bot').execute({ bot: 'Writer', section: '短视频线' }, mainExec)
   const groupOut = await tool('update_group').execute({ group: 'Video Room', section: '短视频线' }, mainExec)
   assert.match(groupOut, /moved it to section "短视频线"/)
@@ -234,7 +248,7 @@ test('loading state.json drops orphan sectionIds that point to missing sections'
   const state = (await call('state', {})).value
   assert.equal(state.bots.find(b => b.id === 'writer').sectionId, 'sec-valid')
   assert.equal(state.bots.find(b => b.id === 'editor').sectionId, undefined)
-  assert.equal(state.bots.find(b => b.id === 'chief').sectionId, 'sec-valid')
+  assert.equal(state.bots.find(b => b.id === 'chief').sectionId, undefined)
 })
 
 test('section-add menu offers both creating a new Bot/group in the section and adding existing ones', async () => {

@@ -8,7 +8,7 @@ This fork tests its current DS Bot behavior on one source Web host. It does not 
 | Node.js | `24.22.3` |
 | npm, plugin tools | `11.12.1` |
 | pnpm, Core source dependencies | `11.28.5` |
-| Core source | [`vb2250158/deepseek-harness@2f61f95209759d3699965129ff3fc89ee7ae1c7a`](https://github.com/vb2250158/deepseek-harness/commit/2f61f95209759d3699965129ff3fc89ee7ae1c7a) |
+| Core source | [`vb2250158/deepseek-harness@e9170af7d34f60d1ece64201afd28ad7c743c2e9`](https://github.com/vb2250158/deepseek-harness/commit/e9170af7d34f60d1ece64201afd28ad7c743c2e9) |
 | Core host version | `0.2.3-alpha.3` |
 | Runtime entry | Source `dsh` Web profile through `@deepseek-ai/dsh/profile-boot` |
 

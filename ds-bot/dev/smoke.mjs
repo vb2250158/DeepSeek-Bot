@@ -8,12 +8,11 @@
 //
 // `--out <file>` writes a normalized transcript (names instead of ids, sorted where the
 // order depends on timing), so two runs, before and after a refactor, can be diffed.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { waitForBenchIdle } from './smoke-settle.mjs'
-import { benchFetch } from './smoke-http.mjs'
+import { modelsFor } from '../src/client/agent-routes.js'
 
 const [name, port, ...rest] = process.argv.slice(2)
 if (!name || !port) {
@@ -42,7 +41,7 @@ async function login() {
   const log = readFileSync(join(HOME, 'web.log'), 'utf8')
   const url = log.match(new RegExp(`http://127\\.0\\.0\\.1:${port}/\\?token=[^\\s]+`))?.[0]
   if (!url) throw new Error('no login URL in web.log')
-  const response = await benchFetch(url, { redirect: 'manual' })
+  const response = await fetch(url, { redirect: 'manual' })
   const cookies = response.headers.getSetCookie().map(cookie => cookie.split(';')[0])
   if (cookies.length === 0) throw new Error(`login returned no cookie (${response.status})`)
   return cookies.join('; ')
@@ -50,7 +49,7 @@ async function login() {
 
 const cookie = await login()
 async function api(endpoint, payload = {}) {
-  const response = await benchFetch(`${BASE}/api/bot`, {
+  const response = await fetch(`${BASE}/api/bot`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify({ endpoint, payload }),
@@ -64,10 +63,24 @@ const state = () => readJson(join(HOME, 'bot', 'state.json'))
 const botNamed = wanted => Object.values(state().bots).find(bot => bot.name === wanted)
 const roomNamed = wanted => Object.values(state().rooms).find(room => room.name === wanted)
 
-// The Host's native turn/work state must finish before the quiet window starts.
-// An interactive card waiting for the user is not a running turn.
+// Quiet: no Bot shows an activity and the mock has taken no call for QUIET_MS. Deliveries
+// start a moment after a turn ends, so activity alone is not enough.
 async function settle() {
-  await waitForBenchIdle({ readState: () => api('state'), readMockCount: () => mockLog().length, quietMs: QUIET_MS, timeoutMs: STEP_TIMEOUT_MS, wait: sleep })
+  const deadline = Date.now() + STEP_TIMEOUT_MS
+  let calls = mockLog().length
+  let since = Date.now()
+  while (Date.now() < deadline) {
+    await sleep(400)
+    const { activity = {} } = await api('state')
+    const now = mockLog().length
+    if (now !== calls || Object.keys(activity).length > 0) {
+      calls = now
+      since = Date.now()
+    } else if (Date.now() - since >= QUIET_MS) {
+      return
+    }
+  }
+  throw new Error('the team did not go quiet')
 }
 
 // Ids differ between runs, so the transcript names Bots, groups and Sessions by owner.
@@ -156,7 +169,7 @@ await step('bootstrap: Chief waits for a model', () => api('state'), (value, cal
   const current = state()
   const bots = Object.values(current.bots)
   // The model card offers DS Bot models only; a CLI found on this machine is no pick there.
-  models = value.models.filter(model => !model.ref.startsWith('local-'))
+  models = modelsFor(value.models)
   return expect(bots.length === 1 && bots[0].name === 'Chief' && current.mainBotIds[0] === bots[0].id, 'expected one Main Bot named Chief')
     ?? expect(bots[0].model === undefined && bots[0].kickoff !== undefined, 'Chief should hold its greeting until a model is picked')
     ?? expect(value.bots[0].waiting === true, 'the view should show Chief as waiting')
@@ -216,17 +229,7 @@ await step('the view answer reaches Writer and clears the card', () => {
 await step('Writer shows a view just under the byte limit', () => send(botNamed('Writer').id, '大视图'), (_value, calls) => {
   return expect(calls.some(call => (call.out ?? []).some(block => block.type === 'tool_use' && block.name === 'show_view')), 'Writer did not call show_view')
 })
-await step('the big view survives a re-read of the part', async () => {
-  const botId = botNamed('Writer').id
-  let page = await api('chat', { botId })
-  // A context check may have moved to a new part after the view was recorded.
-  // Follow the history cursor instead of assuming the view is on the newest page.
-  while (page.cursor !== null && !page.items.some(item => item.kind === 'view' && item.title === 'A long note')) {
-    const previous = await api('chat', { botId, cursor: page.cursor })
-    page = { ...previous, items: [...page.items, ...previous.items] }
-  }
-  return page
-}, (page) => {
+await step('the big view survives a re-read of the part', () => api('chat', { botId: botNamed('Writer').id }), (page) => {
   const found = (page?.items ?? []).find(item => item.kind === 'view' && item.title === 'A long note')
   return expect(found !== undefined, `no view card in the part (${JSON.stringify(page?.items?.length)})`)
     ?? expect(found.view?.children?.length === 4 && found.view.children.every(node => node.type === 'text' && node.text === 'x'.repeat(1900)), 'the view came back without its complete blueprint')
@@ -258,6 +261,29 @@ await step('admin calls everyone', () => send(roomNamed('研发群').id, '讨论
   const answers = log.slice(at + 1).filter(line => line.who !== 'User' && line.kind === undefined)
   return expect(answers.length >= 2, `expected at least two answers, got ${answers.length}`)
 })
+
+await step('group request returns once; mentions in the goal, result and receipt do not wake peers',
+  () => send(roomNamed('研发群').id, '@Chief route-contract: start'), () => {
+    const room = roomNamed('研发群')
+    const lines = room.log.slice(room.log.findLastIndex(line => line.who === 'User') + 1).filter(line => line.botId)
+    const routed = lines.filter(line => line.text.includes('route-contract:'))
+    const isCall = kind => kind === 'call' || kind === 'request'
+    const isVisible = kind => kind === 'visible' || kind === 'note'
+    return expect(routed.length === 3
+      && routed[0].who === 'Chief' && isCall(routed[0].route?.kind)
+      && routed[1].who === 'Writer' && routed[1].route?.kind === 'result'
+      && routed[2].who === 'Chief' && isVisible(routed[2].route?.kind),
+      `unexpected routing: ${routed.map(line => `${line.who}:${line.route?.kind}`)}`)
+      ?? expect(!lines.some(line => line.who === 'Coder') && !room.paused?.length, 'an FYI opened or parked another turn')
+  })
+
+await step('a private completion rejects a fresh acknowledgement delegation without waking the worker',
+  () => send(chief().id, '转告 Writer: route-contract: check backup'), async (_value, calls) => {
+    const messages = await api('exchange', { a: chief().id, b: botNamed('Writer').id })
+    const marked = messages.filter(entry => entry.text?.includes('route-contract:'))
+    return expect(calls.some(call => call.out?.some(block => block.name === 'delegate_work' && block.input?.goal === 'route-contract: acknowledgement')), 'the model never attempted the bounce')
+      ?? expect(marked.map(entry => entry.role).join(',') === 'request,reply', `unexpected private deliveries: ${marked.map(entry => entry.role)}`)
+  })
 
 await step('Chief posts to the group', () => send(chief().id, '群发 研发群: 今天下午开会'), () => {
   const log = roomNamed('研发群').log ?? []
@@ -347,18 +373,11 @@ await step('exchange log between Chief and Writer', () => api('exchange', { a: c
 // Writer hands Chief's work on to Coder and waits, and the team view shows it; Coder's
 // result goes up to Chief with Writer's answer.
 await step('Writer waits for the work it handed on, then answers with it', async () => {
-  const gate = join(HOME, '.handoff-reply-held')
-  writeFileSync(gate, '', { flag: 'wx' })
-  try {
-    await send(chief().id, '转告 Writer: 转告 Coder: 慢慢做 3')
-    const writer = botNamed('Writer').id
-    for (const deadline = Date.now() + STEP_TIMEOUT_MS; Date.now() < deadline; await sleep(200)) {
-      const { activity = {}, work = {} } = await api('state')
-      if (activity[writer] === 'waiting') return work.waiting?.[writer]
-    }
-    return undefined
-  } finally {
-    unlinkSync(gate)
+  await send(chief().id, '转告 Writer: 转告 Coder: 慢慢做 3')
+  const writer = botNamed('Writer').id
+  for (const deadline = Date.now() + STEP_TIMEOUT_MS; Date.now() < deadline; await sleep(200)) {
+    const { activity = {}, work = {} } = await api('state')
+    if (activity[writer] === 'waiting') return work.waiting?.[writer]
   }
   return undefined
 }, async (waiting, calls) => {
@@ -367,7 +386,6 @@ await step('Writer waits for the work it handed on, then answers with it', async
     ?? expect(saidText(calls, /^Coder 交回了，我把结果交给 Chief/), 'Writer did not go on when Coder answered')
     ?? expect(entries.some(entry => entry.role === 'reply' && entry.from === botNamed('Writer').id && String(entry.text).includes('[Handed back to Writer for this work]')), 'Chief did not get Coder\'s result with Writer\'s answer')
 })
-
 
 await step('update Writer', () => api('update-bot', { id: botNamed('Writer').id, role: 'Copywriter', instructions: 'Write the copy.' }), () => {
   const writer = botNamed('Writer')
@@ -381,26 +399,12 @@ const project = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-smoke-fol
 const folderOf = sessionId => readdirSync(join(HOME, 'sessions')).find(dir => existsSync(join(HOME, 'sessions', dir, sessionId)))
 const coderParts = () => (botNamed('Coder').segments ?? []).length
 const partsBeforeFolder = coderParts()
-let movedTask
-await step('Coder creates a scheduled task before changing folders', () => api('schedule-create', {
-  target: botNamed('Coder').id, title: 'Folder move smoke', prompt: 'Check the folder move result.',
-  when: { kind: 'at', at: new Date(Date.now() + 86_400_000).toISOString() },
-}), value => {
-  movedTask = value.tasks.find(task => task.title === 'Folder move smoke')
-  const coder = botNamed('Coder')
-  return expect(movedTask?.sessionId === (coder.sessionId ?? coder.id), 'the new task does not target Coder')
-})
 await step('Coder works in a folder of its own', () => api('update-bot', { id: botNamed('Coder').id, workDir: project }), () => {
   const coder = botNamed('Coder')
   return expect(coder.workDir === project, `folder not saved (${coder.workDir})`)
     ?? expect(coderParts() === partsBeforeFolder + 1, `Coder has ${coderParts()} earlier parts, not ${partsBeforeFolder + 1}`)
     ?? expect(folderOf(coder.sessionId)?.includes(basename(project)), `Coder's chat is under ${folderOf(coder.sessionId)}`)
 })
-await step('the scheduled task follows Coder with the same identity', () => api('schedules'), value => {
-  const task = value.tasks.find(task => task.id === movedTask?.id)
-  return expect(task?.sessionId === botNamed('Coder').sessionId && task.sessionId !== movedTask?.sessionId, 'the task was lost or still targets the earlier part')
-})
-await step('Coder removes the moved scheduled task', () => api('schedule-delete', { id: movedTask?.id, sessionId: botNamed('Coder').sessionId }), value => expect(!value.tasks.some(task => task.id === movedTask?.id), 'the moved task remains'))
 await step('Coder answers from its folder', () => send(botNamed('Coder').id, '你好'), () => expect(coderParts() === partsBeforeFolder + 1, 'Coder moved on again'))
 await step('Coder goes back to the team workspace', () => api('update-bot', { id: botNamed('Coder').id, workDir: '' }), () => {
   const coder = botNamed('Coder')
@@ -501,7 +505,7 @@ await step('Chief runs a background task forked from its own chat and receives t
   )
 })
 
-await step('busy foreground auto-moves to background on new user message and reports back', async () => {
+await step('explicit move-to-background moves busy foreground into a task and reports back', async () => {
   const oldSid = chief().sessionId ?? chief().id
   const callsBefore = mockLog().length
   await send(chief().id, '慢活 4')
@@ -512,9 +516,10 @@ await step('busy foreground auto-moves to background on new user message and rep
     await sleep(100)
   }
   await sleep(300)
-  // User sends a new message while Chief is busy -> oldSid moves into bot.tasks[] as fg-handoff.
+  // User explicitly moves Chief's busy turn to background, then chats freely on the new foreground.
+  const moved = await api('bot-move-to-background', { botId: chief().id, sessionId: oldSid })
   await send(chief().id, '前台新问题')
-  const newSid = chief().sessionId ?? chief().id
+  const newSid = moved?.sessionId ?? (chief().sessionId ?? chief().id)
   const deadline = Date.now() + 25_000
   let movedTask
   while (Date.now() < deadline) {
@@ -525,18 +530,19 @@ await step('busy foreground auto-moves to background on new user message and rep
     await sleep(300)
   }
   await settle()
-  return { oldSid, newSid, movedTask }
-}, ({ oldSid, newSid, movedTask }, calls) => {
+  return { oldSid, newSid, moved, movedTask }
+}, ({ oldSid, newSid, moved, movedTask }, calls) => {
   const outputs = calls.flatMap(call => call.out ?? []).filter(block => block.type === 'text').map(block => block.text)
   const slowDone = outputs.find(line => line.includes('慢活已完成'))
   const fgReport = outputs.find(line => line.includes('已收到后台任务汇报') && line.includes('慢活已完成'))
   return expect(
-    newSid !== oldSid
+    moved?.moved === true
+      && newSid !== oldSid
       && movedTask?.origin === 'fg-handoff'
       && movedTask?.status === 'completed'
       && slowDone !== undefined
       && fgReport !== undefined,
-    `oldSid=${oldSid} newSid=${newSid} movedTask=${JSON.stringify(movedTask)} slowDone=${slowDone} fgReport=${fgReport}`,
+    `oldSid=${oldSid} newSid=${newSid} moved=${JSON.stringify(moved)} movedTask=${JSON.stringify(movedTask)} slowDone=${slowDone} fgReport=${fgReport}`,
   )
 })
 

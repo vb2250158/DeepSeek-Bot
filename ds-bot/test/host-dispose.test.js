@@ -33,9 +33,11 @@ function stateWithModel() {
 async function startHost(t, { listDelayMs }) {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-host-dispose-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(stateWithModel()))
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   const root = new Context()
-  t.after(() => root.fiber.dispose())
+  t.after(async () => {
+    await root.fiber.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 })
+  })
   const fake = fakeContext()
   root.provide('events', fake.events)
   root.provide('tools', fake.tools)
@@ -50,7 +52,7 @@ async function startHost(t, { listDelayMs }) {
   root.provide('sessionController', {
     create: async () => ({ sessionId: 's1' }),
     resolveAgent: async id => ({ agent: { session: { id, seq: 1 }, followup() {}, status: 'idle' } }),
-    selectSessionModel: async () => {},
+    selectModel: async () => {},
     prompt: async () => {},
     page: async () => ({ records: [], hasMore: false }),
   })

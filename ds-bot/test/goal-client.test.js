@@ -358,24 +358,6 @@ test('Enter during IME composition does not submit the goal brief', () => {
   assert.equal(prevented, true)
 })
 
-test('with Enter sending off the goal brief wraps and its Start button still submits', () => {
-  const original = react.useState
-  react.useState = initial => [initial === '' ? 'Ship the checked release' : initial, () => {}]
-  const calls = []
-  try {
-    const roster = { ...team(), prefs: { enterToSend: false } }
-    const actions = { goalDraft: (...args) => { calls.push(args); return Promise.resolve() }, closeGoalCompose() {}, closeGoal() {} }
-    const node = renderHeader(roster, { goalCompose: 'r1', goalOpen: 'r1' }, {}, actions)
-    const input = find(node, 'bt-goal-input')
-    let prevented = false
-    input.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false }, preventDefault: () => { prevented = true } })
-    assert.equal(prevented, false)
-    assert.deepEqual(calls, [])
-    find(node, 'bt-send').props.onClick()
-    assert.deepEqual(calls, [['r1', 'Ship the checked release']])
-  } finally { react.useState = original }
-})
-
 test('Escape and outside clicks while composing clear compose and open together', () => {
   const calls = []
   const actions = { closeGoalCompose: () => calls.push('compose'), closeGoal: () => calls.push('open') }

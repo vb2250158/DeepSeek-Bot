@@ -6510,12 +6510,12 @@ var require_lib = __commonJS({
 });
 
 // src/office/cli.js
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, readdirSync as readdirSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, readdirSync as readdirSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join2 } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/office/package.js
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve, sep } from "node:path";
 
 // src/office/xml.js
@@ -6766,15 +6766,13 @@ var Package = class _Package {
     pkg.#readModel();
     return pkg;
   }
-  /** @param {string} dir - an unpacked tree; the selected root may be an alias, but entries cannot be links */
+  /** @param {string} dir - a directory tree as `unpack` writes it */
   static loadDir(dir) {
     const pkg = new _Package();
     const walk = (base, rel) => {
       for (const entry of readdirSync(join(base, rel))) {
         const path = rel === "" ? entry : `${rel}/${entry}`;
-        const st = lstatSync(join(base, path));
-        if (st.isSymbolicLink()) fail2(`load: ${path} is a link inside ${dir}`);
-        if (st.isDirectory()) walk(base, path);
+        if (statSync(join(base, path)).isDirectory()) walk(base, path);
         else {
           const data = readFileSync(join(base, path));
           pkg.parts.set(path, { data });
@@ -8502,24 +8500,17 @@ function fail3(message) {
   error.code = "png";
   throw error;
 }
-var MAX_DECODE_BYTES = 256 * 1024 * 1024;
 function decodePng(buf) {
-  if (buf.length < 8 || buf.readUInt32BE(0) !== 2303741511 || buf.readUInt32BE(4) !== 218765834) fail3("not a PNG file");
+  if (buf.readUInt32BE(0) !== 2303741511 || buf.readUInt32BE(4) !== 218765834) fail3("not a PNG file");
   let width, height, depth, color, interlace;
   let palette, trns;
   const idat = [];
   for (let pos = 8; pos < buf.length; ) {
-    if (pos + 12 > buf.length) fail3("truncated PNG chunk");
     const len = buf.readUInt32BE(pos), type = buf.toString("latin1", pos + 4, pos + 8);
-    if (pos + 12 + len > buf.length) fail3(`truncated PNG ${type} chunk`);
-    if (width === void 0 && type !== "IHDR") fail3("PNG must start with IHDR");
     const data = buf.subarray(pos + 8, pos + 8 + len);
     if (type === "IHDR") {
-      if (width !== void 0 || len !== 13) fail3("invalid PNG IHDR");
       width = data.readUInt32BE(0);
       height = data.readUInt32BE(4);
-      if (width === 0 || height === 0 || width > 2147483647 || height > 2147483647) fail3("invalid PNG dimensions");
-      if (data[10] !== 0 || data[11] !== 0) fail3("unsupported PNG compression or filter method");
       depth = data[8];
       color = data[9];
       interlace = data[12];
@@ -8533,18 +8524,8 @@ function decodePng(buf) {
   if (interlace !== 0) fail3("interlaced PNG unsupported");
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[color];
   if (channels === void 0) fail3(`PNG color type ${color} unsupported`);
+  const raw = inflateSync(Buffer.concat(idat));
   const stride = width * channels;
-  const rawBytes = (stride + 1) * height;
-  const rgbaBytes = width * height * 4;
-  if (!Number.isSafeInteger(rawBytes) || rawBytes > MAX_DECODE_BYTES || rgbaBytes > MAX_DECODE_BYTES) fail3("PNG decoded data exceeds 256 MiB");
-  let raw;
-  try {
-    raw = inflateSync(Buffer.concat(idat), { maxOutputLength: rawBytes });
-  } catch (error) {
-    if (error instanceof RangeError || error?.code === "ERR_BUFFER_TOO_LARGE") fail3("PNG inflates past its declared dimensions");
-    fail3("corrupt PNG image data");
-  }
-  if (raw.length !== rawBytes) fail3("PNG scanline size does not match its dimensions");
   const out = Buffer.alloc(stride * height);
   for (let y = 0, pos = 0; y < height; y++) {
     const filter = raw[pos++];
@@ -8565,7 +8546,7 @@ function decodePng(buf) {
     }
     pos += stride;
   }
-  const rgba = Buffer.alloc(rgbaBytes);
+  const rgba = Buffer.alloc(width * height * 4);
   for (let i = 0; i < width * height; i++) {
     const s = i * channels, d = i * 4;
     if (color === 0) {
@@ -8729,7 +8710,7 @@ var need = (cond, message) => {
   if (!cond) throw new Usage(message);
 };
 function openAny(path) {
-  return statSync(path).isDirectory() ? Package.loadDir(path) : Package.open(path);
+  return statSync2(path).isDirectory() ? Package.loadDir(path) : Package.open(path);
 }
 function outArgs(values, input) {
   if (values["in-place"]) return input;
@@ -8794,7 +8775,7 @@ async function main(argv) {
     if (values.fix) {
       const { fixed, remaining } = fixPackage(pkg2);
       const out = outArgs(values, file);
-      if (statSync(file).isDirectory()) pkg2.unpack(out);
+      if (statSync2(file).isDirectory()) pkg2.unpack(out);
       else writeFileSync2(out, pkg2.save());
       return remaining.length > 0 ? findingsResult(remaining, { fixed }) : { fixed, findings: [] };
     }
@@ -8841,7 +8822,7 @@ async function main(argv) {
       const result = pptxClean(pkg, { dryRun: dry });
       if (!dry) {
         const out = outArgs(values, file);
-        if (statSync(file).isDirectory()) pkg.unpack(out);
+        if (statSync2(file).isDirectory()) pkg.unpack(out);
         else writeFileSync2(out, pkg.save());
         result.file = out;
       }
@@ -8858,7 +8839,7 @@ async function main(argv) {
     throw new Usage("xlsx inventory|read");
   }
   if (command === "sheet") {
-    const inputs = positional.flatMap((p) => statSync(p).isDirectory() ? readdirSync2(p).filter((n) => /\.png$/i.test(n)).sort(natural).map((n) => join2(p, n)) : [p]);
+    const inputs = positional.flatMap((p) => statSync2(p).isDirectory() ? readdirSync2(p).filter((n) => /\.png$/i.test(n)).sort(natural).map((n) => join2(p, n)) : [p]);
     need(inputs.length > 0 && values.o, "sheet <png…|dir> -o <contact.png>");
     const images = inputs.map((p) => decodePng(readFileSync2(p)));
     const sheetImg = contactSheet(images, { cols: Number(values.cols), width: Number(values.width) });

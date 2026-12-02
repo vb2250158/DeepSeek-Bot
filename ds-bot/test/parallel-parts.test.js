@@ -75,7 +75,7 @@ async function team(t, archived = [], state = TEAM, live = ['m1', 'w1', 'w2', 'w
   ctx.workspaceRegistry = registry
   before?.(registry, ctx)
   const register = ctx.connection.fetch.register
-  ctx.connection.fetch.register = (route) => { if (route.path === '/api/bot') ctx.route = route; return register(route) }
+  ctx.connection.fetch.register = (route) => { ctx.route = route; return register(route) }
   const rt = createRuntime(ctx, { home })
   let disposed = false
   const stop = async () => { if (!disposed) { disposed = true; await ctx.dispose() } }
@@ -288,48 +288,4 @@ test('a folded parallel part keeps its place in time among the earlier parts', a
   const { home } = await team(t, [], legacy)
   await until(() => !Object.hasOwn(saved(home).bots.w1, 'openParts'))
   assert.deepEqual(saved(home).bots.w1.segments, [{ sessionId: 'w4', endedAt: 5 }, { sessionId: 'w3', endedAt: 5 }, { sessionId: 'w1', endedAt: 10 }])
-})
-
-for (const creatingFirst of [false, true]) test(`deleting a Bot cannot acquire an orphan fresh part (creation already pending: ${creatingFirst})`, async t => {
-  const state = structuredClone(TEAM)
-  state.bots.w1.private = true
-  const { rt, call, registry } = await team(t, [], state)
-  await call('state')
-  const entered = Promise.withResolvers()
-  const release = Promise.withResolvers()
-  const archiveEntered = Promise.withResolvers()
-  const releaseDelete = Promise.withResolvers()
-  t.after(() => { release.resolve(); releaseDelete.resolve() })
-  const archived = []
-  registry.archiveSession = async (id, options) => { archived.push([id, options]) }
-  rt.archiveBotMemory = async () => undefined
-  rt.resolveAgent = async id => ({ id, status: 'running', session: { id, requestHeader: () => undefined } })
-  let created = 0
-  rt.createSession = async () => {
-    created += 1
-    entered.resolve()
-    await release.promise
-    return 'w-new'
-  }
-  rt.releaseBot = async () => { archiveEntered.resolve(); await releaseDelete.promise }
-  const openTask = () => rt.openTaskPart(rt.botOf('w1'), 'w2', { id: 'audit', title: 'Audit' })
-  let opening
-  if (creatingFirst) {
-    opening = openTask()
-    await entered.promise
-  }
-  const deletion = rt.deleteBot('w1')
-  await archiveEntered.promise
-  opening ??= openTask()
-  const outcome = opening.then(() => undefined, error => error)
-  release.resolve()
-  const failure = await outcome
-  assert.equal(failure?.code, 'bot/not-found')
-  assert.equal(created, creatingFirst ? 1 : 0)
-  if (creatingFirst) assert.deepEqual(archived, [['w-new', { stopActivity: true }]])
-  releaseDelete.resolve()
-  await deletion
-  assert.equal(rt.botOf('w1'), undefined)
-  assert.equal(rt.chatOwners.has('w-new'), false)
-  assert.equal(rt.state.privateArchives[0].sessionIds.includes('w-new'), false)
 })

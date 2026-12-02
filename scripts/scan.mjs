@@ -10,7 +10,8 @@
 // environment variable and from a `.scan-extra` file at the root of the checkout (ignored by
 // Git). They hold markers that must not appear in this repository and must not be named in it
 // either, such as a maintainer's machine or account names.
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -29,7 +30,9 @@ const NOT_PUBLIC = /(^|[\s(`'"]|\.\.\/)(spec|research|backup|shots|attachments|w
 const LEGACY_FILES = /(^|\/)(src\/client\/storage\.js|src\/legacy\.mjs|test\/legacy[\w-]*\.test\.(?:js|mjs))$/
 const PUBLIC_REPOSITORY_URL = /(?<![\w/:.+-])(?:git\+)?https:\/\/(?:github\.com\/|api\.github\.com\/repos\/|raw\.githubusercontent\.com\/)([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/(DeepSeek-Bot)(?:\.git)?(?=$|[/?#\s"'`<>)\]},;:。！，、])/gi
 
-const extra = extraPatterns()
+const checkout = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'))
+const localRules = readLocalRules(checkout)
+const extra = extraPatterns(localRules)
 
 const TEXT_RULES = [
   // Secrets.
@@ -48,7 +51,6 @@ const TEXT_RULES = [
   { id: 'personal-path', level: MUST, re: /\/home\/(?!<|user\b|runner\b|node\b)[a-z_][a-z0-9_-]*\/|\/Users\/(?!<|Shared\b)[A-Za-z][\w.-]*\/|[A-Za-z]:\\Users\\(?!<|Public\b)[^\\\s`"'<>]+/g },
   { id: 'personal-email', level: MUST, re: /\b[\w.+-]+@(qq|163|126|gmail|outlook|hotmail|foxmail|icloud|yahoo)\.(com|cn)\b/gi },
   { id: 'other-email', level: KEEP, re: /\b[\w.+-]+@(?!(\d|example\.|users\.noreply\.github\.com|localhost|(qq|163|126|gmail|outlook|hotmail|foxmail|icloud|yahoo)\.))[\w-]+\.[a-z]{2,}\b/gi },
-  ...(extra ? [{ id: 'extra-pattern', level: MUST, re: extra, legacyOk: true }] : []),
   // Only original material: no vendor brands in the look, no third-party logos.
   { id: 'vendor-look-identifier', level: MUST, re: /\b(KIMI|MINIMAX|STEPFUN|QWEN|MIMO|ZAI|ZHIPU|GLM|DEEPSEEK)_(BODY|WAVE|STAR|MARK|LOGO|INK|INKS|COLOR|COLORS)\b|\bLAB_(INKS|COLORS)\b/g, legacyOk: true },
   { id: 'vendor-in-look-file', level: MUST, re: new RegExp(VENDORS.source, 'gi'), files: LOOK_FILES, legacyOk: true },
@@ -73,7 +75,7 @@ const FORBIDDEN_FILES = [
   { re: /(^|\/)\.dsh-(home|test)/, why: 'DSH data' },
   { re: /(^|\/)node_modules\//, why: 'installed packages' },
   { re: /\.(env|pem|key|p12|sqlite|db)$/, why: 'secret or data file' },
-  { re: /^\.scan-extra$/, why: 'local scan patterns' },
+  { re: /(^|\/)\.scan-extra$/, why: 'local scan patterns' },
 ]
 
 const args = process.argv.slice(2)
@@ -86,9 +88,15 @@ const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : nul
 const showAll = args.includes('--all')
 
 const findings = []
+const checkedRoot = realpathSync(root)
+const ignoreLocalRules = localRules !== undefined
+  && independentlyUntracked(checkout)
+  && independentlyUntracked(checkedRoot, { allowExport: true })
+  && readLocalRules(checkedRoot)?.equals(localRules)
 const files = walk(root).map(path => relative(root, path).split('\\').join('/')).sort()
 
 for (const file of files) {
+  if (file === '.scan-extra' && ignoreLocalRules) continue
   for (const rule of FORBIDDEN_FILES) {
     if (rule.re.test(file)) add(MUST, 'forbidden-file', file, 0, rule.why)
   }
@@ -98,6 +106,10 @@ for (const file of files) {
   if (data.includes(0)) continue
   const lines = data.toString('utf8').split('\n')
   lines.forEach((line, index) => {
+    const privateMatches = extra.flatMap(re => [...line.matchAll(re)])
+    for (const match of privateMatches) add(MUST, 'extra-pattern', file, index + 1, redacted(match[0].length))
+    const secretMatches = TEXT_RULES.filter(rule => rule.secret).flatMap(rule => [...line.matchAll(rule.re)])
+    const spans = redactionSpans([...privateMatches, ...secretMatches])
     for (const rule of TEXT_RULES) {
       if (rule.files && !rule.files.test(file)) continue
       if (rule.notFiles && rule.notFiles.test(file)) continue
@@ -109,7 +121,7 @@ for (const file of files) {
       for (const match of line.matchAll(rule.re)) {
         if (rule.allowMatch?.(line, match)) continue
         if (rule.secret && PLACEHOLDER.test(match[0])) continue
-        const shown = rule.secret ? `${match[0].slice(0, 6)}… (${match[0].length} chars)` : snippet(line, match.index, match[0].length)
+        const shown = rule.secret ? redacted(match[0].length) : snippet(line, match.index, match[0].length, spans)
         add(rule.level, rule.id, file, index + 1, shown, rule.summary)
       }
     }
@@ -152,13 +164,61 @@ function publicRepositoryReference(line, match) {
   return false
 }
 
-function extraPatterns() {
-  const local = join(dirname(fileURLToPath(import.meta.url)), '..', '.scan-extra')
-  const lines = [process.env.SCAN_EXTRA_PATTERNS ?? '', existsSync(local) ? readFileSync(local, 'utf8') : '']
-    .flatMap(text => text.split(/\r?\n/))
-    .map(line => line.trim())
-    .filter(line => line && !line.startsWith('#'))
-  return lines.length ? new RegExp(lines.map(line => `(?:${line})`).join('|'), 'gi') : null
+// Read only an ordinary file owned by this checkout, without following a link.
+function readLocalRules(dir) {
+  const file = join(dir, '.scan-extra')
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return undefined
+  return readFileSync(file)
+}
+
+// Git queried below an enclosing checkout does not describe the target as its root.
+// Only the scanner's own verified checkout may supply the trusted untracked copy.
+function independentlyUntracked(dir, { allowExport = false } = {}) {
+  const env = { ...process.env }
+  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']) delete env[name]
+  const options = { cwd: dir, encoding: 'utf8', env }
+  const result = spawnSync('git', ['rev-parse', '--show-toplevel'], options)
+  if (result.error !== undefined) return false
+  if (result.status !== 0) return allowExport && /not a git repository/i.test(result.stderr)
+  const top = realpathSync(result.stdout.trim())
+  if (relative(top, dir) !== '') return allowExport
+  const tracked = spawnSync('git', ['ls-files', '--', '.scan-extra'], options)
+  return tracked.status === 0 && tracked.stdout === ''
+}
+
+function extraPatterns(localRules) {
+  const sources = [
+    ['SCAN_EXTRA_PATTERNS', process.env.SCAN_EXTRA_PATTERNS ?? ''],
+    ['.scan-extra', localRules?.toString('utf8') ?? ''],
+  ]
+  return sources.flatMap(([source, text]) => text.split(/\r?\n/).flatMap((line, index) => {
+    const pattern = line.trim()
+    if (!pattern || pattern.startsWith('#')) return []
+    try {
+      return [new RegExp(pattern, 'gi')]
+    } catch (_error) {
+      console.error(`invalid extra scan pattern in ${source} (line ${index + 1})`)
+      process.exit(2)
+    }
+  }))
+}
+
+function redacted(length) {
+  return `<redacted> (${length} chars)`
+}
+
+// Compute spans on the complete line before slicing a snippet, so clipped or
+// overlapping matches do not expose tails. A zero-width match hides the line.
+function redactionSpans(matches) {
+  if (matches.some(match => match[0].length === 0)) return [[0, Infinity]]
+  const spans = []
+  for (const match of matches.sort((a, b) => a.index - b.index)) {
+    const end = match.index + match[0].length
+    const last = spans.at(-1)
+    if (last !== undefined && match.index <= last[1]) last[1] = Math.max(last[1], end)
+    else spans.push([match.index, end])
+  }
+  return spans
 }
 
 function add(level, id, file, line, text, summary = false) {
@@ -167,7 +227,7 @@ function add(level, id, file, line, text, summary = false) {
 
 function report() {
   const byLevel = level => findings.filter(f => f.level === level)
-  console.log(`scanned ${files.length} files in ${root}${extra ? ' (with extra patterns)' : ''}`)
+  console.log(`scanned ${files.length} files in ${root}${extra.length > 0 ? ' (with extra patterns)' : ''}`)
   for (const level of [MUST, KEEP]) {
     const list = byLevel(level)
     console.log(`\n== ${level}: ${list.length}`)
@@ -188,10 +248,18 @@ function report() {
   process.exit(byLevel(MUST).length > 0 ? 1 : 0)
 }
 
-function snippet(line, at, length) {
+function snippet(line, at, length, spans) {
   const start = Math.max(0, at - 40)
   const end = Math.min(line.length, at + length + 40)
-  return `${start > 0 ? '…' : ''}${line.slice(start, end).trim()}${end < line.length ? '…' : ''}`
+  let cursor = start
+  let text = ''
+  for (const [from, to] of spans) {
+    if (to <= start || from >= end) continue
+    text += line.slice(cursor, Math.max(cursor, from)) + '<redacted>'
+    cursor = Math.min(end, to)
+  }
+  text += line.slice(cursor, end)
+  return `${start > 0 ? '…' : ''}${text.trim()}${end < line.length ? '…' : ''}`
 }
 
 function walk(dir) {

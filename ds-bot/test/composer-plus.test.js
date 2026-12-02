@@ -23,18 +23,8 @@ const react = {
   useMemo: make => { hooks += 1; return make() },
 }
 const module = { exports: {} }
-const listeners = new Map()
-const page = {
-  matchMedia: () => ({ matches: false }),
-  addEventListener(name, listener) {
-    if (!listeners.has(name)) listeners.set(name, new Set())
-    listeners.get(name).add(listener)
-  },
-  removeEventListener: (name, listener) => listeners.get(name)?.delete(listener),
-}
 runInNewContext(outputFiles[0].text, {
   module, exports: module.exports, document: { body: {} },
-  window: page, setTimeout, clearTimeout,
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
 const { ComposerPlus } = module.exports
@@ -97,82 +87,82 @@ test('the "+" calls the same hooks whether or not its roster knows the Bot yet',
   assert.equal(forgotten.hooks, unknown.hooks)
 })
 
-// Keep the same mounted button through preference changes so the listener's
-// dependencies and placeholder cleanup are exercised as React applies them.
-function mountComposer(t, prefs) {
-  const original = { useState: react.useState, useRef: react.useRef, useEffect: react.useEffect }
-  const slots = []
+test('rapid double Cmd/Ctrl+Enter on empty draft still intercepts second keydown while steerQueued is in flight', async () => {
+  const listeners = new Map()
+  const win = {
+    addEventListener(type, fn) {
+      const list = listeners.get(type) ?? []
+      list.push(fn)
+      listeners.set(type, list)
+    },
+    removeEventListener() {},
+  }
   const effects = []
-  let cursor = 0
-  react.useState = initial => {
-    const index = cursor++
-    if (!(index in slots)) slots[index] = initial
-    return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value }]
+  const refs = []
+  const localReact = {
+    ...react,
+    useRef: initial => {
+      const ref = { current: initial }
+      refs.push(ref)
+      return ref
+    },
+    useEffect: fn => { effects.push(fn) },
   }
-  react.useRef = initial => {
-    const index = cursor++
-    if (!(index in slots)) slots[index] = { current: initial }
-    return slots[index]
+  const mod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: mod, exports: mod.exports, window: win, document: { body: {} }, setTimeout, clearTimeout,
+    require: name => (name === 'react' ? localReact : name === 'react-dom' ? { createPortal: node => node } : {}),
+  })
+  const card = { style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} } }
+  const btnEl = { closest: sel => (sel === '[data-bt-composer]' ? card : null) }
+  let resolveSteer
+  let steerCalls = 0
+  mod.exports.ComposerPlus({
+    sessionId: 'chief',
+    useRoster: select => select({ byId: { chief: { id: 'chief' } }, prefs: { enterToSend: true } }),
+    useInput: select => select({ phase: 'plain', draft: '', attachmentIds: [], queue: [{ id: 'u1', source: { kind: 'user' } }, { id: 'b1', source: { kind: 'bot' } }] }),
+    actions: {
+      canReferenceChat: () => false,
+      steerQueued: () => {
+        steerCalls += 1
+        return new Promise((resolve) => { resolveSteer = resolve })
+      },
+    },
+  })
+  // Attach the button ref before running captured effects so DOM scoping matches.
+  for (const ref of refs) {
+    if (ref.current === null) { ref.current = btnEl; break }
   }
-  react.useEffect = (effect, deps) => {
-    const index = cursor++
-    const old = slots[index]
-    if (deps !== undefined && old?.deps?.every((value, at) => value === deps[at])) return
-    old?.cleanup?.()
-    slots[index] = { deps }
-    effects.push(() => { slots[index].cleanup = effect() })
-  }
-  const styles = new Map()
-  const card = { style: { setProperty: (name, value) => styles.set(name, value), removeProperty: name => styles.delete(name) } }
-  const button = { closest: () => card }
-  const calls = []
-  const roster = { byId: { chief: { id: 'chief' } }, prefs }
-  const input = { phase: 'plain', draft: '', attachmentIds: [], queue: [{ id: 'u1', source: { kind: 'user' } }] }
-  const actions = { canReferenceChat: () => false, steerQueued: async id => { calls.push(id) } }
-  const draw = next => {
-    if (next !== undefined) roster.prefs = next
-    cursor = 0
-    effects.length = 0
-    const tree = ComposerPlus({ sessionId: 'chief', useRoster: pick => pick(roster), useInput: pick => pick(input), actions })
-    tree.children.find(node => node?.props?.className === 'bt-plus').props.ref.current = button
-    for (const effect of effects) effect()
-  }
-  const key = (over = {}, { composing = false } = {}) => {
-    const target = { ownerDocument: { querySelector: () => null }, closest: selector => selector === '[data-composer-card]' ? card : selector === '[contenteditable=true]' ? target : selector === '[data-composer-composing]' && composing ? target : null }
-    const event = { key: 'Enter', target, prevented: false, preventDefault() { this.prevented = true }, stopPropagation() {}, ...over }
-    for (const listener of listeners.get('keydown') ?? []) listener(event)
-    return event
-  }
-  t.after(() => { for (const slot of slots) slot?.cleanup?.(); listeners.clear(); Object.assign(react, original) })
-  draw()
-  return { draw, key, calls, styles }
-}
+  for (const effect of effects) effect()
+  const keyHandlers = listeners.get('keydown') ?? []
+  assert.ok(keyHandlers.length > 0, 'ComposerPlus must register keydown capture listener')
 
-test('disabled Enter sending leaves queued messages alone and toggling on takes effect immediately', async (t) => {
-  const composer = mountComposer(t, { enterToSend: false })
-  assert.equal(composer.styles.has('--bt-placeholder'), false)
-  assert.equal(composer.key().prevented, false)
-  assert.deepEqual(composer.calls, [])
+  const makeKeyEvent = () => ({
+    key: 'Enter',
+    metaKey: true,
+    defaultPrevented: false,
+    prevented: 0,
+    stopped: 0,
+    preventDefault() { this.prevented += 1; this.defaultPrevented = true },
+    stopPropagation() { this.stopped += 1 },
+    target: {
+      ownerDocument: { querySelector: () => null },
+      closest(sel) {
+        if (sel === '[data-bt-composer]') return card
+        if (sel === '[data-bt-composer-input]') return this
+        return null
+      },
+    },
+  })
+  const ev1 = makeKeyEvent()
+  const ev2 = makeKeyEvent()
+  for (const fn of keyHandlers) fn(ev1)
+  for (const fn of keyHandlers) fn(ev2)
 
-  composer.draw({ enterToSend: true })
-  assert.match(composer.styles.get('--bt-placeholder'), /Press Enter to steer queued messages/)
-  assert.equal(composer.key().prevented, true)
-  assert.deepEqual(composer.calls, ['chief'])
-  await Promise.resolve()
-
-  composer.draw({ enterToSend: false })
-  assert.equal(composer.styles.has('--bt-placeholder'), false)
-  assert.equal(composer.key().prevented, false)
-  assert.deepEqual(composer.calls, ['chief'])
-})
-
-test('default Enter steering still ignores IME confirmation and an active composition', (t) => {
-  const composer = mountComposer(t, {})
-  for (const over of [{ isComposing: true }, { keyCode: 229 }]) {
-    assert.equal(composer.key(over).prevented, false)
-  }
-  assert.equal(composer.key({}, { composing: true }).prevented, false)
-  assert.deepEqual(composer.calls, [])
-  assert.equal(composer.key().prevented, true)
-  assert.deepEqual(composer.calls, ['chief'])
+  assert.equal(ev1.prevented, 1)
+  assert.equal(ev1.stopped, 1)
+  assert.equal(ev2.prevented, 1, 'second rapid Cmd+Enter while steerQueued is in flight MUST still be intercepted')
+  assert.equal(ev2.stopped, 1)
+  assert.equal(steerCalls, 1, 'second rapid Cmd+Enter must NOT fire a duplicate steerQueued request')
+  resolveSteer?.()
 })

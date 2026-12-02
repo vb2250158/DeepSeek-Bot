@@ -42,7 +42,7 @@ function start(team = TEAM) {
     },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: 1 }, followup: message => sent.push({ sessionId, message }) } }),
-      selectSessionModel: async () => {},
+      selectModel: async () => {},
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -50,7 +50,7 @@ function start(team = TEAM) {
   })
   let route
   const register = ctx.connection.fetch.register
-  ctx.connection.fetch.register = (options) => { if (options.path === '/api/bot') route = options; return register(options) }
+  ctx.connection.fetch.register = (options) => { route = options; return register(options) }
   rt = createRuntime(ctx, { home })
   const tool = (name, args, sessionId) => rt.teamTools.find(d => d.name === name).execute(args, { agent: { id: sessionId } })
   const call = async (endpoint, payload) => (await route.fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }) }))).json()
@@ -74,23 +74,14 @@ test('a Bot changes itself by leaving out bot, or by naming itself', async (t) =
   assert.equal(state().bots.b2.role, '掌门')
 })
 
-test('every Bot can change another Bot', async (t) => {
+test('a Bot cannot change another Bot; a Main Bot can', async (t) => {
   const { tool, state, stop } = start()
   t.after(stop)
-  assert.equal(await tool('update_bot', { bot: 'Chief', role: 'boss' }, 'b2'), 'Updated Chief.')
-  assert.equal(state().bots.m1.role, 'boss')
+  assert.match(await tool('update_bot', { bot: 'Chief', role: 'boss' }, 'b2'), /^Only a Main Bot can change another Bot/)
+  assert.equal(state().bots.m1.role, 'Chief of Staff')
   assert.equal(await tool('update_bot', { bot: 'Writer', role: '主笔' }, 'm1'), 'Updated Writer.')
   assert.equal(state().bots.b2.role, '主笔')
   assert.match(await tool('update_bot', { bot: 'Nobody' }, 'm1'), /^No Bot named Nobody/)
-})
-
-test('a non-admin Bot manages a group and outsiders still cannot', async (t) => {
-  const { tool, state, stop } = start()
-  t.after(stop)
-  assert.match(await tool('update_group', { group: 'Launch', notice: 'Shared team work' }, 'b2'), /^Updated/)
-  assert.equal(state().rooms.r1.notice, 'Shared team work')
-  assert.match(await tool('update_group', { group: 'Launch', notice: 'outside' }, 'outside'), /Only Bots on the team/)
-  assert.equal(state().rooms.r1.notice, 'Shared team work')
 })
 
 test('a group Session changes its own Bot; a Session outside the team changes nothing', async (t) => {
@@ -101,14 +92,14 @@ test('a group Session changes its own Bot; a Session outside the team changes no
   assert.equal(await tool('update_bot', { name: 'King' }, 'stranger'), 'Only Bots on the team can use update_bot.')
 })
 
-test('every Bot sees the update_bot rule in its identity section', async (t) => {
+test('every Bot sees the update_bot rule in its team rules section', async (t) => {
   const { ctx, tool, stop } = start()
   t.after(stop)
   // The first load indexes the Sessions; without it selfOf finds no Bot.
   await tool('list_bots', {}, 'b2')
-  const text = ctx.sections.get('bot-identity').text({ agent: { id: 'b2' } })
+  const text = ctx.sections.get('bot-team-rules').text({ agent: { id: 'b2' } })
   assert.match(text, /update_bot changes your own settings/)
-  assert.match(ctx.sections.get('bot-identity').text({ agent: { id: 'm1' } }), /update_bot changes your own settings/)
+  assert.match(ctx.sections.get('bot-team-rules').text({ agent: { id: 'm1' } }), /update_bot changes your own settings/)
 })
 
 test('an instructions change lands as a message in the Bot chat', async (t) => {
@@ -148,4 +139,22 @@ test('a Bot whose greeting is still held gets no notice before its model pick', 
   assert.equal((await call('update-bot', { id: 'b3', instructions: 'Ship the fix' })).ok, true)
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(sent.length, 0)
+})
+
+test('a role label over 24 characters is refused with its limit, and nothing changes', async (t) => {
+  const { tool, state, stop } = start()
+  t.after(stop)
+  const tools = rt.teamTools
+  for (const name of ['create_bot', 'update_bot']) {
+    assert.match(tools.find(d => d.name === name).parameters.properties.role.description, /at most 24 characters/)
+    assert.doesNotMatch(tools.find(d => d.name === name).parameters.properties.role.description, /two-to-four/i)
+  }
+  const long = 'Independent Code Reviewer & QA'
+  assert.equal(await tool('update_bot', { bot: 'Writer', role: long, instructions: 'Review every PR' }, 'm1'), `Could not update the Bot: the role label "${long}" is 30 characters long; a role label is at most 24. Nothing was changed.`)
+  assert.equal(state().bots.b2.role, '写作')
+  assert.equal(state().bots.b2.instructions, '')
+  assert.equal(await tool('create_bot', { name: 'Reviewer', role: long, instructions: 'Review every PR' }, 'm1'), `Could not create the Bot: the role label "${long}" is 30 characters long; a role label is at most 24.`)
+  assert.equal(Object.values(state().bots).some(bot => bot.name === 'Reviewer'), false)
+  assert.equal(await tool('update_bot', { bot: 'Writer', role: `  ${'x'.repeat(24)}  ` }, 'm1'), 'Updated Writer.')
+  assert.equal(state().bots.b2.role, 'x'.repeat(24))
 })

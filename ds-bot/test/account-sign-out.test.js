@@ -191,14 +191,29 @@ test('Sign in to DeepSeek shows only while the account plugin says signed out', 
 // #452: the Connect plugins button left the Bot footer; the account menu that
 // stays keeps the way into the connectors and the automation panel.
 test('the account menu opens the connectors and the automation panel', () => {
-
   const calls = []
   const side = launcher({ actions: { openConnectors: () => calls.push('connectors'), selectPanel: id => calls.push(id) } })
   const menu = side.open()
-
   side.item(menu, 'Connectors').props.onClick()
-  side.item(menu, 'Automation tasks').props.onClick()
+  side.item(menu, 'Scheduled tasks').props.onClick()
   assert.deepEqual(calls, ['connectors', 'schedules'])
+})
+
+test('the account menu falls back to Settings schedules when selectPanel is absent and reports synchronous throws', () => {
+  const calls = []
+  const errors = []
+  const side = launcher({
+    actions: {
+      openSettings: (page) => calls.push(page),
+      openConnectors: () => { throw new Error('boom') },
+      reportError: (err, where) => errors.push([err.message, where]),
+    },
+  })
+  const menu = side.open()
+  side.item(menu, 'Scheduled tasks').props.onClick()
+  side.item(menu, 'Connectors').props.onClick()
+  assert.deepEqual(calls, ['schedules'])
+  assert.deepEqual(errors, [['boom', 'menu']])
 })
 
 test('the account menu switches to classic Agent mode, and only where the surface can switch', () => {

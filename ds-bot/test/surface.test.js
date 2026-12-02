@@ -172,36 +172,3 @@ test('a shadow goes below every entry of its cell, so a same-priority plugin doe
 test('readMode falls back to bot when storage throws', () => {
   assert.equal(readMode({ getItem: () => { throw new Error('denied') } }), 'bot')
 })
-
-test('a synchronous surface update during installation reconciles after the current mount', () => {
-  const log = []
-  let groups
-  groups = surfaceGroups({
-    shell: () => { log.push('shell'); groups.reconcile(groupsFor({ mode: 'bot' })); return [() => () => log.push('off shell')] },
-    conversation: () => { log.push('conversation'); return [() => () => log.push('off conversation')] },
-  })
-  groups.reconcile(groupsFor({ mode: 'bot' }))
-  assert.deepEqual(log, ['shell', 'conversation'])
-  groups.dispose()
-  assert.deepEqual(log, ['shell', 'conversation', 'off conversation', 'off shell'])
-})
-
-test('a failed incremental mount releases partial registrations and styles before retry', (t) => {
-  t.mock.method(console, 'warn', () => {})
-  const log = []
-  let attempts = 0
-  const groups = surfaceGroups({
-    shell: () => [() => {}],
-    conversation: function* () {
-      attempts++
-      yield () => { log.push('style'); return () => log.push('off style') }
-      if (attempts === 1) throw new Error('slot conflict')
-      yield () => () => log.push('off slot')
-    },
-  })
-  groups.reconcile(groupsFor({ mode: 'bot' }))
-  assert.deepEqual(log, ['style', 'off style'])
-  groups.reconcile(groupsFor({ mode: 'bot' }))
-  groups.dispose()
-  assert.deepEqual(log, ['style', 'off style', 'style', 'off slot', 'off style'])
-})

@@ -22,7 +22,7 @@ function open(saved) {
     sessionController: {
       create: async () => ({ sessionId: `s${++sessions}` }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId }, followup() {} } }),
-      selectSessionModel: async () => {},
+      selectModel: async () => {},
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -30,7 +30,7 @@ function open(saved) {
   let route
   const register = ctx.connection.fetch.register
   ctx.connection.fetch.register = (options) => {
-    if (options.path === '/api/bot') route = options
+    route = options
     return register(options)
   }
   apply(ctx, { home })
@@ -53,6 +53,14 @@ test('a team saved with the legacy grok theme opens with the mono theme', async 
   const team = (await call('state', {})).value
   assert.deepEqual(team.prefs, { theme: 'mono', accent: '#123456' })
   assert.equal(JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).prefs.theme, 'mono')
+})
+
+test('a team saved with the legacy celadon theme opens with the fei theme', async (t) => {
+  const { call, stop, home } = open(savedTeam({ theme: 'celadon' }))
+  t.after(stop)
+  const team = (await call('state', {})).value
+  assert.deepEqual(team.prefs, { theme: 'fei' })
+  assert.equal(JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).prefs.theme, 'fei')
 })
 
 test('a team saved with a current theme keeps it', async (t) => {

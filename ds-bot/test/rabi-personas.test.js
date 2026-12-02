@@ -11,6 +11,11 @@ function fixture({ home, state = { bots: {}, rooms: {} }, installed = true, conf
   const requirements = new Map()
   const hooks = { requireBinding(id, roleId) { requirements.set(id, roleId); return () => requirements.delete(id) } }
   const ctx = fakeContext({ services: { rabiAgentHooks: hooks } })
+  ctx.contexts = new Map()
+  ctx.systemPrompt.context = (entry) => {
+    ctx.contexts.set(entry.name, entry)
+    return () => ctx.contexts.delete(entry.name)
+  }
   const responses = new Map()
   const requests = []
   const created = []

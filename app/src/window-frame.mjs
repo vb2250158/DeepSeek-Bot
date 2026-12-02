@@ -2,7 +2,7 @@
 // page, as in DeepSeek Harness apps/desktop (windows-layout.ts and main.ts; see NOTICE).
 
 /** Height of the caption band in device-independent pixels. */
-export const CAPTION_HEIGHT = 40
+export const CAPTION_HEIGHT = 52
 
 /** Electron's Mica backdrop needs the system backdrop of Windows 11 22H2 (build 22621). */
 export function micaAvailable(platform, release) {

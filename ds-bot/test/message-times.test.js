@@ -63,16 +63,16 @@ const userProps = (data = {}, sessionId = 'b') => ({
 
 test('a user message shows when it was sent, in its own chat as in a group', () => {
   for (const [sessionId, where] of [['b', 'own chat'], ['room-1', 'group']]) {
-    const [when] = times(UserMessageCell(userProps({}, sessionId)), ['UserMessageBubble'])
+    const [when] = times(UserMessageCell(userProps({}, sessionId)))
     assert.equal(when.props.className, 'bt-utime', where)
     assert.equal(typeof when.props.title, 'string', where)
-    assert.equal(typeof find(when, node => node.props?.className === 'bt-uclock')[0].children[0], 'string', where)
+    assert.equal(typeof when.children[0], 'string', where)
   }
 })
 
 test('a user message without a real time draws no time node', () => {
-  assert.equal(times(UserMessageCell(userProps({ time: undefined })), ['UserMessageBubble']).length, 0)
-  assert.equal(times(UserMessageCell(userProps({ time: 'later' })), ['UserMessageBubble']).length, 0)
+  assert.equal(times(UserMessageCell(userProps({ time: undefined }))).length, 0)
+  assert.equal(times(UserMessageCell(userProps({ time: 'later' }))).length, 0)
 })
 
 const assistantProps = (data = {}, rosterPrefs) => ({
@@ -88,34 +88,19 @@ const assistantProps = (data = {}, rosterPrefs) => ({
   useTurnContext: () => [],
   actions: { noteLive() {} },
 })
-const bubbles = node => expand(node, ['SpeakerReply', 'Bubbles', 'Bubble', 'SpeakerHead', 'TurnHistoryAvatar'])
+const bubbles = node => expand(node, ['Bubbles', 'Bubble', 'SpeakerHead'])
 
-test('a Bot reply in its own chat shows no per-message clock', () => {
-  const tree = bubbles(AssistantCell(assistantProps()))
-  assert.equal(times(tree).length, 0)
-  assert.equal(find(tree, node => node.props?.className === 'bt-group-time').length, 0)
-  // The QQ-style head still carries the avatar and the speaker name; the speaker
-  // class is what makes it one 18px name line instead of the avatar's 36px row.
-  const head = find(tree, node => node.props?.className === 'bt-group-name bt-speaker')[0]
-  assert.ok(head)
-  assert.equal(find(head, node => node.props?.className === 'bt-lead').length, 1)
-  assert.match(String(head.children[1] ?? ''), /Writer/)
+test('a Bot reply in its own chat shows when it went out under the bubbles', () => {
+  const [when] = times(bubbles(AssistantCell(assistantProps())))
+  assert.equal(when.props.className, 'bt-utime')
+  assert.equal(typeof when.props.title, 'string')
+  assert.equal(typeof when.children[0], 'string')
 })
 
-test('an ordinary DSH Session keeps its own message clock and gets no speaker head', () => {
-  const props = assistantProps()
-  props.sessionId = 'not-a-bot'
-  const tree = bubbles(AssistantCell(props))
-  assert.equal(times(tree).length, 1)
-  assert.equal(find(tree, node => node.props?.className === 'bt-group-name').length, 0)
-  assert.equal(find(tree, node => node.props?.className === 'bt-group-name bt-speaker').length, 0)
-  assert.equal(find(tree, node => node.props?.className === 'bt-lead').length, 0)
-})
-
-test('a reply without a real time, and the flat layout, also draw no clock', () => {
+test('a reply without a real time, and the flat layout whose head already shows one, draw no extra time', () => {
   assert.equal(times(bubbles(AssistantCell(assistantProps({ time: undefined })))).length, 0)
   const flat = bubbles(AssistantCell(assistantProps({}, { layout: 'flat' })))
-  assert.equal(find(flat, node => node.props?.className === 'bt-group-time').length, 0)
+  // The speaker head keeps the turn's one time; nothing repeats it under the bubbles.
+  assert.equal(find(flat, node => node.props?.className === 'bt-group-time').length, 1)
   assert.equal(times(flat).length, 0)
-  assert.equal(find(flat, node => node.props?.className === 'bt-lead').length, 1)
 })

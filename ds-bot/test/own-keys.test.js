@@ -57,7 +57,7 @@ function start() {
     sessionController: {
       create: async () => ({ sessionId: 'fresh' }),
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: 1 }, followup() {} } }),
-      selectSessionModel: async () => {},
+      selectModel: async () => {},
       prompt: async () => { throw new Error('no such session') },
     },
     sessionTitle: { rename: async () => {} },
@@ -65,7 +65,7 @@ function start() {
     workspaceRegistry: { get: () => undefined, resolveByPath: async () => undefined, create: async path => ({ id: 'w1', path }), archiveSession: async () => {} },
   })
   const register = ctx.connection.fetch.register
-  ctx.connection.fetch.register = (route) => { if (route.path === '/api/bot' && route.methods.includes('POST')) ctx.route = route; return register(route) }
+  ctx.connection.fetch.register = (route) => { ctx.route = route; return register(route) }
   rt = createRuntime(ctx, { home })
   const call = async (endpoint, payload) => (await ctx.route.fetch(new Request('http://localhost/api/bot', {
     method: 'POST', body: JSON.stringify({ endpoint, payload }),
@@ -138,7 +138,7 @@ test('tools answer an inherited Bot name like any unknown name', async (t) => {
   const prototypeNames = Object.getOwnPropertyNames(Object.prototype)
   const before = state()
   for (const id of BAD) {
-    assert.equal(await tool('message_bot', { to: id, message: 'hi' }, 'm1'), `No Bot named ${id}. Team: Chief, Writer`)
+    assert.equal(await tool('delegate_work', { to: id, goal: 'hi' }, 'm1'), `No Bot named ${id}. Team: Chief, Writer`)
     assert.equal(await tool('update_bot', { bot: id, role: 'x' }, 'm1'), `No Bot named ${id}.`)
     assert.match(await tool('create_group', { members: [id, 'Writer'] }, 'm1'), new RegExp(`^No Bot named ${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
     // Asking as a Bot named like this finds no caller either.

@@ -70,14 +70,12 @@ export function fakeContext({ services = {} } = {}) {
   // Listeners by event name, in registration order.
   const listeners = new Map()
   const sections = new Map()
-  const contexts = new Map()
   const ctx = {
     calls,
     registeredTools,
     guards,
     listeners,
     sections,
-    contexts,
     logger: { warn() {}, info() {} },
     get: name => services[name],
     // As in real cordis: the plugin does not inject this service, so reading it throws.
@@ -138,10 +136,10 @@ export function fakeContext({ services = {} } = {}) {
       schemas: () => [],
     },
     systemPrompt: {
-      context(context) {
-        calls.push(`context ${context.name} ${context.order}`)
-        contexts.set(context.name, context)
-        return () => { contexts.delete(context.name) }
+      context(section) {
+        calls.push(`prompt context ${section.name} ${section.order}`)
+        sections.set(section.name, section)
+        return () => { if (sections.get(section.name) === section) sections.delete(section.name) }
       },
       section(section) {
         calls.push(`prompt ${section.name} ${section.order}`)

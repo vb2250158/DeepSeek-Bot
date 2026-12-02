@@ -1,7 +1,7 @@
 // The OOXML package: parts, [Content_Types].xml, and .rels files as a small model.
 // Loads from a .docx/.pptx/.xlsx ZIP or from an `unpack` directory; saves back
 // keeping untouched members' compressed bytes.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, posix, resolve, sep } from 'node:path'
 import { parseXml, prettyXml, serializeXml, childrenOf } from './xml.js'
 import { readZip, writeZip } from './zip.js'
@@ -37,15 +37,13 @@ export class Package {
     return pkg
   }
 
-  /** @param {string} dir - an unpacked tree; the selected root may be an alias, but entries cannot be links */
+  /** @param {string} dir - a directory tree as `unpack` writes it */
   static loadDir(dir) {
     const pkg = new Package()
     const walk = (base, rel) => {
       for (const entry of readdirSync(join(base, rel))) {
         const path = rel === '' ? entry : `${rel}/${entry}`
-        const st = lstatSync(join(base, path))
-        if (st.isSymbolicLink()) fail(`load: ${path} is a link inside ${dir}`)
-        if (st.isDirectory()) walk(base, path)
+        if (statSync(join(base, path)).isDirectory()) walk(base, path)
         else {
           const data = readFileSync(join(base, path))
           pkg.parts.set(path, { data })

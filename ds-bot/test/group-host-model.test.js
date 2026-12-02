@@ -37,7 +37,7 @@ async function start() {
   Object.assign(ctx, {
     llm: {
       listProviders: () => [{ id: 'deepseek' }],
-      listModels: async () => [{ id: 'v4-flash', name: 'v4-flash' }],
+      listModels: async () => [{ provider: 'deepseek', id: 'v4-flash', name: 'v4-flash' }],
       resolveModelInfo: async () => ({}),
     },
     workspaceRegistry: {
@@ -49,7 +49,10 @@ async function start() {
     sessionController: {
       create: async () => ({ sessionId: `s${++sessions}` }),
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId }, followup() {} } }),
-      selectSessionModel: async ({ sessionId, provider, model }) => { selected.push(`${sessionId}:${provider}/${model}`) },
+      selectSessionModel: async ({ sessionId, ...selection }) => {
+        selected.push(`${sessionId}:${selection.provider}/${selection.model}`)
+        return { selected: selection, asOfSeq: 0 }
+      },
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

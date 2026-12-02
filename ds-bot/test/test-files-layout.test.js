@@ -9,9 +9,9 @@ import { createRequire } from 'node:module'
 // declared so far are done. A top-level await after the first test is declared lets that
 // happen before the tests below it are declared, and they never run, without a failure.
 const TESTS = dirname(fileURLToPath(import.meta.url))
-// acorn comes with the DSH packages (dsh-ptc-runtime-node), from the harness that
-// test/harness-resolve.mjs found, as jsdom does for the client tests.
-const { parse } = createRequire(join(process.env.DSH_HARNESS, 'packages/ptc-runtime/ptc-runtime-node/package.json'))('acorn')
+// Resolve Acorn from its owning Core package in both npm and pnpm layouts.
+const ptcManifest = import.meta.resolve('@deepseek-ai/dsh-ptc-runtime-node/package.json')
+const { parse } = createRequire(ptcManifest)('acorn')
 const files = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (
   entry.isDirectory() ? files(join(dir, entry.name)) : entry.name.endsWith('.test.js') ? [join(dir, entry.name)] : []
 ))

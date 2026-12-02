@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { test } from 'node:test'
 import { build } from 'esbuild'
-import { teamActions } from '../src/client/team-actions.js'
 
 const { outputFiles } = await build({
   entryPoints: [fileURLToPath(new URL('../src/client/kept-private.js', import.meta.url))],
@@ -35,11 +34,11 @@ function walk(node, found = []) {
   return found
 }
 
-function mount(privateArchives, actions) {
+function mount(privateArchives) {
   slots = []
   const released = []
   const props = {
-    roster: { privateArchives }, actions: actions ?? { releasePrivate: (id) => { released.push(id); return Promise.resolve() } },
+    roster: { privateArchives }, actions: { releasePrivate: (id) => { released.push(id); return Promise.resolve() } },
     run: fn => fn, Section: 'Section', Row: 'Row',
   }
   const render = () => {
@@ -80,20 +79,4 @@ test('a click on another entry moves the question to it instead of lifting the f
   assert.deepEqual(released, [])
   nodes().filter(node => node.type === 'button')[1].props.onClick()
   assert.deepEqual(released, ['y'])
-})
-
-test('confirming a kept place reaches the shared Host action and refreshes its state', async () => {
-  const requests = []
-  let refreshed
-  const done = new Promise(resolve => { refreshed = resolve })
-  const actions = teamActions({
-    call: async (endpoint, payload) => { requests.push({ endpoint, payload }); return { released: true } },
-    after: async request => { const result = await request; refreshed(result); return result },
-  })
-  const { nodes } = mount([{ id: 'x', name: 'Diary' }], actions)
-  nodes().find(node => node.type === 'button').props.onClick()
-  assert.deepEqual(requests, [])
-  nodes().find(node => node.type === 'button').props.onClick()
-  assert.deepEqual(await done, { released: true })
-  assert.deepEqual(requests, [{ endpoint: 'private-release', payload: { id: 'x' } }])
 })

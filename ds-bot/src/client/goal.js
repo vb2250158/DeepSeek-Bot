@@ -5,7 +5,6 @@ import { CheckIcon, ChevronDownIcon } from './icons.js'
 import { useEscape } from './overlay-hooks.js'
 import { SPRING_SHAPE, SPRING_TAP, spring, useMorph } from './motion.js'
 import { t } from './i18n.js'
-import { sendsOnEnter } from './enter-key.js'
 
 // -------------------------------------------------------------------------
 // Group goal: the header island is the goal's status screen. One surface wraps
@@ -259,7 +258,7 @@ function GoalCompose({ room, roster, actions }) {
         box.style.height = `${box.scrollHeight}px`
       },
       onKeyDown: (event) => {
-        if (event.key === 'Enter' && sendsOnEnter(roster.prefs) && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); submit() }
+        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); submit() }
         if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.stopPropagation(); close() }
       },
       // eslint-disable-next-line jsx-a11y/no-autofocus

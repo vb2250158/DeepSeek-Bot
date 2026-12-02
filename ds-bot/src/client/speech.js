@@ -1,4 +1,3 @@
-import { ASSISTANT_NATIVE_REPLY_KEY, assistantChatActive, assistantNativeReplyVisible, assistantSayText, visibleScheduleReply } from '../shared/assistant-chat.js'
 // The recognizer of DSH's Voice Input plugin (local SenseVoice, or a cloud
 // provider such as deepseek-asr). Its `speech` Remote exists only while that
 // plugin is on; the browser's own speech service stays the fallback. The
@@ -89,15 +88,25 @@ export async function openCapture() {
   } catch (error) {
     throw captureError(error?.name === 'NotAllowedError' ? 'blocked' : 'failed', error)
   }
-  const audio = new AudioContext()
-  const analyser = audio.createAnalyser()
-  analyser.fftSize = 512
-  audio.createMediaStreamSource(stream).connect(analyser)
-  const frame = new Float32Array(analyser.fftSize)
-  const recorder = new MediaRecorder(stream)
+  let audio = null
+  let analyser
+  let frame
+  let recorder
   const chunks = []
-  recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data) }
-  recorder.start()
+  try {
+    audio = new AudioContext()
+    analyser = audio.createAnalyser()
+    analyser.fftSize = 512
+    audio.createMediaStreamSource(stream).connect(analyser)
+    frame = new Float32Array(analyser.fftSize)
+    recorder = new MediaRecorder(stream)
+    recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data) }
+    recorder.start()
+  } catch (error) {
+    stream.getTracks().forEach(track => track.stop())
+    void audio?.close().catch(() => {})
+    throw error
+  }
   let closed = false
   const close = () => {
     if (closed) return
@@ -145,31 +154,14 @@ export async function transcribeWave(speech, catalog, wave, signal) {
 // The full closing Assistant text of a finished turn: what voice chat speaks.
 // undefined while the chat view has not materialized the turn; '' when the turn
 // closed without assistant text.
-export function closingReplyText(chat, turn, presentation) {
+export function closingReplyText(chat, turn) {
   const location = chat?.timeline?.turns?.get(turn)
   if (location === undefined) return undefined
-  if (assistantChatActive(presentation, location.end?.seq)) {
-    if (location.end === undefined) return undefined
-    const native = location.data?.get(ASSISTANT_NATIVE_REPLY_KEY)
-    const tail = location.data?.get('turn-tail')
-    const closing = tail?.closing
-    const nativeText = closing && assistantNativeReplyVisible(native, closing, tail) ? replyText(closing) : ''
-    if (nativeText && !closing.blocks.some(block => block.kind === 'tool-call')) return nativeText
-    const tools = chat.nodes?.turnDataSource(turn, 'tool-call').getSnapshot()
-    if (tools === undefined) return undefined
-    const said = tools.flatMap(({ root }) => {
-      const text = root.kind === 'tool-result' && assistantChatActive(presentation, root.seq) ? assistantSayText(root, root.meta) : undefined
-      return text === undefined ? [] : [text]
-    }).join('\n\n')
-    return said || nativeText || visibleScheduleReply(location, presentation)?.text || ''
-  }
   const closing = location.data?.get('turn-tail')?.closing
   if (closing === undefined) return undefined
   if (closing === null) return ''
-  return replyText(closing)
+  return (closing.blocks ?? []).filter(block => block.kind === 'text' && block.text.trim() !== '').map(block => block.text).join('\n\n')
 }
-
-const replyText = step => (step.blocks ?? []).filter(block => block.kind === 'text' && block.text.trim() !== '').map(block => block.text).join('\n\n')
 
 // Voice activity on the loudness of each animation frame: speech starts above
 // `loud`, and the turn ends after `quietMs` below `quiet`.

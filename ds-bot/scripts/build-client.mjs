@@ -1,57 +1,58 @@
-// Builds the browser half from src/client.
+// Builds client.js, the browser half, from the modules in src/client.
 //
-//   node scripts/build-client.mjs
-//     writes client-app.js  (heavy CJS UI body awaited by apply)
-//     writes client.js      (thin ModuleLoader entry with the body's content hash)
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-import { createRequire } from 'node:module'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+//   node scripts/build-client.mjs           writes client.js
+//   node scripts/build-client.mjs --check   exits 1 when client.js differs from a fresh build
+//
+// client.js is committed, so `link:` and git installs need no build step. dsh loads it as
+// a classic script; the wrapper mirrors packages/client/tsdown.client.ts in
+// deepseek-harness: `require` resolves the shell-seeded platform modules (react,
+// react-dom, ui-primitives, ...), which therefore stay external.
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { generateReleaseNotesModule, RELEASE_NOTES_OUTPUT } from './build-release-notes.mjs'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
-const ROOT = realpathSync(PLUGIN)
-const localFile = file => {
-  const path = realpathSync(file)
-  const offset = relative(ROOT, path)
-  if (offset === '..' || offset.startsWith('../') || offset.startsWith('..\\') || isAbsolute(offset)) {
-    throw new Error('Build dependency is outside the plugin directory; run `npm ci` in ds-bot with a local node_modules directory')
-  }
-  return path
-}
-// Resolve the build tool explicitly inside this package, never from an ancestor.
-const require = createRequire(import.meta.url)
-const { build } = require(localFile(join(PLUGIN, 'node_modules/esbuild/lib/main.js')))
-const localInputs = {
-  name: 'local-build-inputs',
-  setup(build) {
-    build.onLoad({ filter: /.*/, namespace: 'file' }, args => { localFile(args.path); return undefined })
-  },
-}
-const OUTPUT_APP = join(PLUGIN, 'client-app.js')
-const OUTPUT_ENTRY = join(PLUGIN, 'client.js')
+const OUTPUT = join(PLUGIN, 'client.js')
 const PLATFORM_MODULES = ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives']
 
-export async function bundleClientApp() {
+export function bundleReleaseNotes() {
+  return generateReleaseNotesModule()
+}
+
+export async function bundleClient() {
   const result = await build({
+    // Region comments name sources relative to the plugin, wherever the script runs from.
     absWorkingDir: PLUGIN,
+    // Keep bundled dependency paths relative to this package even when node_modules is linked.
+    preserveSymlinks: true,
     entryPoints: ['src/client/index.js'],
     bundle: true,
     format: 'cjs',
     platform: 'browser',
     target: 'es2022',
     external: PLATFORM_MODULES,
+    // Every source declaration ships, used or not, as in the hand-written bundle.
     treeShaking: false,
+    // Readable for debugging in the browser: no minification, and Chinese text stays text.
     charset: 'utf8',
     write: false,
     logLevel: 'silent',
-    plugins: [localInputs],
   })
-  if (result.warnings.length > 0) throw new Error('esbuild warnings:\n' + result.warnings.map(w => w.text).join('\n'))
+  if (result.warnings.length > 0) throw new Error(`esbuild warnings:\n${result.warnings.map(warning => warning.text).join('\n')}`)
   return [
     '// Generated from src/client by `npm run build` (scripts/build-client.mjs). Do not edit by hand.',
-    '// Plain CJS body awaited by the thin client.js (GET /api/ds-bot-client-app?v=<sha256>).',
+    'window.__ModuleLoader__.load({',
+    '  id: \'ds-bot\',',
+    '  factory: (require) => {',
+    'const module = { exports: {} }',
     result.outputFiles[0].text.trimEnd(),
+    // The loader gets a plain exports object tagged as a module, as the tsdown preset
+    // emits, rather than esbuild's getter-based `__esModule` object.
+    'return Object.defineProperty({ ...module.exports }, Symbol.toStringTag, { value: \'Module\' })',
+    '  },',
+    '})',
     '',
   ].join('\n')
 }
@@ -61,6 +62,8 @@ const OFFICE_OUTPUT = join(PLUGIN, 'office.js')
 export async function bundleOffice() {
   const result = await build({
     absWorkingDir: PLUGIN,
+    // Keep bundled dependency paths relative to this package even when node_modules is linked.
+    preserveSymlinks: true,
     entryPoints: ['src/office/cli.js'],
     bundle: true,
     format: 'esm',
@@ -69,7 +72,6 @@ export async function bundleOffice() {
     charset: 'utf8',
     write: false,
     logLevel: 'silent',
-    plugins: [localInputs],
     banner: {
       js: '#!/usr/bin/env node\n// Generated from src/office by `npm run build` (scripts/build-client.mjs). Do not edit by hand.',
     },
@@ -78,29 +80,31 @@ export async function bundleOffice() {
   return result.outputFiles[0].text
 }
 
-export function thinClientEntry(app = readFileSync(OUTPUT_APP, 'utf8')) {
-  const hash = createHash('sha256').update(app).digest('hex')
-  return readFileSync(join(PLUGIN, 'scripts/thin-client.js'), 'utf8').replace('__DS_BOT_CLIENT_APP_HASH__', hash)
+function writeIfChanged(path, content) {
+  try {
+    if (readFileSync(path, 'utf8') === content) return
+  } catch { /* missing file will be created */ }
+  writeFileSync(path, content)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const app = await bundleClientApp()
-  const entry = thinClientEntry(app)
-  const office = await bundleOffice()
+  const releaseNotes = bundleReleaseNotes()
   if (process.argv.includes('--check')) {
-    let currentApp = null
-    let currentEntry = null
-    let currentOffice = null
-    try { currentApp = readFileSync(OUTPUT_APP, 'utf8') } catch {}
-    try { currentEntry = readFileSync(OUTPUT_ENTRY, 'utf8') } catch {}
-    try { currentOffice = readFileSync(OFFICE_OUTPUT, 'utf8') } catch {}
-    if (currentApp !== app || currentEntry !== entry || currentOffice !== office) {
-      console.error('client artifacts are stale: run `npm run build` in ds-bot and commit the result')
+    let currentNotes = null, current = null, currentOffice = null
+    try { currentNotes = readFileSync(RELEASE_NOTES_OUTPUT, 'utf8') } catch { /* missing counts as stale */ }
+    const next = await bundleClient()
+    const office = await bundleOffice()
+    try { current = readFileSync(OUTPUT, 'utf8') } catch { /* missing counts as stale */ }
+    try { currentOffice = readFileSync(OFFICE_OUTPUT, 'utf8') } catch { /* missing counts as stale */ }
+    if (currentNotes !== releaseNotes || current !== next || currentOffice !== office) {
+      console.error('release-notes-generated.js, client.js or office.js is stale: run `npm run build` in ds-bot and commit the result')
       process.exit(1)
     }
   } else {
-    writeFileSync(OUTPUT_APP, app)
-    writeFileSync(OUTPUT_ENTRY, entry)
-    writeFileSync(OFFICE_OUTPUT, office)
+    writeIfChanged(RELEASE_NOTES_OUTPUT, releaseNotes)
+    const next = await bundleClient()
+    const office = await bundleOffice()
+    writeIfChanged(OUTPUT, next)
+    writeIfChanged(OFFICE_OUTPUT, office)
   }
 }

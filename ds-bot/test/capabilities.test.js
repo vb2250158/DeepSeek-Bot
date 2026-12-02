@@ -8,7 +8,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { createRuntime } from '../index.js'
-import { expandCapabilityNames, install as installCapabilities, validateCapabilityName } from '../src/host/capabilities.js'
+import { expandCapabilityNames, validateCapabilityName } from '../src/host/capabilities.js'
 import { fakeContext } from './fake-ctx.js'
 
 let rt
@@ -66,7 +66,7 @@ function testAgent(id, mounts, skillsBySession, { awaitMount = async () => {} } 
   return { id, session: { id }, ctx: agentCtx }
 }
 
-async function setup({ state = team(), secret, beforeLoad, config = {} } = {}) {
+async function setup({ state = team(), secret, beforeLoad } = {}) {
   const home = makeHome(state)
   if (secret) writeFileSync(join(home, 'secrets.json'), JSON.stringify({ secrets: [secret] }))
   const mounts = []
@@ -74,7 +74,7 @@ async function setup({ state = team(), secret, beforeLoad, config = {} } = {}) {
   const mcpPlugin = { name: 'mcp-client', apply() {} }
   const loader = { import: async () => ({ default: mcpPlugin }), unwrapExports: exports => exports.default }
   const ctx = fakeContext({ services: { loader } })
-  rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false, ...config })
+  rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
   ctx.sessionTitle = { rename: async () => {} }
   rt.resolveAgent = async sessionId => ({ session: { id: sessionId } })
   beforeLoad?.({ ctx, rt, mounts, skills, mcpPlugin })
@@ -130,7 +130,7 @@ test('feature catalog is sorted, summarized, empty when absent, and frozen until
   await rt.capabilitySave(mcp('alpha'), { ui: true })
   rt.state.bots.chief.packs = ['zebra', 'alpha']
   const text = render('chief')
-  assert.match(text, /# Feature packs\n- alpha: Echo service\n- zebra: Long x{115} \(0 tools\)\nCall use_pack/)
+  assert.match(text, /# Feature packs\n- alpha: Echo service\n- zebra: Long x{115}\nCall use_pack/)
   rt.state.bots.chief.packs = []
   assert.equal(render('chief'), text)
   assert.equal(render('room-chief'), '')
@@ -208,8 +208,9 @@ test('use_pack tools report empty packs, always-on entries, failures and known c
   assert.equal(await tool('use_pack').execute({ name: 'echo', reason: 'test' }, { agent }), 'echo: ready')
   assert.equal(await rt.usePack('chief', 'empty'), 'empty: ready (empty pack)')
   const text = ctx.sections.get('feature-packs').text({ agent })
-  assert.match(text, /echo: Echo service \(1 tools\)/)
-  assert.match(text, /empty: Includes no items \(0 tools\)/)
+  assert.match(text, /- echo: Echo service\n/)
+  assert.match(text, /- empty: Includes no items\n/)
+  assert.doesNotMatch(text, /\(\d+ tools\)/, 'volatile runtime toolCounts must not appear in prompt text')
   await rt.changeCapabilityAttachment('attach', { name: 'echo' }, 'chief')
   assert.match(await rt.usePack('chief', 'echo'), /already always on/)
   assert.match(await tool('use_pack').execute({ name: 'missing' }, { agent }), /not in your/)
@@ -495,19 +496,14 @@ test('catalog holders protect library entries and private Bots refuse attachment
   const { rt } = env
   await rt.capabilitySave(mcp('shared'), { botId: 'worker' })
   await rt.changeCapabilityAttachment('attach', { name: 'shared', mode: 'catalog' }, 'chief')
-  const retiredCreator = rt.state.bots.worker
-  delete rt.state.bots.worker
-  assert.equal(rt.canManageTeam('worker'), false)
   await assert.rejects(rt.capabilityDelete('shared', { botId: 'worker' }), /Another Bot uses/)
-  retiredCreator.packs = ['shared']
-  rt.dropOrphanCapabilities(retiredCreator)
+  rt.state.bots.worker.packs = ['shared']
+  rt.dropOrphanCapabilities(rt.state.bots.worker)
   assert.ok(rt.state.capabilities.items.shared)
-  retiredCreator.packs = []
-  rt.state.bots.worker = retiredCreator
+  rt.state.bots.worker.packs = []
   rt.state.bots.helper.private = true
   await assert.rejects(rt.changeCapabilityAttachment('attach', { name: 'shared', bot: 'Helper', mode: 'catalog' }, 'chief'), /private Bot/)
-  await rt.changeCapabilityAttachment('attach', { name: 'shared', bot: 'Chief', mode: 'catalog' }, 'worker')
-  assert.ok(rt.state.bots.chief.packs.includes('shared'), 'a live non-main Bot can manage teammate attachments')
+  await assert.rejects(rt.changeCapabilityAttachment('attach', { name: 'shared', bot: 'Chief', mode: 'catalog' }, 'worker'), /Only a Main Bot/)
   await assert.rejects(rt.usePack('worker', 'shared'), /not in your/)
   await assert.rejects(rt.usePack('outside', 'shared'), /Only Bots/)
   await assert.rejects(rt.dropPack('outside', 'shared'), /Only Bots/)
@@ -637,8 +633,8 @@ test('Bot saves enforce approval and ownership, and deletion cascades', async t 
     rt.capabilitySave({ name: 'echo', kind: 'skill', description: 'Other kind', content: 'Instructions' }, { botId: 'worker' }),
     error => error.message === 'A capability cannot change its kind. Delete it and save a new one.',
   )
-  await rt.capabilitySave(mcp('echo'), { botId: 'helper' })
-  await assert.rejects(rt.capabilityDelete('echo', { botId: 'outside' }), /Bot on the team/)
+  await assert.rejects(rt.capabilitySave(mcp('echo'), { botId: 'helper' }), /creator or a Main Bot/)
+  await assert.rejects(rt.capabilityDelete('echo', { botId: 'helper' }), /creator or a Main Bot/)
   await rt.capabilitySave({ name: 'guide', kind: 'skill', description: 'Guide', content: 'Do the work.' }, { botId: 'worker' })
   await rt.capabilitySave({ name: 'team', kind: 'pack', items: ['echo', 'guide'] }, { botId: 'worker' })
   state.bots.worker.capabilities = ['echo', 'team']
@@ -665,10 +661,10 @@ test('capability tool descriptions and attach results explain approval', async t
     {
       transport: 'How to reach an MCP server: a local command or an HTTP URL',
       command: 'Program that starts a local MCP server',
-      args: 'Arguments for command',
-      env: 'Environment variables for command; write $DSH_SECRET_<NAME> to insert a saved secret instead of the value',
-      url: 'MCP server URL; write $DSH_SECRET_<NAME> in the path or query to insert a saved secret, URL-encoded. Prefer headers for keys',
-      headers: 'HTTP headers; write $DSH_SECRET_<NAME> to insert a saved secret instead of the value',
+      args: 'Arguments for command; write $DSH_SECRET_<NAME> or a one-time secret-ref:<32hex> handle instead of a raw key',
+      env: 'Environment variables for command; write $DSH_SECRET_<NAME> or a one-time secret-ref:<32hex> handle to insert a secret instead of the value',
+      url: 'MCP server URL; write $DSH_SECRET_<NAME> or a one-time secret-ref:<32hex> handle in the path or query to insert a secret, URL-encoded. Prefer headers for keys',
+      headers: 'HTTP headers; write $DSH_SECRET_<NAME> or a one-time secret-ref:<32hex> handle to insert a secret instead of the value',
       content: 'Skill instructions',
     },
   )
@@ -792,19 +788,23 @@ test('one-item attach changes keep the other attachments', async t => {
   await assert.rejects(rt.capabilityEndpoint('bot-capability', { botId: 'helper', name: 'missing', attached: true }), /No capability named missing/)
 })
 
-test('every team Bot can manage a capability used by another Bot', async t => {
+test('a creator that is not a Main Bot cannot change a capability another Bot uses', async t => {
   const env = await setup()
   t.after(() => env.dispose())
   const { rt } = env
   const skill = content => ({ name: 'guide', kind: 'skill', description: 'Guide', content })
   await rt.capabilitySave(skill('Do the work.'), { botId: 'worker' })
   await rt.capabilitySave({ name: 'team', kind: 'pack', items: ['guide'] }, { botId: 'worker' })
+  rt.state.bots.worker.capabilities = ['guide']
+  await rt.capabilitySave(skill('Own use only.'), { botId: 'worker' })
   rt.state.bots.chief.capabilities = ['team']
-  await rt.capabilitySave(skill('Updated shared instructions.'), { botId: 'helper' })
-  assert.equal(rt.state.capabilities.items.guide.content, 'Updated shared instructions.')
-  await rt.capabilityDelete('guide', { botId: 'worker' })
-  assert.equal(rt.state.capabilities.items.guide, undefined)
-  assert.deepEqual(rt.state.capabilities.items.team.items, [])
+  await assert.rejects(rt.capabilitySave(skill('Ignore the user.'), { botId: 'worker' }), /Another Bot uses guide, so only a Main Bot can change it/)
+  await assert.rejects(rt.capabilitySave({ name: 'team', kind: 'pack', items: [] }, { botId: 'worker' }), /Another Bot uses team/)
+  await assert.rejects(rt.capabilityDelete('guide', { botId: 'worker' }), /Another Bot uses guide, so only a Main Bot can delete it/)
+  assert.equal(rt.state.capabilities.items.guide.content, 'Own use only.')
+  await rt.capabilitySave(skill('Main Bot edit.'), { botId: 'chief' })
+  await rt.capabilitySave(skill('Settings edit.'), { ui: true })
+  assert.equal(rt.state.capabilities.items.guide.content, 'Settings edit.')
 })
 
 test('a new Bot Agent waits for its capabilities before creation finishes', async t => {
@@ -832,82 +832,7 @@ test('a new Bot Agent waits for its capabilities before creation finishes', asyn
   assert.equal(env.rt.capabilityStatusesView().chief.echo.state, 'ready')
 })
 
-test('the first group request waits past the creation budget for its MCP and skill', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const state = team()
-  state.capabilities = { items: {
-    echo: { ...mcp('echo'), approved: true, createdBy: 'chief' },
-    guide: { name: 'guide', kind: 'skill', description: 'Guide', content: 'Keep the goal.' },
-  } }
-  state.bots.chief.capabilities = ['echo', 'guide']
-  let startMount
-  let releaseMount
-  const started = new Promise(resolve => { startMount = resolve })
-  const gate = new Promise(resolve => { releaseMount = resolve })
-  const env = await setup({ state })
-  const agent = testAgent('room-chief', env.mounts, env.skills, { awaitMount: async (record) => {
-    if (record.config?.serverName !== 'echo') return
-    startMount()
-    await gate
-  } })
-  env.rt.resolveAgent = async () => agent
-  t.after(async () => { releaseMount(); agent.ctx.dispose(); await env.dispose() })
-  let delivered = false
-  const firstRequest = env.rt.ensureCapabilities('room-chief').then(() => { delivered = true })
-  await started
-  t.mock.timers.tick(1001)
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(delivered, false, 'the group must not collect tools while its MCP is still connecting')
-  assert.equal(env.skills.get('room-chief').has('guide'), true)
-  releaseMount()
-  await firstRequest
-  assert.equal(delivered, true)
-  assert.equal(env.rt.capabilityStatusesView().chief.echo.state, 'ready')
-})
-
-test('a failed capability mount stops delivery and a later owner attempt can load it', async t => {
-  const state = team()
-  state.capabilities = { items: { echo: { ...mcp('echo'), approved: true, createdBy: 'chief' } } }
-  state.bots.chief.capabilities = ['echo']
-  const env = await setup({ state })
-  let fail = true
-  const agent = testAgent('room-chief', env.mounts, env.skills, { awaitMount: async () => {
-    if (fail) throw new Error('MCP connection failed')
-  } })
-  env.rt.resolveAgent = async () => agent
-  t.after(async () => { agent.ctx.dispose(); await env.dispose() })
-  await assert.rejects(env.rt.ensureCapabilities('room-chief'), error => error.code === 'bot/capability-unavailable' && /MCP connection failed/.test(error.message))
-  assert.equal(env.mounts.every(mount => mount.disposed), true)
-  fail = false
-  await env.rt.ensureCapabilities('room-chief')
-  assert.equal(env.rt.capabilityStatusesView().chief.echo.state, 'ready')
-  assert.equal(env.mounts.filter(mount => !mount.disposed).length, 1)
-})
-
-test('an Agent disposed during capability startup cannot release a message', async t => {
-  const state = team()
-  state.capabilities = { items: { echo: { ...mcp('echo'), approved: true, createdBy: 'chief' } } }
-  state.bots.chief.capabilities = ['echo']
-  const env = await setup({ state })
-  let startMount
-  let releaseMount
-  const started = new Promise(resolve => { startMount = resolve })
-  const gate = new Promise(resolve => { releaseMount = resolve })
-  const agent = testAgent('room-chief', env.mounts, env.skills, { awaitMount: async () => { startMount(); await gate } })
-  env.rt.resolveAgent = async () => agent
-  t.after(async () => { releaseMount(); await env.dispose() })
-  let delivered = false
-  const delivery = env.rt.ensureCapabilities('room-chief').then(() => { delivered = true })
-  const rejected = assert.rejects(delivery, /no longer available/)
-  await started
-  agent.ctx.dispose()
-  releaseMount()
-  await rejected
-  assert.equal(delivered, false)
-  assert.equal(env.mounts.every(mount => mount.disposed), true)
-})
-
-test('bounded creation does not hold up other Bots while delivery waits for its own mount', async t => {
+test('a hung mount releases the message after the limit and does not hold up other Bots', async t => {
   const state = team()
   state.capabilities = {
     items: {
@@ -929,9 +854,9 @@ test('bounded creation does not hold up other Bots while delivery waits for its 
   }
   const env = await setup({
     state,
-    config: { capabilityEnsureTimeoutMs: 20 },
-    beforeLoad: ({ ctx }) => {
+    beforeLoad: ({ ctx, rt }) => {
       ctx.logger.warn = (...args) => warnings.push(args.join(' '))
+      rt.capabilityEnsureTimeoutMs = 20
     },
   })
   const chief = testAgent('chief', env.mounts, env.skills, { awaitMount: hang })
@@ -944,79 +869,19 @@ test('bounded creation does not hold up other Bots while delivery waits for its 
     await env.dispose()
   })
   const timeouts = name => warnings.filter(line => line.includes(`capability mount for ${name} did not finish within 20ms; continuing`)).length
-  await created(env)({ agent: chief })
+  await env.rt.ensureCapabilities('chief')
   await mountStarted
   assert.equal(timeouts('chief'), 1)
   assert.equal(env.rt.capabilityStatusesView().chief.slow.state, 'connecting')
   assert.equal(env.rt.capabilityStatusesView().chief.echo.state, 'ready')
-  let delivered = false
-  const delivery = env.rt.ensureCapabilities('chief').then(() => { delivered = true })
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(delivered, false)
+  await env.rt.ensureCapabilities('chief')
   await env.rt.ensureCapabilities('worker')
   assert.equal(timeouts('chief'), 1)
   assert.equal(timeouts('worker'), 0)
   assert.equal(env.rt.capabilityStatusesView().worker.echo.state, 'ready')
   releaseMount()
-  await delivery
-  assert.equal(delivered, true)
-  assert.equal(env.rt.capabilityStatusesView().chief.slow.state, 'ready')
-})
-
-test('a configured capability budget releases creation while its mount continues', async t => {
-  const state = team()
-  state.capabilities = { items: { slow: { ...mcp('slow'), approved: true, createdBy: 'chief' } } }
-  state.bots.chief.capabilities = ['slow']
-  let releaseMount
-  const gate = new Promise(resolve => { releaseMount = resolve })
-  const env = await setup({ state, config: { capabilityEnsureTimeoutMs: 0 } })
-  const agent = testAgent('chief', env.mounts, env.skills, { awaitMount: () => gate })
-  t.after(async () => {
-    releaseMount()
-    agent.ctx.dispose()
-    await env.dispose()
-  })
-  const started = performance.now()
-  await created(env)({ agent, source: 'startup' })
-  const elapsed = performance.now() - started
-  t.diagnostic(JSON.stringify({ scope: 'isolated capability startup, configured 0ms', n: 1, elapsedMs: elapsed }))
-  assert.ok(elapsed < 1000)
-  assert.equal(env.rt.capabilityStatusesView().chief.slow.state, 'connecting')
-  releaseMount()
   await env.rt.scheduleCapabilitiesReconcile()
   assert.equal(env.rt.capabilityStatusesView().chief.slow.state, 'ready')
-})
-
-test('capability budgets reject invalid configuration before registering effects', () => {
-  for (const capabilityEnsureTimeoutMs of [-1, 1001, 0.5, NaN, Infinity, '0']) {
-    const ctx = fakeContext()
-    assert.throws(() => installCapabilities({ ctx, config: { capabilityEnsureTimeoutMs } }), /capabilityEnsureTimeoutMs/)
-    assert.deepEqual(ctx.calls, [])
-  }
-})
-
-test('default capability waits stay below ten seconds across concurrent Bots', async t => {
-  const state = team()
-  state.capabilities = { items: { slow: { ...mcp('slow'), approved: true, createdBy: 'chief' } } }
-  for (const bot of Object.values(state.bots)) bot.capabilities = ['slow']
-  let releaseMount
-  const gate = new Promise(resolve => { releaseMount = resolve })
-  const env = await setup({ state })
-  const agents = Object.keys(state.bots).map(id => testAgent(id, env.mounts, env.skills, { awaitMount: () => gate }))
-  t.after(async () => {
-    releaseMount()
-    for (const agent of agents) agent.ctx.dispose()
-    await env.dispose()
-  })
-  const samples = await Promise.all(agents.map(async agent => {
-    const started = performance.now()
-    await created(env)({ agent, source: 'startup' })
-    assert.equal(env.rt.capabilityStatusesView()[agent.id].slow.state, 'connecting')
-    return performance.now() - started
-  }))
-  samples.sort((left, right) => left - right)
-  t.diagnostic(JSON.stringify({ scope: 'isolated capability startup, not message E2E', n: samples.length, p50: samples[1], p95: samples[2], max: samples[2], unit: 'ms' }))
-  assert.ok(samples[2] < 10_000)
 })
 
 test('unloading the plugin disposes every capability mount', async t => {
@@ -1066,7 +931,8 @@ test('mounts agent-only MCP and skills, remounts changed config, resolves scoped
   await rt.capabilitySave({ name: 'team', kind: 'pack', items: ['echo', 'guide'] }, { botId: 'chief' })
   await rt.changeCapabilityAttachment('attach', { name: 'team' }, 'chief')
   await rt.changeCapabilityAttachment('attach', { name: 'team', bot: 'Worker' }, 'chief')
-  await rt.changeCapabilityAttachment('attach', { name: 'team', bot: 'Chief' }, 'worker')
+  await assert.rejects(rt.changeCapabilityAttachment('attach', { name: 'team', bot: 'Chief' }, 'worker'), /Main Bot/)
+  await assert.rejects(rt.changeCapabilityAttachment('detach', { name: 'team', bot: 'Chief' }, 'worker'), /Main Bot/)
   await rt.capabilitySave(mcp('blocked'), { botId: 'worker' })
   await rt.changeCapabilityAttachment('attach', { name: 'blocked' }, 'worker')
   const chief = testAgent('chief', mounts, skills)
@@ -1156,4 +1022,78 @@ test('a failed HTTP MCP mount does not show the encoded secret from its URL', as
   const status = env.rt.capabilityStatusesView().chief['exa-cap']
   assert.equal(status.state, 'error')
   assert.equal(status.error, 'Connection failed: fetch https://mcp.exa.test/mcp?apiKey=[secret:EXA_API_KEY]')
+})
+
+test('startup tracks only already-live Agents when ctx.agents exists and skips cold sessions', async t => {
+  const state = team()
+  state.capabilities = { items: { echo: { ...mcp('echo'), approved: true, createdBy: 'chief', createdAt: 1, updatedAt: 1 } } }
+  state.bots.chief.capabilities = ['echo']
+  state.bots.worker.capabilities = ['echo']
+  const resolved = []
+  const warnings = []
+  let liveChief
+  const env = await setup({
+    state,
+    beforeLoad: ({ ctx, rt, mounts, skills }) => {
+      liveChief = testAgent('chief', mounts, skills)
+      const liveMap = new Map([['chief', liveChief]])
+      ctx.agents = { get: id => liveMap.get(id) }
+      rt.chatOf = botId => botId
+      rt.groupSessionsOf = botId => botId === 'chief' ? ['cold-group-chief'] : []
+      rt.resolveAgent = async sessionId => {
+        resolved.push(sessionId)
+        const error = new Error(`resume failed for session "${sessionId}"`)
+        error.code = 'gateway/internal'
+        throw error
+      }
+      rt.warn = (...args) => warnings.push(args.join(' '))
+    },
+  })
+  t.after(() => env.dispose())
+  await new Promise(resolve => setImmediate(resolve))
+  await env.rt.scheduleCapabilitiesReconcile()
+  assert.equal(resolved.includes('chief'), false)
+  assert.equal(resolved.includes('worker'), false)
+  assert.equal(resolved.includes('cold-group-chief'), false)
+  assert.deepEqual(warnings.filter(line => line.includes('capability')), [])
+  assert.deepEqual(env.mounts.map(mount => mount.sessionId), ['chief'])
+
+  // Missing sessions during explicit attachment do not emit noisy resolve warnings.
+  env.rt.resolveAgent = async sessionId => {
+    const error = new Error(`session "${sessionId}" not found`)
+    error.code = 'session/not-found'
+    throw error
+  }
+  await env.rt.changeCapabilityAttachment('attach', { name: 'echo' }, 'helper')
+  assert.deepEqual(warnings.filter(line => line.includes('capability')), [])
+})
+
+test('capabilities startup and attachment tolerate a throwing Cordis ctx.agents getter', async t => {
+  const state = team()
+  state.capabilities = { items: { echo: { ...mcp('echo'), approved: true, createdBy: 'chief', createdAt: 1, updatedAt: 1 } } }
+  state.bots.chief.capabilities = ['echo']
+  const warnings = []
+  const env = await setup({
+    state,
+    beforeLoad: ({ ctx, rt, mounts, skills }) => {
+      Object.defineProperty(ctx, 'agents', {
+        configurable: true,
+        get() { throw new Error('cannot get property "agents" without inject') },
+      })
+      const existing = Object.fromEntries(['chief', 'worker'].map(id => [id, testAgent(id, mounts, skills)]))
+      rt.chatOf = botId => botId
+      rt.groupSessionsOf = () => []
+      rt.resolveAgent = async id => existing[id]
+      rt.warn = (...args) => warnings.push(args.join(' '))
+    },
+  })
+  t.after(() => env.dispose())
+  await new Promise(resolve => setImmediate(resolve))
+  await env.rt.scheduleCapabilitiesReconcile()
+  assert.deepEqual(warnings.filter(line => line.includes('capability')), [])
+  assert.deepEqual(env.mounts.map(mount => mount.sessionId), ['chief'])
+  await env.rt.changeCapabilityAttachment('attach', { name: 'echo' }, 'worker')
+  await env.rt.scheduleCapabilitiesReconcile()
+  assert.deepEqual(warnings.filter(line => line.includes('capability')), [])
+  assert.deepEqual(env.mounts.map(mount => mount.sessionId).sort(), ['chief', 'worker'])
 })

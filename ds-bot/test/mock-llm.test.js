@@ -51,6 +51,21 @@ async function startMock(t) {
   })
 }
 
+test('code-mode smoke calls run_code only when offered and reports its result', async t => {
+  const url = await startMock(t)
+  const messages = [{ role: 'user', content: '代码模式烟测' }]
+  const off = await call(url, messages)
+  assert.equal(off.text, 'Code-mode is off.')
+  assert.deepEqual(off.tools, [])
+  const on = await call(url, messages, ['read', 'bash', 'run_code'])
+  assert.deepEqual(on.tools.map(tool => tool.name), ['run_code'])
+  fold(messages, on)
+  messages.at(-1).content[0].content = 'CODE_MODE_OK'
+  assert.equal((await call(url, messages, ['run_code'])).text, 'Code-mode ok: CODE_MODE_OK')
+  messages.at(-1).content[0].is_error = true
+  assert.equal((await call(url, messages, ['run_code'])).text, 'Code-mode failed: CODE_MODE_OK')
+})
+
 // "长任务 N [K]" adds about K×1000 characters per step, defaulting to 4. A missing K once
 // parsed as NaN, so every step after the opener silently sent no text block.
 test('长任务 writes text on every step when the step size is left out', async (t) => {
@@ -82,9 +97,9 @@ test('长任务 writes text on every step when the step size is left out', async
 // so the bench can watch a Bot wait for work it handed on.
 test('a Bot message hands work on with 转告 and takes its time with 慢慢做', async (t) => {
   const url = await startMock(t)
-  const tools = ['list_bots', 'message_bot']
-  const handed = await call(url, [{ role: 'user', content: '[Message from Chief]\n转告 Coder: 慢慢做 1' }], tools)
-  assert.deepEqual(handed.tools.map(used => used.name), ['message_bot'])
+  const tools = ['list_bots', 'delegate_work']
+  const handed = await call(url, [{ role: 'user', content: '[Work #W1 from Chief]\n转告 Coder: 慢慢做 1' }], tools)
+  assert.deepEqual(handed.tools.map(used => used.name), ['delegate_work'])
   const started = Date.now()
   const slow = await call(url, [{ role: 'user', content: '[Message from Writer]\n慢慢做 1' }], tools)
   assert.ok(Date.now() - started >= 1000)
@@ -93,35 +108,25 @@ test('a Bot message hands work on with 转告 and takes its time with 慢慢做'
   assert.deepEqual([back.text, back.tools], ['Coder 交回了，我把结果交给 Chief。', []])
 })
 
-const withResult = (name, fresh, { result = "The view is on screen; the user's answer arrives as their next message.", input = {} } = {}) => [
-  { role: 'user', content: 'Earlier request' },
-  { role: 'assistant', content: [{ type: 'tool_use', id: 'earlier-call', name, input }] },
-  { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'earlier-call', content: result }, ...(fresh === undefined ? [] : [{ type: 'text', text: fresh }])] },
-]
-
-test('a new user command or answer takes priority over the result of a concluded card', async (t) => {
+test('mock-llm strips conversation-layer memory blocks and reads latest group Members line across turns', async (t) => {
   const url = await startMock(t)
-  for (const earlier of ['show_view', 'ask_user', 'request_secret']) {
-    for (const command of ['大视图', '视图表单']) {
-      const response = await call(url, withResult(earlier, command), ['show_view'])
-      assert.deepEqual(response.tools.map(tool => tool.name), ['show_view'], `${earlier}: ${command}`)
-    }
-  }
-  const answer = '{"kind":"answer_to_pending_view","action":"lane","values":{"selected":["Ship now"]}}'
-  const response = await call(url, withResult('show_view', answer), ['show_view'])
-  assert.match(response.text, /^收到：/)
-  assert.ok(response.text.includes('answer_to_pending_view'))
-})
 
-test('merged question, secret and group messages retain their specific behavior', async (t) => {
-  const url = await startMock(t)
-  const picked = await call(url, withResult('ask_user', '先定目标', { input: { options: [{ label: '先定目标' }] } }))
-  assert.match(picked.text, /好，就从「先定目标」开始/)
-  const secret = await call(url, withResult('request_secret', '[Secret card]\nThe user saved DEMO_TOKEN.', { input: { name: 'DEMO_TOKEN' }, result: 'The card is on screen.' }), ['bash'])
-  assert.match(secret.text, /收到 DEMO_TOKEN/)
-  assert.deepEqual(secret.tools.map(tool => tool.name), ['bash'])
-  const group = await call(url, withResult('show_view', '[Group chat "Ops" · your turn]\nThe user just created this group'))
-  assert.match(group.text, /群建好了/)
-  const ordinaryResult = await call(url, withResult('show_view', undefined))
-  assert.match(ordinaryResult.text, /这些都是示例数据/)
+  // Conversation-layer own/team memory snapshot merged ahead of a user command must not trigger list_bots.
+  const greeting = await call(url, [{
+    role: 'user',
+    content: [
+      { type: 'text', text: '## Your memory (MEMORY.md)\n(nothing saved yet)\n\n## Team memory, shared by every Bot (team/MEMORY.md)\n(nothing saved yet)' },
+      { type: 'text', text: '[Bot team setup]\nGreet the user.' },
+    ],
+  }], ['list_bots'])
+  assert.equal(greeting.tools.length, 0)
+  assert.match(greeting.text, /Where should I start\?/)
+
+  // On turn 2 of a group session where unchanged Members boilerplate is omitted, admin role still resolves from turn 1.
+  const groupAdmin = await call(url, [
+    { role: 'user', content: '[Group chat "Dev"]\nMembers: the user, Writer, Coder and you (admin).\n\nThis round so far:\nUser: 大家好' },
+    { role: 'assistant', content: '大家好！' },
+    { role: 'user', content: '[Group chat "Dev"]\n\nThis round so far:\nUser: 记住 产物放 out 目录' },
+  ], ['bot_remember', 'list_bots'])
+  assert.deepEqual(groupAdmin.tools.map(used => used.name), ['bot_remember'])
 })

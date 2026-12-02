@@ -136,8 +136,8 @@ layer, applied after the profile's own — with an `llm-pi-ai` provider and an
           - id: my-model
             contextWindow: 131072
             maxTokens: 8192
-# New Bots made from the Create Bot form start on DSH's default model;
-# point it at the relay too, or they start on deepseek-official without a key.
+# Without a usable team default, Create Bot falls back to DSH's default model
+# (then the first usable model). Point the default at the relay too.
 - id: agent-default-model
   config:
     provider: relay
@@ -201,7 +201,7 @@ from the repository root would use the local root Compose file instead.
 ```yaml
 services:
   ds-bot:
-    image: ghcr.io/fei2411/ds-bot:dev
+    image: ghcr.io/fei-craft/ds-bot:dev
     ports:
       - "13080:3080"
     environment:

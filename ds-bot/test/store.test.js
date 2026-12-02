@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { install } from '../src/host/store.js'
+import { install, segmentNoteFile } from '../src/host/store.js'
 
 function patch(method, replace) {
   const original = fsp[method]
@@ -27,7 +27,7 @@ function patchSync(method, replace) {
   }
 }
 
-function runtime(t, saved, config) {
+function runtime(t, saved) {
   const home = fs.mkdtempSync(join(tmpdir(), 'ds-bot-store-'))
   const statePath = join(home, 'state.json')
   if (saved !== undefined) fs.writeFileSync(statePath, typeof saved === 'string' ? saved : JSON.stringify(saved))
@@ -43,7 +43,6 @@ function runtime(t, saved, config) {
   }
   const rt = {
     ctx,
-    config,
     home,
     statePath,
     autoRoomName: () => 'Room',
@@ -62,17 +61,33 @@ function runtime(t, saved, config) {
   return { rt, home, statePath, warnings, dispose }
 }
 
-test('legacy Rabi provider labels are removed without changing real work titles or ordinary Bots', async (t) => {
-  const { rt, statePath } = runtime(t, { version: 1, bots: {
-    imported: { id: 'imported', role: 'Rabi', rabiPersona: { roleId: 'one' } },
-    titled: { id: 'titled', role: 'Researcher', rabiPersona: { roleId: 'two' } },
-    ordinary: { id: 'ordinary', role: 'Rabi' },
-  }, rooms: {} })
+test('legacy review switches migrate into the permission mode and keep the team model', async t => {
+  const { rt, statePath } = runtime(t, { version: 1,
+    bots: { b: { id: 'b', autoApprove: true, permission: 'danger-full-access' }, c: { id: 'c', autoApprove: false, permission: 'read-only' } },
+    rooms: { r: { id: 'r', members: ['b'], autoApprove: true }, s: { id: 's', members: ['b'], autoApprove: false } },
+    prefs: { approvalModel: 'mock/reviewer' }, approvalPolicies: { child: 'never' },
+  })
   await rt.load()
-  assert.equal(rt.state.bots.imported.role, '')
-  assert.equal(rt.state.bots.titled.role, 'Researcher')
-  assert.equal(rt.state.bots.ordinary.role, 'Rabi')
-  assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).bots.imported.role, '')
+  assert.equal(rt.state.bots.b.permission, 'review')
+  assert.equal(rt.state.bots.c.permission, 'read-only')
+  assert.equal(rt.state.rooms.r.permission, 'review')
+  assert.equal(rt.state.rooms.s.permission, undefined)
+  for (const target of [...Object.values(rt.state.bots), ...Object.values(rt.state.rooms)]) assert.equal(Object.hasOwn(target, 'autoApprove'), false)
+  assert.equal(rt.state.prefs.approvalModel, 'mock/reviewer')
+  assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).bots.b.permission, 'review')
+  assert.equal(rt.state.approvalPolicies.child, 'never')
+})
+
+test('a previously repairable null-map and null-entry team still loads', async t => {
+  const { rt } = runtime(t, { version: 1,
+    bots: { ghost: null, chief: { id: 'chief', name: 'Chief', autoApprove: true } },
+    rooms: null,
+  })
+  await rt.load()
+  assert.equal(rt.state.bots.ghost, undefined)
+  assert.equal(rt.state.bots.chief.permission, 'review')
+  assert.equal(Object.hasOwn(rt.state.bots.chief, 'autoApprove'), false)
+  assert.deepEqual(rt.state.rooms, {})
 })
 
 test('a failed state write rejects and leaves the saved file unchanged', async (t) => {
@@ -80,10 +95,124 @@ test('a failed state write rejects and leaves the saved file unchanged', async (
   await rt.load()
   await rt.save()
   const original = fs.readFileSync(statePath)
-  fs.mkdirSync(`${statePath}.${process.pid}.tmp`)
-  rt.state.prefs.marker = 'not saved'
-  await assert.rejects(rt.save(), { code: 'EISDIR' })
-  assert.deepEqual(fs.readFileSync(statePath), original)
+  const restore = patch('writeFile', originalWrite => async (path, ...args) => {
+    if (String(path).startsWith(`${statePath}.`)) throw Object.assign(new Error('synthetic write failure'), { code: 'EISDIR' })
+    return originalWrite(path, ...args)
+  })
+  try {
+    rt.state.prefs.marker = 'not saved'
+    await assert.rejects(rt.save(), { code: 'EISDIR' })
+    assert.deepEqual(fs.readFileSync(statePath), original)
+  } finally {
+    restore()
+  }
+})
+
+test('saves made while a write is in flight share one queued write', async (t) => {
+  const { rt, statePath } = runtime(t)
+  await rt.load()
+  await rt.save()
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const writes = []
+  const restore = patch('writeFile', originalWrite => async (path, data, ...args) => {
+    if (String(path).startsWith(`${statePath}.`)) {
+      writes.push(JSON.parse(data).prefs.marker)
+      if (writes.length === 1) await gate
+    }
+    return originalWrite(path, data, ...args)
+  })
+  try {
+    const revision = rt.state.revision
+    rt.state.prefs.marker = 'first'
+    const first = rt.save()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const later = ['a', 'b', 'c'].map(marker => {
+      rt.state.prefs.marker = marker
+      return rt.save({ required: marker === 'b' })
+    })
+    release()
+    await Promise.all([first, ...later])
+    assert.deepEqual(writes, ['first', 'c'])
+    assert.equal(rt.state.revision, revision + 2)
+    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).prefs.marker, 'c')
+  } finally {
+    restore()
+  }
+})
+
+test('saves that joined a failed write get one more write', async (t) => {
+  const { rt, statePath } = runtime(t)
+  await rt.load()
+  await rt.save()
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const writes = []
+  const restore = patch('writeFile', originalWrite => async (path, data, ...args) => {
+    if (String(path).startsWith(`${statePath}.`)) {
+      writes.push(JSON.parse(data).prefs.marker)
+      if (writes.length === 1) await gate
+      if (writes.length === 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    }
+    return originalWrite(path, data, ...args)
+  })
+  try {
+    rt.state.prefs.marker = 'first'
+    const first = rt.save()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const later = ['a', 'b', 'c'].map(marker => {
+      rt.state.prefs.marker = marker
+      return rt.save({ required: marker === 'b' })
+    })
+    release()
+    await first
+    await assert.rejects(later[0], /busy/)
+    await Promise.all(later.slice(1))
+    assert.deepEqual(writes, ['first', 'c', 'c'])
+    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).prefs.marker, 'c')
+  } finally {
+    restore()
+  }
+})
+
+test('a joined required save that failed is not retried onto an adopted file', async (t) => {
+  const { rt, home, statePath } = runtime(t)
+  await rt.load()
+  await rt.save()
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const writes = []
+  const restore = patch('writeFile', originalWrite => async (path, data, ...args) => {
+    if (String(path).startsWith(`${statePath}.`)) {
+      writes.push(JSON.parse(data).prefs.marker)
+      if (writes.length === 1) await gate
+      if (writes.length === 2) {
+        // The team file is replaced and its lock removed while this write fails.
+        fs.writeFileSync(statePath, JSON.stringify({ version: 1, revision: 900, prefs: { marker: 'outside edit' } }))
+        fs.rmSync(join(home, 'state.lock'))
+        throw Object.assign(new Error('disk error'), { code: 'EIO' })
+      }
+    }
+    return originalWrite(path, data, ...args)
+  })
+  try {
+    rt.state.prefs.marker = 'first'
+    const first = rt.save()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    rt.state.prefs.marker = 'queued'
+    const queued = rt.save()
+    rt.state.prefs.marker = 'mine'
+    const joined = rt.save({ required: true })
+    release()
+    await first
+    await assert.rejects(queued, /disk error/)
+    // Its change is not in the adopted state, so the required save must fail.
+    await assert.rejects(joined, /disk error/)
+    await rt.save()
+    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).prefs.marker, 'outside edit')
+  } finally {
+    restore()
+  }
 })
 
 test('model selection witnesses survive a saved store reload', async (t) => {
@@ -101,15 +230,38 @@ test('model selection witnesses survive a saved store reload', async (t) => {
   assert.deepEqual(second.state.sessionModelSelections, selections)
 })
 
+test('load drops malformed Bot blocks and preserves valid ones', async (t) => {
+  const valid = { code: 'MISSING_CREDENTIAL', provider: 'deepseek', at: 123 }
+  const blocks = { nullBlock: null, primitive: 'QUOTA', array: [{ code: 'QUOTA' }], missingCode: {}, invalidCode: { code: 123 }, valid }
+  const bots = Object.fromEntries(Object.entries(blocks).map(([id, blocked]) => [id, { id, name: id, capabilities: [], packs: [], blocked }]))
+  const { rt, statePath } = runtime(t, { version: 1, bots, capabilities: { items: {} } })
+
+  await rt.load()
+
+  const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+  for (const id of Object.keys(blocks).filter(id => id !== 'valid')) {
+    assert.equal(Object.hasOwn(rt.state.bots[id], 'blocked'), false, id)
+    assert.equal(Object.hasOwn(saved.bots[id], 'blocked'), false, id)
+  }
+  assert.deepEqual(rt.state.bots.valid.blocked, valid)
+  assert.deepEqual(saved.bots.valid.blocked, valid)
+})
+
 test('a failed migration write warns but load() still resolves', async (t) => {
   const { rt, statePath, warnings } = runtime(t, { version: 1, mainBotId: 'chief', bots: { chief: { id: 'chief', name: 'Chief' } } })
-  // The migrated team's first write fails: a directory takes the temp file's path.
-  fs.mkdirSync(`${statePath}.${process.pid}.tmp`)
-  await rt.load()
+  // The migrated team's first write fails.
+  const restore = patch('writeFile', originalWrite => async (path, ...args) => {
+    if (String(path).startsWith(`${statePath}.`)) throw Object.assign(new Error('synthetic write failure'), { code: 'EISDIR' })
+    return originalWrite(path, ...args)
+  })
+  try {
+    await rt.load()
+  } finally {
+    restore()
+  }
   assert.equal(rt.readOnly(), undefined)
   assert.ok(warnings.some(args => /saving the migrated Bot team failed/.test(String(args))))
   // Once the disk is free the next save() writes the migrated state.
-  fs.rmSync(`${statePath}.${process.pid}.tmp`, { recursive: true })
   await rt.save()
   const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'))
   assert.equal(saved.mainBotId, undefined)
@@ -134,42 +286,134 @@ test('a failed state rename rejects and preserves the saved file', async (t) => 
   }
 })
 
-test('a Windows sharing violation retries the same atomic replacement', { skip: process.platform !== 'win32' }, async (t) => {
+// After a crash or power loss, a renamed file whose data never reached the disk can come
+// back empty, and an empty state.json loads as an empty team (#2238).
+test('a state write reaches the disk before it replaces state.json and uses unique per-write temp names', async (t) => {
   const { rt, statePath } = runtime(t)
   await rt.load()
-  await rt.save()
-  let attempts = 0
-  const restore = patch('rename', original => async (from, to) => {
-    if (to === statePath && ++attempts <= 2) throw Object.assign(new Error('temporary sharing violation'), { code: 'EPERM' })
+  const steps = []
+  const restoreWrite = patch('writeFile', original => async (path, data, options) => {
+    const result = await original(path, data, options)
+    if (String(path).startsWith(`${statePath}.`)) {
+      steps.push(['write-done', path, typeof options === 'object' && options?.flush === true])
+    }
+    return result
+  })
+  const restoreRename = patch('rename', original => async (from, to) => {
+    if (to === statePath) steps.push(['rename', from])
     return original(from, to)
   })
   try {
-    rt.state.prefs.marker = 'saved after sharing violation'
+    rt.state.prefs.marker = 'saved-1'
     await rt.save()
-    assert.equal(attempts, 3)
-    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).prefs.marker, 'saved after sharing violation')
-  } finally { restore() }
+    rt.state.prefs.marker = 'saved-2'
+    await rt.save()
+  } finally {
+    restoreRename()
+    restoreWrite()
+  }
+  assert.equal(steps.length, 4)
+  const [[write1, temp1, flushed1], [rename1, from1], [write2, temp2, flushed2], [rename2, from2]] = steps
+  assert.deepEqual([write1, rename1, from1], ['write-done', 'rename', temp1])
+  assert.deepEqual([write2, rename2, from2], ['write-done', 'rename', temp2])
+  assert.equal(flushed1, true, 'first temp file is flushed before rename')
+  assert.equal(flushed2, true, 'second temp file is flushed before rename')
+  assert.notEqual(temp1, temp2, 'consecutive writes must use unique temp paths')
+  assert.match(temp1, new RegExp(`\\.${process.pid}\\.[0-9a-f]{8}\\.tmp$`))
+  assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).prefs.marker, 'saved-2')
 })
 
-test('a disabled sharing retry preserves the saved file and reports the failure', { skip: process.platform !== 'win32' }, async (t) => {
-  const { rt, statePath } = runtime(t, undefined, { stateWriteRetryMs: 0 })
+test('load() sweeps stale temp files from dead PIDs while keeping current PID temp files intact', async (t) => {
+  const { rt, home } = runtime(t)
+  const otherPid = process.pid + 1
+  const staleLegacy = join(home, `state.json.${otherPid}.tmp`)
+  const staleUnique = join(home, `state.json.${otherPid}.deadbeef.tmp`)
+  const ownTemp = join(home, `state.json.${process.pid}.12345678.tmp`)
+  const unrelated = join(home, 'state.json.broken-123')
+  fs.writeFileSync(staleLegacy, 'stale')
+  fs.writeFileSync(staleUnique, 'stale')
+  fs.writeFileSync(ownTemp, 'in-flight')
+  fs.writeFileSync(unrelated, 'keep-backup')
   await rt.load()
-  await rt.save()
-  const saved = fs.readFileSync(statePath)
-  const restore = patch('rename', original => async (from, to) => {
-    if (to === statePath) throw Object.assign(new Error('sharing violation'), { code: 'EPERM' })
-    return original(from, to)
-  })
-  try {
-    rt.state.prefs.marker = 'not saved'
-    await assert.rejects(rt.save(), { code: 'EPERM' })
-    assert.deepEqual(fs.readFileSync(statePath), saved)
-  } finally { restore() }
+  // Cleanup runs fire-and-forget; wait briefly for unlink completion.
+  for (let i = 0; i < 40 && (fs.existsSync(staleLegacy) || fs.existsSync(staleUnique)); i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.equal(fs.existsSync(staleLegacy), false, 'stale legacy temp file must be removed')
+  assert.equal(fs.existsSync(staleUnique), false, 'stale unique temp file must be removed')
+  assert.equal(fs.existsSync(ownTemp), true, 'current PID temp file must not be touched')
+  assert.equal(fs.existsSync(unrelated), true, 'unrelated backup files must not be touched')
 })
 
-test('invalid state write retry settings fail at load', () => {
-  for (const value of [-1, 60001, 1.5, '1000']) {
-    assert.throws(() => install({ config: { stateWriteRetryMs: value } }), /stateWriteRetryMs/)
+test('read-only load() does not sweep another host temp files', async (t) => {
+  const { rt, home } = runtime(t)
+  const otherPid = process.ppid
+  const otherTemp = join(home, `state.json.${otherPid}.cafebabe.tmp`)
+  fs.writeFileSync(join(home, 'state.lock'), JSON.stringify({ pid: otherPid, host: hostname(), token: 'new-owner' }))
+  fs.writeFileSync(otherTemp, 'active-write')
+  await rt.load()
+  assert.match(rt.readOnly(), /another dsh/)
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(fs.existsSync(otherTemp), true, 'read-only host must leave active owner temp files untouched')
+})
+
+test('dispose waits for startup temp sweep and aborted or lock-lost sweep never deletes another host active temp file', async (t) => {
+  // Case 1: dispose() awaits in-flight startup sweep before releasing state.lock and stops unlinking once stopped.
+  {
+    const { rt, home, dispose } = runtime(t)
+    const otherPid = process.pid + 1
+    const otherTemp = join(home, `state.json.${otherPid}.deadbeef.tmp`)
+    fs.writeFileSync(otherTemp, 'other-write')
+    const atReaddir = Promise.withResolvers()
+    const gate = Promise.withResolvers()
+    const restore = patch('readdir', original => async (dir, ...args) => {
+      if (dir === home) {
+        atReaddir.resolve()
+        await gate.promise
+      }
+      return original(dir, ...args)
+    })
+    try {
+      await rt.load()
+      await atReaddir.promise
+      const disposing = dispose()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(fs.existsSync(join(home, 'state.lock')), true, 'state.lock must stay held until startup sweep finishes')
+      gate.resolve()
+      await disposing
+      assert.equal(fs.existsSync(join(home, 'state.lock')), false, 'state.lock is released after sweep exits')
+      assert.equal(fs.existsSync(otherTemp), true, 'disposed host must not unlink temp files after stopping')
+    } finally {
+      gate.resolve()
+      restore()
+    }
+  }
+  // Case 2: another host takes over state.lock while readdir is pending -> sweep skips unlinking the new owner temp file.
+  {
+    const { rt, home, dispose } = runtime(t)
+    const newOwnerPid = process.ppid
+    const activeTemp = join(home, `state.json.${newOwnerPid}.11223344.tmp`)
+    const atReaddir = Promise.withResolvers()
+    const gate = Promise.withResolvers()
+    const restore = patch('readdir', original => async (dir, ...args) => {
+      if (dir === home) {
+        atReaddir.resolve()
+        await gate.promise
+      }
+      return original(dir, ...args)
+    })
+    try {
+      await rt.load()
+      await atReaddir.promise
+      fs.writeFileSync(join(home, 'state.lock'), JSON.stringify({ pid: newOwnerPid, host: hostname(), token: 'new-owner' }))
+      fs.writeFileSync(activeTemp, 'in-flight-write')
+      gate.resolve()
+      await dispose()
+      assert.equal(fs.existsSync(activeTemp), true, 'lock-lost host must not unlink replacement host active temp file')
+    } finally {
+      gate.resolve()
+      restore()
+    }
   }
 })
 
@@ -647,61 +891,6 @@ test('findBot unquotes a Bot ref before matching the name', async (t) => {
   assert.equal(rt.findBot(undefined), undefined)
 })
 
-
-test('saved fork state preserves identities, bindings, permissions and conversation parts', async t => {
-  const old = {
-    version: 1, revision: 40, whaleStored: true, mainBotIds: ['chief'],
-    bots: {
-      chief: { id: 'chief', name: 'Chief', role: 'Coordinator', color: 'deepseek', createdAt: 1, capabilities: [], model: 'fixture/a', appliedModel: 'fixture/a', permission: 'full', pinned: true, pinnedAt: 3, sessionId: 'chief-part-2', segments: [{ sessionId: 'chief-part-1', part: 1 }], rabiPersona: { roleId: 'synthetic-persona', bindingId: 'synthetic-binding' }, instructions: 'Synthetic assistant instructions' },
-      worker: { id: 'worker', name: 'Worker', role: 'Researcher', color: 'blue', createdAt: 2, capabilities: [], model: 'fixture/b', private: true, sessionId: 'worker-part-2', segments: [{ sessionId: 'worker-part-1', part: 1 }] },
-    },
-    rooms: { room: { id: 'room', name: 'Room', named: true, members: ['chief', 'worker'], admin: 'worker', mode: 'everyone', notice: 'Synthetic group rules', permission: 'read-only', sessions: { chief: 'room-chief-2', worker: 'room-worker-2' }, segments: { worker: [{ sessionId: 'room-worker-1', part: 1 }] }, parts: [{ sessionId: 'room-part-1', part: 1 }], log: [{ seq: 1, text: 'Saved group history', length: 19 }], seq: 1, seen: { worker: 1 }, relayLimit: 3, relays: 2 } },
-    capabilities: { items: {} }, privateArchives: [{ id: 'deleted-private', folders: ['synthetic-protected-folder'] }],
-    agents: {}, exchanges: [{ from: 'chief', to: 'worker', text: 'Saved exchange' }], exchangeTurns: { 'chief-part-1': [1] },
-    prefs: { theme: 'mono', responsiveChat: false }, works: { task: { state: 'running' } }, requests: { pending: { sender: 'chief' } }, questions: {}, views: {}, switching: {},
-  }
-  const { rt, statePath, dispose } = runtime(t, old)
-  await rt.load()
-  const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'))
-  assert.deepEqual(saved.bots, Object.fromEntries(Object.entries(old.bots).map(([id, bot]) => [id, { ...bot, packs: [] }])))
-  for (const key of ['mainBotIds', 'capabilities', 'privateArchives', 'exchanges', 'exchangeTurns', 'prefs', 'works', 'requests', 'questions', 'views', 'switching']) assert.deepEqual(saved[key], old[key])
-  const expectedRoom = structuredClone(old.rooms.room)
-  delete expectedRoom.relayLimit
-  delete expectedRoom.relays
-  assert.deepEqual(saved.rooms.room, expectedRoom)
-  assert.equal(saved.version, 1)
-  assert.equal(saved.revision, 41)
-  assert.equal(rt.chatOf('chief'), 'chief-part-2')
-  assert.deepEqual(rt.pastOwners.get('chief-part-1'), { botId: 'chief' })
-  assert.deepEqual(rt.groupOwners.get('room-worker-2'), { botId: 'worker', roomId: 'room' })
-  assert.deepEqual(rt.pastOwners.get('room-worker-1'), { botId: 'worker', roomId: 'room' })
-  await dispose()
-  const reopened = runtime(t, saved)
-  await reopened.rt.load()
-  assert.deepEqual(JSON.parse(fs.readFileSync(reopened.statePath, 'utf8')), saved)
-})
-
-test('loading and indexing preserve explicit archives, paused work and closed cards', async t => {
-  const saved = {
-    version: 1, whaleStored: true, bots: { bot: { id: 'bot', name: 'Fixture', sessionId: 'current', segments: [{ sessionId: 'past' }] } },
-    rooms: { room: { id: 'room', name: 'Fixture room', members: ['bot'], sessions: { bot: 'group' } } },
-    works: { work: { state: 'paused' } }, closedCards: { current: { question: 'dismissed' } },
-  }
-  const { rt, statePath } = runtime(t, saved)
-  const archived = ['current', 'past', 'group', 'room', 'outside']
-  const opened = []
-  rt.ctx.workspaceRegistry = { archivedSessionIds: archived, unarchiveSession: async id => opened.push(id) }
-  await rt.load()
-  await rt.save()
-  assert.deepEqual(opened, [])
-  assert.deepEqual(rt.ctx.workspaceRegistry.archivedSessionIds, archived)
-  assert.equal(rt.chatOwners.get('current'), 'bot')
-  const persisted = JSON.parse(fs.readFileSync(statePath, 'utf8'))
-  assert.deepEqual(persisted.works, saved.works)
-  assert.deepEqual(persisted.closedCards, saved.closedCards)
-  assert.deepEqual(persisted.bots.bot.segments, saved.bots.bot.segments)
-})
-
 test('indexSessions normalizes missing ids, empty sessionId, switched segments, openParts, and group sessions', async (t) => {
   const { rt } = runtime(t, {
     version: 1,
@@ -750,4 +939,45 @@ test('indexSessions normalizes missing ids, empty sessionId, switched segments, 
   assert.equal(rt.selfOf(''), undefined)
   assert.equal(rt.selfOf(undefined), undefined)
   assert.equal(rt.roomOf(''), undefined)
+})
+
+test('segment note migration leaves divergent snapshots inline and moves identical aliases once', async t => {
+  const savedSegments = [
+    { sessionId: 'shared', note: 'current note' },
+    { sessionId: 'matching', note: 'shared note' },
+  ]
+  const inheritedSegments = [
+    { sessionId: 'shared', note: 'task-specific note' },
+    { sessionId: 'matching', note: 'shared note' },
+    { sessionId: 'matching', note: 'bounded past note', throughSeq: 3 },
+  ]
+  const { rt, statePath, home } = runtime(t, { version: 1, bots: { chief: {
+    id: 'chief', sessionId: 'main', segments: savedSegments,
+    tasks: [{ id: 'sample', sessionId: 'task', status: 'done', inheritedSegments }],
+  } } })
+  await rt.load()
+  const notes = fs.readdirSync(join(home, 'segment-notes'))
+  assert.deepEqual(notes, [segmentNoteFile('matching')])
+  assert.equal(fs.readFileSync(join(home, 'segment-notes', notes[0]), 'utf8'), 'shared note')
+  const chief = JSON.parse(fs.readFileSync(statePath, 'utf8')).bots.chief
+  assert.equal(chief.segments[0].note, 'current note')
+  assert.equal(chief.tasks[0].inheritedSegments[0].note, 'task-specific note')
+  assert.deepEqual(chief.segments[1], { sessionId: 'matching', hasNote: true })
+  assert.deepEqual(chief.tasks[0].inheritedSegments[1], { sessionId: 'matching', hasNote: true })
+  assert.deepEqual(chief.tasks[0].inheritedSegments[2], inheritedSegments[2])
+})
+
+test('segment note migration rereads an existing sidecar before retiring a legacy alias', async t => {
+  const { rt, statePath, home } = runtime(t, { version: 1, bots: { chief: {
+    id: 'chief', sessionId: 'main', segments: [{ sessionId: 'shared', hasNote: true }],
+    tasks: [{ id: 'sample', sessionId: 'task', status: 'done', inheritedSegments: [{ sessionId: 'shared', note: 'different inline body' }] }],
+  } } })
+  const dir = join(home, 'segment-notes')
+  fs.mkdirSync(dir)
+  const path = join(dir, segmentNoteFile('shared'))
+  fs.writeFileSync(path, 'original sidecar body')
+  await rt.load()
+  assert.equal(fs.readFileSync(path, 'utf8'), 'original sidecar body')
+  const chief = JSON.parse(fs.readFileSync(statePath, 'utf8')).bots.chief
+  assert.equal(chief.tasks[0].inheritedSegments[0].note, 'different inline body')
 })

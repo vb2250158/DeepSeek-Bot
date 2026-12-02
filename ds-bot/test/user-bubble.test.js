@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { bundleClientApp } from '../scripts/build-client.mjs'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { ACCENT_INKS, INKS, luminance } from '../src/client/inks.js'
 import { allThemes, shellTokens, themeCss } from '../src/client/themes.js'
 
-// Use the shipped build function in memory while its owner prepares the artifacts.
-const bundle = await bundleClientApp()
+// The browser bundle holds every style sheet ds-bot installs; the bundle test
+// keeps it in step with src/client.
+const bundle = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
 // CSS declaration blocks hold no braces, so a declaration's rule runs from the
 // nearest `{` before it to the nearest `}` after it.
@@ -78,7 +79,7 @@ const contrast = (ink, paper) => {
 }
 
 test('the user ink reads on the user surface in every built-in theme and mode', () => {
-  for (const id of ['deepseek', 'mono', 'paper', 'moonlight']) {
+  for (const id of Object.keys(allThemes())) {
     for (const dark of [false, true]) {
       const vars = themeVars(allThemes()[id], dark)
       const ratio = contrast(over(vars['--bt-user-ink'], vars['--bt-user']), over(vars['--bt-user'], vars['--bt-main']))
@@ -97,7 +98,7 @@ const varsOf = (theme, accent, dark) => {
 
 test('the accent ink is the more readable of the two inks for every accent', () => {
   const cases = []
-  for (const id of ['deepseek', 'mono', 'paper', 'moonlight']) {
+  for (const id of Object.keys(allThemes())) {
     for (const dark of [false, true]) cases.push([`${id} ${dark ? 'dark' : 'light'}`, allThemes()[id], undefined, dark])
   }
   for (const ink of ACCENT_INKS) {
@@ -115,7 +116,6 @@ test('the accent ink is the more readable of the two inks for every accent', () 
 // (#141416) was 1.00:1 on the dark background, Graphite 1.34:1 and Cobalt 2.48:1.
 test('a preset accent takes its dark value in dark mode; a custom accent stays the same', () => {
   for (const [id, theme] of Object.entries(allThemes())) {
-    if (theme.native) continue
     for (const ink of ACCENT_INKS) {
       const [light, dark] = INKS[ink]
       assert.equal(varsOf(theme, light, false)['--bt-accent'], light)
@@ -158,7 +158,7 @@ const resolve = (value, vars) => {
 }
 
 test('a user message stays readable when a dark skin repaints the host bubble', () => {
-  for (const id of ['deepseek', 'mono', 'paper', 'moonlight']) {
+  for (const id of Object.keys(allThemes())) {
     const vars = { ...themeVars(allThemes()[id], true), ...DARK_SKIN }
     const page = vars['--bt-main']
     for (const selector of ['.bt-ubody', '[class*="_userRow"] [class*="_bubble"]']) {
@@ -185,20 +185,9 @@ test('a skin that repaints only the bubble background-color leaves the user surf
   const { body } = ruleFor('[class*="_userRow"] [class*="_bubble"]')
   assert.equal(declared(body, 'background-image'), 'linear-gradient(var(--bt-user),var(--bt-user))!important')
   for (const [id, theme] of Object.entries(allThemes())) {
-    if (theme.native) continue
     for (const dark of [false, true]) {
       const vars = themeVars(theme, dark)
       assert.equal(parse(vars['--bt-user']).alpha, 1, `${id} ${dark ? 'dark' : 'light'}: the user surface must be opaque`)
     }
   }
-})
-
-test('Follow DSH keeps the native user fill and foreground in both host modes', () => {
-  const theme = allThemes().harness
-  assert.equal(theme.native, true)
-  const css = themeCss(theme)
-  assert.match(css, /^html body,html body\[data-ds-dark-theme\]\{/)
-  assert.match(css, /--bt-user:var\(--dsw-alias-button-primary-fill\)/)
-  assert.match(css, /--bt-user-ink:var\(--dsw-alias-label-primary-foreground\)/)
-  assert.deepEqual(shellTokens(theme), {})
 })

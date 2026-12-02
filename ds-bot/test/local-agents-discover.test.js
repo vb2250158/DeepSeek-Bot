@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { agentEnv, cleanEnv, findEngineExecutable, findExecutable, refreshSearchDirs } from '../src/host/local-agents/discover.js'
-import { agentCommand as launchOf, spawnAgent } from '../src/host/local-agents/command.js'
+import { agentEnv, cleanEnv, findEngineExecutable, findExecutable, launchOf, refreshSearchDirs, spawnAgent } from '../src/host/local-agents/discover.js'
 import { ENGINES, signInFor } from '../src/host/local-agents/engines.js'
 
 test('Windows pi-acp resolves standalone Pi through PATH and PATHEXT (#1795)', () => {
@@ -33,6 +32,22 @@ test('Windows lookup skips relative PATH directories', () => {
   assert.equal(find('pi'), 'C:\\tools\\pi.exe')
   assert.deepEqual(checked, ['C:\\tools\\pi.exe'])
   assert.equal(findExecutable('pi', { platform: 'win32', env: { PATH: '.;bin', PATHEXT: '.EXE' }, isFile: path => ['pi.exe', 'bin\\pi.exe'].includes(path) }), undefined)
+})
+
+test('Windows lookup deduplicates normalized PATH entries without folding case', () => {
+  const checked = []
+  const path = findExecutable('pi', {
+    platform: 'win32',
+    env: { Path: 'C:;C:\\;C:/;D:\\Tools;D:\\Tools;D:/Tools///;D:/tools///;D:\\alternate\\..\\Tools;late;E:\\Dev', PATHEXT: '.CMD;.EXE' },
+    isFile: candidate => { checked.push(candidate); return candidate === 'E:\\Dev\\pi.exe' },
+  })
+  assert.equal(path, 'E:\\Dev\\pi.exe')
+  assert.deepEqual(checked, [
+    'C:\\pi.cmd', 'C:\\pi.exe',
+    'D:\\Tools\\pi.cmd', 'D:\\Tools\\pi.exe',
+    'D:\\tools\\pi.cmd', 'D:\\tools\\pi.exe',
+    'E:\\Dev\\pi.cmd', 'E:\\Dev\\pi.exe',
+  ])
 })
 
 test('Windows lookup only returns executable or batch extensions', () => {
@@ -70,8 +85,71 @@ test('Windows resolves dotted command names unless their suffix is already in PA
 // npm-*.cmd are what npm 11's cmd-shim writes for a Node script and for an .exe;
 // pnpm-node.cmd follows pnpm 11's shim template with a NODE_PATH.
 const shim = name => readFileSync(new URL(`./fixtures/windows-shims/${name}`, import.meta.url), 'utf8')
-// The maintained shim resolver has exhaustive argument and rejection tests in local-agent-command.test.js.
+const onWindows = (name, { exists = () => false, find = () => undefined } = {}) => ({
+  platform: 'win32', readFile: () => shim(name), exists, find,
+})
 const SYSTEM = 'Line one.\nSay "hi" & 100% done | <ok>'
+
+test('on Windows an npm shim starts its Node script with the arguments intact (spawn EINVAL)', () => {
+  const exe = 'C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd'
+  const script = 'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\opencode-ai\\bin\\opencode'
+  assert.deepEqual(launchOf(exe, ['acp', SYSTEM], onWindows('npm-node.cmd', { find: name => (name === 'node' ? 'C:\\Program Files\\nodejs\\node.exe' : undefined) })),
+    { file: 'C:\\Program Files\\nodejs\\node.exe', args: [script, 'acp', SYSTEM] })
+  const beside = 'C:\\Users\\me\\AppData\\Roaming\\npm\\node.exe'
+  assert.deepEqual(launchOf(exe, ['acp'], onWindows('npm-node.cmd', { exists: path => path === beside })), { file: beside, args: [script, 'acp'] })
+})
+
+test('on Windows an npm shim for a program starts the program', () => {
+  assert.deepEqual(launchOf('C:\\tools\\fake.cmd', ['--version'], onWindows('npm-exe.cmd')),
+    { file: 'C:\\tools\\node_modules\\fake\\bin\\fake.exe', args: ['--version'] })
+})
+
+test('on Windows a pnpm shim starts its Node script', () => {
+  const exe = 'C:\\Users\\me\\AppData\\Local\\pnpm\\opencode.cmd'
+  assert.deepEqual(launchOf(exe, ['acp'], onWindows('pnpm-node.cmd', { find: () => 'C:\\nodejs\\node.exe' })),
+    { file: 'C:\\nodejs\\node.exe', args: ['C:\\Users\\me\\AppData\\Local\\pnpm\\global\\5\\node_modules\\opencode-ai\\bin\\opencode', 'acp'] })
+})
+
+test('on Windows a Node batch launcher leaves extensionless entrypoint resolution to Node', () => {
+  const args = ['--config=C:\\config\\日本語.json']
+  assert.deepEqual(launchOf('C:\\tools\\agent.cmd', args, {
+    platform: 'win32',
+    readFile: () => '@node "%~dp0agent" %*\r\n',
+    exists: path => path === 'C:\\tools\\agent.js',
+    find: name => name === 'node' ? 'C:\\nodejs\\node.exe' : undefined,
+  }), { file: 'C:\\nodejs\\node.exe', args: ['C:\\tools\\agent', ...args] })
+})
+
+test('on Windows the Cursor CLI batch launcher runs through cmd.exe even with Node on PATH', () => {
+  const exe = 'C:\\Program Files\\Cursor\\cursor-agent.cmd'
+  const windows = {
+    platform: 'win32',
+    readFile: () => '@echo off\r\nset "SCRIPT_DIR=%~dp0"\r\npowershell.exe -NoProfile -File "%SCRIPT_DIR%\\cursor-agent.ps1" %*\r\n',
+    exists: path => path === 'C:\\Program Files\\Cursor\\cursor-agent.ps1',
+    find: name => name === 'node' ? 'C:\\nodejs\\node.exe' : undefined,
+  }
+  for (const arg of ['--version', 'status', 'acp']) {
+    assert.deepEqual(launchOf(exe, [arg], windows), {
+      file: process.env.ComSpec ?? 'cmd.exe',
+      args: ['/d', '/s', '/c', `""${exe}" ${arg}"`],
+      options: { windowsVerbatimArguments: true },
+    })
+  }
+})
+
+test('another batch file runs through cmd.exe only with plain arguments', () => {
+  const other = { platform: 'win32', readFile: () => '@echo off\r\nstart-agent\r\n', exists: () => false, find: () => undefined }
+  const launch = launchOf('C:\\agents\\my agent.bat', ['acp'], other)
+  assert.deepEqual(launch.args.slice(0, 3), ['/d', '/s', '/c'])
+  assert.equal(launch.args[3], '""C:\\agents\\my agent.bat" acp"')
+  assert.equal(launch.options.windowsVerbatimArguments, true)
+  assert.throws(() => launchOf('C:\\agents\\agent.bat', ['--append-system-prompt', SYSTEM], other), /batch file/)
+})
+
+test('elsewhere, and for an .exe, the executable starts as found', () => {
+  assert.deepEqual(launchOf('/usr/local/bin/opencode', ['acp']), { file: '/usr/local/bin/opencode', args: ['acp'] })
+  assert.deepEqual(launchOf('C:\\bin\\opencode.exe', ['acp'], { platform: 'win32' }), { file: 'C:\\bin\\opencode.exe', args: ['acp'] })
+})
 
 // The real thing on the Windows runner: npm's shim, a Node script behind it, and an
 // argument that cmd.exe would have cut or expanded.

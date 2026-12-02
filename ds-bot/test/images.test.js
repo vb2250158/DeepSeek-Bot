@@ -331,3 +331,4 @@ test('a file block without a usable attachment id passes through unhinted', asyn
   assert.equal(await on.drain(on.options([{ role: 'user', content }])), true)
   assert.equal(on.streamCalls.length, 0)
 })
+

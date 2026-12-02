@@ -28,8 +28,6 @@ function disposeAll(disposers, label) {
 // before it are withdrawn, so Agent mode never keeps a half-installed Bot skin.
 export function surfaceGroups(install, { onError } = {}) {
   const mounted = { shell: [], conversation: [] }
-  let reconciling = false
-  let pending = null
   const withdraw = (group) => {
     const disposers = mounted[group]
     mounted[group] = []
@@ -52,22 +50,10 @@ export function surfaceGroups(install, { onError } = {}) {
   const api = {
     reconcile(wanted) {
       lastWanted = wanted
-      pending = wanted
-      if (reconciling) return
-      reconciling = true
-      const failed = new Set()
-      try {
-        while (pending !== null) {
-          const next = pending
-          pending = null
-          for (const group of [...GROUPS].reverse()) if (!next[group]) withdraw(group)
-          for (const group of GROUPS) {
-            if (!next[group] || mounted[group].length > 0 || failed.has(group)) continue
-            if (!mount(group)) { failed.add(group); break }
-          }
-        }
-      } finally {
-        reconciling = false
+      for (const group of [...GROUPS].reverse()) if (!wanted[group]) withdraw(group)
+      for (const group of GROUPS) {
+        if (!wanted[group] || mounted[group].length > 0) continue
+        if (!mount(group)) break
       }
     },
     // A step can go on with nothing actually contributed — a slot inject whose

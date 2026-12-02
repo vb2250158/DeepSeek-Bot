@@ -18,7 +18,7 @@ const sandbox = {
   module, exports: module.exports,
   require: name => {
     const platform = {
-      react: { Fragment: 'fragment', createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx }, useContext: ctx => ctx.value, useMemo: make => make(), useCallback: fn => fn, useId: () => 'dv-id', useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(),
+      react: { Fragment: 'fragment', createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx }, useContext: ctx => ctx.value, useMemo: make => make(), useCallback: fn => fn, useId: () => 'dv-id', useSyncExternalStore: (subscribe, getSnapshot) => getSnapshot(), 
         createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
         useState: initial => [initial, () => {}],
         useEffect: () => {},
@@ -32,18 +32,7 @@ const sandbox = {
   },
 }
 runInNewContext(bundle.outputFiles[0].text, sandbox)
-const { groupModels, ModelChoiceDock, ModelKeyCard, BotModelControl, effortStops, EffortBar, stepMenuFocus, ModelRows, ModelGroupList, groupOpen, toggledGroup, manualFor } = module.exports
-test('the shared model and reasoning picker saves only through the Bot owner', async () => {
-  const Control = () => null
-  const saved = []
-  const node = BotModelControl({ bot: { id: 'bot', sessionId: 'part', model: 'provider/model', effort: 'low' }, roster: {},
-    actions: { modelControl: () => Control, updateBot: async (id, patch) => saved.push([id, patch]) }, run: async task => { await task; return true } })
-  assert.equal(node.type, Control)
-  assert.equal(node.props.sessionId, 'part')
-  assert.deepEqual(JSON.parse(JSON.stringify(node.props.current)), { provider: 'provider', model: 'model', reasoningEffort: 'low' })
-  assert.equal(await node.props.select({ provider: 'other', model: 'next', reasoningEffort: 'high' }), true)
-  assert.deepEqual(JSON.parse(JSON.stringify(saved)), [['bot', { model: 'other/next', effort: 'high' }]])
-})
+const { groupModels, ModelChoiceDock, ModelKeyCard, effortStops, EffortBar, stepMenuFocus, ModelRows, ModelGroupList, groupOpen, toggledGroup, manualFor } = module.exports
 
 function nodes(tree, match) {
   if (!tree || typeof tree !== 'object') return []
@@ -137,6 +126,38 @@ test('the Thinking section always offers Default, so a picked level can be clear
   const reset = nodes(bar, node => node.props.className === 'bt-effort-reset')[0]
   reset.props.onClick()
   assert.deepEqual(picked, ['high', undefined])
+})
+
+test('the slider normalizes the levels a CLI reports in reverse order, weakest first', () => {
+  // Grok reports its thought levels strongest first (xhigh → high → medium → low);
+  // the slider reads array order as left-to-right strength, so they must be re-sorted.
+  const reversed = ['xhigh', 'high', 'medium', 'low'].map(id => ({ id, name: id }))
+  assert.deepEqual(Array.from(effortStops({ efforts: reversed }), row => row.effort), [undefined, 'low', 'medium', 'high', 'xhigh'])
+  // A named default drops the leading Default stop, but the order still normalizes.
+  assert.deepEqual(Array.from(effortStops({ efforts: reversed, defaultEffort: 'high' }), row => row.effort), ['low', 'medium', 'high', 'xhigh'])
+  // The full standard ladder orders by meaning, not by position or alphabet.
+  const ladder = ['max', 'low', 'off', 'xhigh', 'none', 'medium', 'minimal', 'high'].map(id => ({ id, name: id }))
+  assert.deepEqual(Array.from(effortStops({ efforts: ladder }), row => row.effort), [undefined, 'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+  // Unknown levels keep their relative order and sit behind every known one.
+  const mixed = ['fast', 'high', 'slow', 'low'].map(id => ({ id, name: id }))
+  assert.deepEqual(Array.from(effortStops({ efforts: mixed }), row => row.effort), [undefined, 'low', 'high', 'fast', 'slow'])
+  // A purely custom ladder keeps the CLI's own order untouched.
+  const custom = ['fast', 'slow'].map(id => ({ id, name: id }))
+  assert.deepEqual(Array.from(effortStops({ efforts: custom }), row => row.effort), [undefined, 'fast', 'slow'])
+  // The input array is not mutated in place.
+  const source = [{ id: 'high', name: 'High' }, { id: 'low', name: 'Low' }]
+  effortStops({ efforts: source })
+  assert.deepEqual(source.map(effort => effort.id), ['high', 'low'])
+})
+
+test('a reversed level list keeps the right level under the slider thumb', () => {
+  const reversed = ['xhigh', 'high', 'medium', 'low'].map(id => ({ id, name: id }))
+  // After normalization, High sits left of xhigh: dragging right still means stronger.
+  const bar = EffortBar({ reasoning: { efforts: reversed }, current: 'high', onPick: () => {} })
+  const slider = nodes(bar, node => node.props.role === 'slider')[0]
+  assert.equal(slider.props['aria-valuenow'], 3)
+  assert.equal(slider.props['aria-valuemax'], 4)
+  assert.equal(slider.props['aria-valuetext'], 'high')
 })
 
 test('nothing in the open model menu raises a native hover tooltip', () => {

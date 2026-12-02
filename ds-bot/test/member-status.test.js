@@ -205,14 +205,3 @@ test('roomApprovals combines this group\'s tool approvals and computer app asks 
   capsule.props.onClick()
   assert.deepEqual(calls, [['approval', 'r1']])
 })
-
-test('group feedback removes finished members and excludes work elsewhere and approval waits', () => {
-  const room = team.roomsById.r1
-  const work = { bots: { b: { roomId: 'r2' } }, rooms: { r1: [{ botId: 'a' }, { botId: 'd', speaking: true }] }, approvals: [{ botId: 'c' }] }
-  const names = () => plain(busyMembers(room, work, team).filter(entry => entry.state === 'work').map(entry => entry.bot.name))
-  assert.deepEqual(names(), ['Anvil', 'Quill'])
-  work.rooms.r1.pop()
-  assert.deepEqual(names(), ['Anvil'])
-  work.rooms.r1 = []
-  assert.deepEqual(names(), [])
-})

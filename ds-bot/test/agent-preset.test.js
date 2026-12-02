@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -57,9 +56,8 @@ function start({ presets } = {}) {
   const warn = rt.warn
   rt.warn = (...args) => { warnings.push(format(...args)); return warn(...args) }
   const stop = async () => {
-    const disposed = await ctx.dispose()
-    assert.ok(disposed.every(result => result.status === 'fulfilled'))
-    await rm(home, { recursive: true, force: true, maxRetries: 5 })
+    await ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
   }
   return { rt, created, relay, warnings, stop }
 }
@@ -182,6 +180,21 @@ test('nine consecutive synthesized calls add no repeat-tool reminder', async (t)
       assert.equal(decision.additionalContexts, undefined)
     }
   }
+})
+
+test('the repeat-tool reminder still detects truly identical calls', async () => {
+  const listeners = new Map()
+  repeatReminder.apply({ on: (name, listener) => listeners.set(name, listener) }, {
+    thresholds: [3, 5, 8], include: [], exclude: [], restartCountAfter: [], argumentsPreviewChars: 500,
+  })
+  const observe = listeners.get('tools/post-execute')
+  const exec = { name: 'group_relay', arguments: { roundId: 'same-round' }, agent: { id: 'room' } }
+  const next = async () => ({ kind: 'continue' })
+  assert.equal((await observe(exec, {}, next)).additionalContexts, undefined)
+  assert.equal((await observe(exec, {}, next)).additionalContexts, undefined)
+  const { additionalContexts } = await observe(exec, {}, next)
+  assert.equal(additionalContexts?.length, 1)
+  assert.equal(additionalContexts[0].source.summary, 'group_relay × 3')
 })
 
 test('a group Session without either relay tool ends visibly instead of calling nothing', async (t) => {

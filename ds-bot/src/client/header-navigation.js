@@ -16,29 +16,21 @@ export function headerNavigation(entries, face) {
   }
 }
 
-const HEADER_SLOT = 'conversation.session.header'
-
-export function installHeaderNavigation(slots, face, component, priority, name = HEADER_SLOT) {
+export function installHeaderNavigation(slots, face, component, priority) {
+  const name = 'conversation.session.header'
   let source
   let dispose
   const refresh = () => {
-    const entries = slots.entries(HEADER_SLOT).filter(entry => entry.component !== component)
-    // The workbench needs the native tab and pin sources, even while the Bot pill occupies the header.
-    const next = name === HEADER_SLOT
-      ? navigationEntry(entries)
-      : entries.find(entry => entry.children?.['conversation.session.header.views.actions'])
+    const entries = slots.entries(name).filter(entry => entry.component !== component)
+    const next = navigationEntry(entries)
     if (dispose && source === next) return
     dispose?.()
     source = next
-    dispose = slots.register({
-      name,
-      priority: freePriority(name === HEADER_SLOT ? entries : slots.entries(name), { priority }),
-      ...headerNavigation(next ? [next] : [], face),
-    }, component)
+    dispose = slots.register({ name, priority: freePriority(entries, { priority }), ...headerNavigation(entries, face) }, component)
   }
   // Slot declaration precedes the owner's registration. Follow that arrival,
   // and later host reloads, without treating our own registration as a source.
-  const unsubscribe = slots.subscribe(HEADER_SLOT, refresh)
+  const unsubscribe = slots.subscribe(name, refresh)
   try { refresh() } catch (error) { unsubscribe(); throw error }
   return () => { unsubscribe(); dispose?.() }
 }

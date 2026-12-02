@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
-import { bundleClientApp } from '../scripts/build-client.mjs'
 
 // jsdom comes from the harness that test/harness-resolve.mjs found.
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..', 'deepseek-harness'), 'package.json'))('jsdom')
 const dom = new JSDOM('<!doctype html><body></body>')
 const { document } = dom.window
-const bundle = await bundleClientApp()
 
 const { outputFiles } = await build({
   stdin: { contents: "export * from './src/client/reading.js'", resolveDir: PLUGIN },
@@ -93,7 +92,7 @@ test('the pill shows only inside a reply taller than the band whose start has sc
 
 test('the band starts under DS Bot\'s header over the scroller and ends above DSH\'s composer', () => {
   const scroller = document.createElement('div')
-  scroller.style.setProperty('--dsh-composer-height', '140px')
+  scroller.style.setProperty('--bt-composer-inset', '140px')
   const head = document.createElement('div')
   head.className = 'bt-head'
   document.body.append(scroller, head)
@@ -101,7 +100,7 @@ test('the band starts under DS Bot\'s header over the scroller and ends above DS
   head.getBoundingClientRect = () => ({ top: 10, bottom: 50, left: 300, right: 1200, height: 40 })
   assert.deepEqual(readingBand(scroller), { top: 58, bottom: 660, left: 300, right: 1200 })
   // The desktop app's composer sits below its scroller, so nothing is taken off.
-  scroller.style.removeProperty('--dsh-composer-height')
+  scroller.style.removeProperty('--bt-composer-inset')
   // A header beside the scroller (another pane's) is not this chat's.
   head.getBoundingClientRect = () => ({ top: 10, bottom: 50, left: 0, right: 280, height: 40 })
   assert.deepEqual(readingBand(scroller), { top: 8, bottom: 800, left: 300, right: 1200 })
@@ -207,6 +206,7 @@ test('a failed scroll follower reports its error without stopping the next follo
 })
 
 test('the pill is a glass surface that pops in with the tap spring and stays still with reduced motion', () => {
+  const bundle = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   // The whole line: the rule's spring interpolates, so a brace does not end it.
   const rule = bundle.match(/\n\.bt-reading\{(.*)\r?\n/)?.[1]
   assert.ok(rule, 'no .bt-reading rule')

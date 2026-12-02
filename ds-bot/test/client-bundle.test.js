@@ -1,34 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { bundleClientApp, thinClientEntry, bundleOffice } from '../scripts/build-client.mjs'
+import { bundleClient, bundleOffice, bundleReleaseNotes } from '../scripts/build-client.mjs'
 
 const committed = () => readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const committedOffice = () => readFileSync(new URL('../office.js', import.meta.url), 'utf8')
+const committedReleaseNotes = () => readFileSync(new URL('../src/shared/release-notes-generated.js', import.meta.url), 'utf8')
 
-test('build rejects an external node_modules link before generating artifacts', t => {
-  const root = mkdtempSync(join(tmpdir(), 'ds-bot-build-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  mkdirSync(join(root, 'scripts'))
-  copyFileSync(new URL('../scripts/build-client.mjs', import.meta.url), join(root, 'scripts/build-client.mjs'))
-  symlinkSync(fileURLToPath(new URL('../node_modules', import.meta.url)), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
-  const result = spawnSync(process.execPath, [resolve(root, 'scripts/build-client.mjs'), '--check'], { encoding: 'utf8' })
-  assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /Build dependency is outside the plugin directory/)
+test('release-notes-generated.js is the build of release-notes.json and CHANGELOG.md', () => {
+  assert.equal(bundleReleaseNotes(), committedReleaseNotes(), 'release-notes-generated.js is stale: run `npm run build` and commit it')
 })
 
-test('both deferred client artifacts match their sources', async () => {
-  assert.equal(thinClientEntry(), committed(), 'client.js is stale: run `npm run build` and commit it')
-  assert.equal(await bundleClientApp(), readFileSync(new URL('../client-app.js', import.meta.url), 'utf8'))
-})
-
-test('Office CLI artifact matches its sources', async () => {
-  assert.equal(await bundleOffice(), readFileSync(new URL('../office.js', import.meta.url), 'utf8'))
+test('client.js is the build of src/client', async () => {
+  assert.equal(await bundleClient(), committed(), 'client.js is stale: run `npm run build` and commit it')
 })
 
 test('office.js is the build of src/office', async () => {
@@ -56,11 +41,11 @@ test('client.js registers a factory that exports apply and inject', () => {
     if (!(specifier in platform)) throw new Error(`no platform module ${specifier}`)
     return platform[specifier]
   })
-  assert.deepEqual(requested, [])
+  assert.deepEqual([...new Set(requested)].sort(), Object.keys(platform).sort())
   assert.equal(Object.prototype.toString.call(exports), '[object Module]')
-  assert.deepEqual(Object.keys(exports).sort(), ['apply', 'inject'])
+  assert.deepEqual(Object.keys(exports), ['apply', 'inject'])
   assert.equal(typeof exports.apply, 'function')
   // No `configForms`: the client never writes the user's DSH settings, such as the
   // work-details mode it once held at `verbose`.
-  assert.deepEqual(Array.from(exports.inject), ['sessions', 'uiWorkspace', 'uiConversation', 'slots', 'theme', 'layout'])
+  assert.deepEqual(Array.from(exports.inject), ['sessions', 'uiWorkspace', 'uiConversation', 'uiSession', 'slots', 'theme', 'layout'])
 })

@@ -1,2 +1,0 @@
-#!/usr/bin/env node
-import '../fake-codex.mjs'
