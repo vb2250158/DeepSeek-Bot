@@ -20,8 +20,8 @@ const link = file => pathToFileURL(file).href
 if (process.argv[2] === '--host') {
   const { runProfile } = await import(link(coreRequire.resolve('@deepseek-ai/dsh/profile-boot')))
   const { loadLayeredEnv } = await import(link(coreRequire.resolve('@deepseek-ai/dsh-app-boot')))
-  const { readClientBuildRecord } = await import(link(join(core, 'scripts/client-build-environment.ts')))
-  Object.assign(process.env, readClientBuildRecord(core).environment)
+  // CI builds the Host and Web targets separately. The built Web assets already
+  // contain their client environment, and no aggregate build record is needed.
   const port = Number(process.argv[3])
   const app = await runProfile({
     environment: loadLayeredEnv('dsh', process.env.DSH_HOME),
