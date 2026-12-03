@@ -51,7 +51,8 @@ test('the host user row and DS Bot\'s user bubble wear the same surface and Bot 
 })
 
 test('ds-bot leaves the host bubble variables to the host and its skins', () => {
-  assert.doesNotMatch(bundle, /--dsw-specific-bubble/)
+  assert.doesNotMatch(bundle, /--dsw-specific-bubble(?:-[\w-]+)?\s*:/)
+  assert.match(bundle, /--bt-bubble:var\(--dsw-specific-bubble\)/)
   assert.doesNotMatch(bundle, /conversationTokens|installBubbleTokens/)
   for (const [id, theme] of Object.entries(allThemes())) {
     assert.deepEqual(Object.keys(shellTokens(theme)).filter(name => name.includes('bubble')), [], id)
