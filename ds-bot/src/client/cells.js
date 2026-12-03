@@ -979,6 +979,16 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
     hasContent ? h(PartLine, { time: view.startedAt }) : null)
 }
 
+/** Show separate archived parts for a Bot or group whose current Session was reset. */
+export function ResetEarlierParts({ sessionId, useRoster, ...props }) {
+  const roster = useRoster(value => value)
+  const bot = roster.byId[sessionId]
+  const room = roster.roomsById[sessionId]
+  const owner = bot ?? (room ? { parts: room.ownParts, sessionId: room.sessionId } : undefined)
+  if (!owner || partIndexOf(owner, sessionId) < 0) return null
+  return h(EarlierParts, { ...props, sessionId, roster, renderUserAttachments: row => h(EarlierUserAttachments, { row, sessionId }) })
+}
+
 // A Bot chat's entries as the host lists them (the `earlier` and `chat` endpoints): the
 // Bot's messages in a row are one block, and a thin line marks where a part begins.
 // `clock` adds the time separators: one above the first entry, and one after each pause.

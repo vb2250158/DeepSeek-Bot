@@ -49,7 +49,8 @@ import { HandoffDock, HANDOFF_CSS } from './handoff-card.js'
 import { WorkPauseDock } from './work-pause-card.js'
 import { AppAccessDock, ComputerHandoffDock, ComputerIndicator, COMPUTER_CSS } from './computer.js'
 import { installHeaderNavigation } from './header-navigation.js'
-import { AssistantCell, TriggerCell, TurnProcessCell, Nothing, CellEmpty, TurnTailCell, ToolCell } from './cells.js'
+import { AssistantCell, TriggerCell, ResetEarlierParts, TurnProcessCell, Nothing, CellEmpty, TurnTailCell, ToolCell } from './cells.js'
+import { RESET_HISTORY_NODE, resetHistoryDefinition } from './reset-history.js'
 import { SaveFileAction } from './file-save.js'
 import { fileMentionSource } from './mention-source.js'
 import { FailureCell, TURN_ERROR_CSS } from './turn-error.js'
@@ -115,6 +116,7 @@ const WINDOWS = globalThis.navigator?.userAgentData?.platform === 'Windows' || /
 export function apply(ctx) {
   ctx.effect(() => ctx.uiConversation.events.register(scheduledReplyDefinition), 'ds-bot: scheduled assistant replies')
   ctx.effect(() => ctx.uiConversation.events.register(assistantNativeReplyDefinition), 'ds-bot: native assistant replies')
+  ctx.effect(() => ctx.uiConversation.events.register(resetHistoryDefinition), 'ds-bot: archived parts after Session reset')
   ctx.effect(() => installTitle(document), 'ds-bot: window title')
   // Install synchronously when `locale` is already active so cold-start `state` pulls
   // and desktop tray labels use the user's language on the first tick, while the child
@@ -1203,6 +1205,7 @@ export function apply(ctx) {
     () => shadow('conversation.chat.text-interaction', { key: 'quote', priority: BOT_PRIORITY, locale: 'messageQuotes', inject: face }, TextSelectionAction),
     () => shadow('conversation.chat.node', { key: 'assistant-step', priority: BOT_PRIORITY, locale: 'chat', inject: assistantFace }, AssistantCell),
     () => shadow('conversation.chat.node', { key: 'turn-trigger', priority: BOT_PRIORITY, locale: 'chat', inject: face }, TriggerCell),
+    () => shadow('conversation.chat.node', { key: RESET_HISTORY_NODE, priority: BOT_PRIORITY, locale: 'chat', inject: face }, ResetEarlierParts),
     () => shadow('conversation.chat.node', { key: 'tool-call', priority: BOT_PRIORITY, locale: 'chat', inject: face }, ToolCell),
     () => shadow('conversation.chat.node', { key: 'turn-process', priority: BOT_PRIORITY, locale: 'chat', inject: face }, TurnProcessCell),
     // A failed turn shows what the user can do about it instead of the provider's raw text.

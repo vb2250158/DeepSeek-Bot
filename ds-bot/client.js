@@ -54444,6 +54444,14 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
     hasContent ? (0, import_react47.createElement)(PartLine, { time: view.startedAt }) : null
   );
 }
+function ResetEarlierParts({ sessionId, useRoster, ...props }) {
+  const roster = useRoster((value) => value);
+  const bot = roster.byId[sessionId];
+  const room2 = roster.roomsById[sessionId];
+  const owner = bot ?? (room2 ? { parts: room2.ownParts, sessionId: room2.sessionId } : void 0);
+  if (!owner || partIndexOf(owner, sessionId) < 0) return null;
+  return (0, import_react47.createElement)(EarlierParts, { ...props, sessionId, roster, renderUserAttachments: (row) => (0, import_react47.createElement)(EarlierUserAttachments, { row, sessionId }) });
+}
 var NOOP_UI = () => void 0;
 function safeKeyPart(value) {
   if (typeof value === "string") return value;
@@ -83690,6 +83698,35 @@ function installHeaderNavigation(slots, face, component, priority) {
   };
 }
 
+// src/client/reset-history.js
+var RESET_HISTORY_NODE = "ds-bot-reset-history";
+var resetHistoryDefinition = {
+  kind: RESET_HISTORY_NODE,
+  target: "chat",
+  match(event) {
+    const reset = event.type === "session/history-cleared" && event.data.startsConversation === true;
+    const handoff = event.type === "user/message" && event.data.source?.kind === "bot" && event.data.source.handoff === true;
+    return reset || handoff ? { id: RESET_HISTORY_NODE, role: "start" } : null;
+  },
+  start: () => null,
+  update: () => null,
+  buildViewNode(context) {
+    const latest = context.matches.at(-1);
+    if (latest?.event.type !== "session/history-cleared") return null;
+    return {
+      key: context.key,
+      kind: RESET_HISTORY_NODE,
+      id: context.id,
+      target: "chat",
+      anchorSeq: latest.event.seq,
+      location: latest.location,
+      groupTree: "turn",
+      visibility: "visible",
+      data: {}
+    };
+  }
+};
+
 // src/client/file-target.js
 function presentedFileTarget(actionUrl) {
   if (typeof actionUrl !== "string" || !actionUrl.includes("?")) return null;
@@ -87238,6 +87275,7 @@ var WINDOWS = globalThis.navigator?.userAgentData?.platform === "Windows" || /^W
 function apply(ctx) {
   ctx.effect(() => ctx.uiConversation.events.register(scheduledReplyDefinition), "ds-bot: scheduled assistant replies");
   ctx.effect(() => ctx.uiConversation.events.register(assistantNativeReplyDefinition), "ds-bot: native assistant replies");
+  ctx.effect(() => ctx.uiConversation.events.register(resetHistoryDefinition), "ds-bot: archived parts after Session reset");
   ctx.effect(() => installTitle(document), "ds-bot: window title");
   ctx.effect(() => {
     const initialLocale = ctx.get("locale");
@@ -88275,6 +88313,7 @@ function apply(ctx) {
     () => shadow("conversation.chat.text-interaction", { key: "quote", priority: BOT_PRIORITY, locale: "messageQuotes", inject: face }, TextSelectionAction),
     () => shadow("conversation.chat.node", { key: "assistant-step", priority: BOT_PRIORITY, locale: "chat", inject: assistantFace }, AssistantCell),
     () => shadow("conversation.chat.node", { key: "turn-trigger", priority: BOT_PRIORITY, locale: "chat", inject: face }, TriggerCell),
+    () => shadow("conversation.chat.node", { key: RESET_HISTORY_NODE, priority: BOT_PRIORITY, locale: "chat", inject: face }, ResetEarlierParts),
     () => shadow("conversation.chat.node", { key: "tool-call", priority: BOT_PRIORITY, locale: "chat", inject: face }, ToolCell),
     () => shadow("conversation.chat.node", { key: "turn-process", priority: BOT_PRIORITY, locale: "chat", inject: face }, TurnProcessCell),
     // A failed turn shows what the user can do about it instead of the provider's raw text.
