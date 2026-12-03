@@ -32,7 +32,7 @@ function sectionMoveItems(entry, roster, actions) {
 const useNullWork = () => 'null'
 const useNullSessions = () => null
 
-function transcriptOf(list, id, name, hiddenTurns = []) {
+export function transcriptOf(list, id, name, hiddenTurns = []) {
   const outline = list?.projectionsBySession?.[id]?.values?.turnOutline ?? list?.byId?.[id]?.projectionValues?.turnOutline
   if (!Array.isArray(outline)) return ''
   const lines = []

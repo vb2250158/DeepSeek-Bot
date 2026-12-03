@@ -1474,7 +1474,10 @@ test('live say gets the same bubble on refresh and ignores unmatched metadata or
     meta: { kind: 'rabi-assistant-say', text: 'Visible reply' },
   }
   for (const value of [root, structuredClone(root)]) {
-    const bubble = ToolCell(props(value))
+    const speaker = ToolCell(props(value))
+    assert.equal(speaker.type.name, 'SpeakerReply')
+    assert.equal(speaker.props.history.turn, 1)
+    const [bubble] = speaker.props.children
     assert.equal(bubble.type, Bubbles)
     assert.equal(bubble.props.texts[0], 'Visible reply')
     assert.equal(bubble.props.msgKey, 'chief:say:9')

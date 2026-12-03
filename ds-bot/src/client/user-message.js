@@ -17,6 +17,7 @@ import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { clockLabel, messageClock } from './text.js'
 import { messageAnchor } from './message-jump.js'
 import { useFold } from './fold.js'
+import { UserReply } from './user-identity.js'
 
 const EMPTY_REVEALED_SECRETS = new Set()
 
@@ -446,6 +447,7 @@ const USER_ROSTER_FIELDS = ['bots', 'byId', 'roomsById', 'imVia', 'apiVia', 'api
 // A sent message, or one that joined a running turn ("steering").
 export function UserMessageCell({ node, sessionId, useRoster, actions, renderMessageImages, openFile, openSkill, loadImage, renderFactorySlot }) {
   const data = node.data ?? {}
+  const botChat = useRoster(value => Boolean(value.byId?.[sessionId] || value.roomsById?.[sessionId]))
   const prev = useRef(null)
   const picked = useRoster((value) => {
     if (!projects) {
@@ -463,7 +465,7 @@ export function UserMessageCell({ node, sessionId, useRoster, actions, renderMes
   const text = prepared?.text ?? contentParts(data.content).text
   const mentionRefs = useSessionMentions(sessionId, text.includes('@') ? data.seq : undefined)
   const steering = node.kind === 'steering'
-  const sentAt = Number.isFinite(data.time) ? messageClock(data.time) : undefined
+  const sentAt = !botChat && Number.isFinite(data.time) ? messageClock(data.time) : undefined
   const via = projects
     ? ((apiName ? `api:${apiName}` : undefined) ?? viaOf(data.source, roster) ?? roster.imVia?.[sessionId]?.[data.seq])
     : picked
@@ -500,13 +502,14 @@ export function UserMessageCell({ node, sessionId, useRoster, actions, renderMes
     setToolsOpen(value => !value)
   }
   const fold = { data, text, shown, folded, control, onClick: tapTools }
-  return h('div', { ref: row, className: 'bt-umsg', 'data-steering': steering || undefined, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, 'prompt') },
+  const message = h('div', { ref: row, className: 'bt-umsg', 'data-steering': steering || undefined, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, 'prompt') },
     h('div', { className: 'bt-ustack' },
       prepared === undefined
         ? h(ProjectedContent, { ...fold, fullSecrets, revealedSecrets, onToggleSecret: toggleSecret, roster, sessionId, actions, renderMessageImages, openFile, openSkill, mentionRefs: shownMentionRefs })
         : h(HostContent, { ...fold, prepared, loadImage, renderFactorySlot, mentionRefs: shownMentionRefs }),
       (sentAt || via) ? h('div', { className: 'bt-utime', title: clockLabel(data.time) }, ...(via ? [h(ViaTag, { key: 'via', via })] : []), sentAt) : null),
     text === '' ? null : h('div', { className: 'bt-utools', 'data-open': toolsOpen || undefined }, h(CopyButton, { text: copyText })))
+  return botChat ? h(UserReply, { actions, chain: !steering && !via }, message) : message
 }
 
 export const USER_MESSAGE_CSS = `

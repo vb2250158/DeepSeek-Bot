@@ -18,6 +18,8 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { LlmError, createAssistantMessage, createSystemMessage, createUserMessage, isContextWindowExceededError } from '@deepseek-ai/dsh-llm'
 import { openTurnAt } from './btw.js'
+import { foldAssistantNativeReply, installAssistantChat } from './assistant-chat.js'
+import { assistantChatActive, assistantNativeReplyStep } from '../shared/assistant-chat.js'
 import { AUTO_SWITCH_RESUME_LIMIT, HANDOFF_ACK, HISTORY_SCAN_PAGES, HISTORY_TIMEOUT_MS, isSilentTurnText, LOCAL_AGENT_SESSION_LOST_LIMIT, REPLY_KIND, SOURCE_KIND } from './constants.js'
 import { BLOCKING_CODES, PAUSED_CODES } from './turns.js'
 import { normalizeFailureCode } from './overload.js'
@@ -380,6 +382,7 @@ export function normalizeNoteHeadings(raw, names) {
 
 export function install(rt) {
   const { ctx, config, state } = rt
+  installAssistantChat(rt)
 
   const RECENT_TOKENS = config.handoffRecentTokens ?? 16_384
   const RECENT_LINE_MAX = 4_000
@@ -4579,6 +4582,8 @@ export function install(rt) {
     if (end !== undefined && end.data?.reason?.kind !== 'error') rescued.delete(agent.id)
   }
 
+  const lastFailedInboxWake = new WeakMap()
+
   function wakeFailedTurnInbox(agent, end) {
     if (agent.status !== 'idle' || lastTurnEnd(agent) !== end || readOnly() || ctx.fiber?.uid === null) return
     // Normalize the stored code before blocking: a local agent's capacity overload can
@@ -4597,7 +4602,11 @@ export function install(rt) {
       : nextStep.some(message => inboxTargetOf(message) === 'next-turn' || message.source?.kind === 'subagent-settled') ? nextStep.at(-1) : undefined
     // DSH preserves pending input on error but stops its driver. Reinsert one message
     // at the same position with wake enabled rather than duplicating or reordering it.
-    if (tail !== undefined && removeMessageForMove(agent, tail)) agent.send(tail, target, true)
+    // A failed pre-step can return the same message to the inbox. Waking it again
+    // would create another failed turn without ever consuming the input.
+    if (tail === undefined || lastFailedInboxWake.get(agent) === tail.id || !removeMessageForMove(agent, tail)) return
+    lastFailedInboxWake.set(agent, tail.id)
+    agent.send(tail, target, true)
   }
 
   ctx.effect(() => {
@@ -4676,6 +4685,8 @@ export function install(rt) {
     .trim()
 
   function displayItems(partId, events, session, seedTurn, options = {}) {
+    const presentation = options.assistantPresentation
+    let nativeReply = options.assistantNativeSeed ?? null
     const hidden = options.taskView === true ? new Set() : new Set(state.exchangeTurns[partId] ?? [])
     // Files a turn presented, attached to its closing Bot row so the phone can save
     // them: the card shows name and type, the save action names seq and index.
@@ -4702,6 +4713,7 @@ export function install(rt) {
       items.push(item)
     }
     for (const event of events) {
+      if (presentation?.nativeSince !== undefined) nativeReply = foldAssistantNativeReply(nativeReply, event)
       const reply = scheduledReply(event)
       if (reply !== undefined) {
         if (Number.isSafeInteger(options.scheduledEnds?.get(reply.turn)) && !hidden.has(reply.turn)) {
@@ -4733,6 +4745,13 @@ export function install(rt) {
         // Suppress silent [PASS]/stub replies on Bot-triggered own-chat turns immediately
         // (before turn/end records exchangeTurns) so live feed and sidebar preview never flash [PASS].
         const content = Array.isArray(event.data?.message?.content) ? event.data.message.content : []
+        if (assistantChatActive(presentation, event.seq)) {
+          const marked = presentation.nativeSince !== undefined && event.seq >= presentation.nativeSince
+            && nativeReply?.turn === event.data.turn && nativeReply.steps.includes(event.data.step)
+          const finishing = presentation.nativeSince !== undefined && event.seq >= presentation.nativeSince
+            && nativeReply?.turn === event.data.turn && !content.some(block => block?.type === 'tool-call')
+          if (!marked && (event.data.interrupted === true || !finishing)) continue
+        }
         const eventTurn = event.data?.turn ?? turn
         const isLiveBotTurn = !sawTurnBoundary && liveBotTriggered
           && (live.turn === undefined || eventTurn === undefined || eventTurn === live.turn)
@@ -4919,20 +4938,32 @@ export function install(rt) {
     return items
   }
 
-  async function turnBefore(sessionId, beforeSeq, signal) {
+  async function turnBefore(sessionId, beforeSeq, signal, includeNative = false) {
+    const steps = new Set()
     while (Number.isInteger(beforeSeq)) {
       const page = await ctx.sessionController.page({
         address: { kind: 'session', sessionId },
         beforeSeq,
         maxMessages: EARLIER_PAGE,
       }, signal)
-      const start = page.records.findLast(record => record.event.type === 'turn/start')
-      if (start !== undefined) return start.event.data?.turn
+      const start = page.records.findLastIndex(record => record.event.type === 'turn/start')
+      if (includeNative) {
+        for (let i = page.records.length - 1; i > start; i--) {
+          const event = page.records[i].event
+          if (event.type === 'turn/end') { includeNative = false; break }
+          const reply = assistantNativeReplyStep(event)
+          if (reply !== undefined) steps.add(reply.step)
+        }
+      }
+      if (start !== -1) {
+        const turn = page.records[start].event.data?.turn
+        return { turn, reply: steps.size > 0 && Number.isSafeInteger(turn) ? { turn, steps: [...steps] } : null }
+      }
       const next = page.records[0]?.event?.seq
-      if (!page.hasMore || next >= beforeSeq) return undefined
+      if (!page.hasMore || next >= beforeSeq) break
       beforeSeq = next
     }
-    return undefined
+    return { turn: undefined, reply: null }
   }
 
   async function partPage(parts, index, cursor, steps = false, options = {}) {
@@ -4965,10 +4996,13 @@ export function install(rt) {
       ? rawEvents
       : rawEvents.filter(event => !Number.isInteger(event?.seq) || event.seq >= minSeq)
     const hitFloor = minSeq !== undefined && (rawEvents.length === 0 || (Number.isInteger(rawEvents[0]?.seq) && rawEvents[0].seq <= minSeq))
-    const seedTurn = agent === undefined ? await turnBefore(part.sessionId, events[0]?.seq, signal) : undefined
+    const presentation = events.length > 0 && rt.roomOwners?.has(part.sessionId) !== true && rt.pastOwners.get(part.sessionId)?.roomId === undefined
+      ? await rt.loadAssistantChat(part.sessionId, agent?.session, signal) : undefined
+    const needNativeSeed = presentation?.nativeSince !== undefined && events[0]?.seq >= presentation.nativeSince && events[0]?.type !== 'turn/start'
+    const seed = agent === undefined || needNativeSeed ? await turnBefore(part.sessionId, events[0]?.seq, signal, needNativeSeed) : undefined
     const scheduledEnds = await scheduleSettlements(events, () =>
       rt.eventsBackwards(part.sessionId, signal, Infinity, undefined, throughSeq))
-    const items = displayItems(part.sessionId, events, agent?.session, seedTurn, { ...options, scheduledEnds })
+    const items = displayItems(part.sessionId, events, agent?.session, seed?.turn, { ...options, scheduledEnds, assistantPresentation: presentation, assistantNativeSeed: seed?.reply })
     if (options.taskView === true) {
       for (const item of items) {
         if (item.sessionId === undefined) item.sessionId = part.sessionId
@@ -5150,7 +5184,7 @@ export function install(rt) {
         if (latest === undefined) {
           // A cold page can start inside a hidden exchange. Use its turn before showing its text.
           const seedTurn = page.hasMore && events[0]?.type !== 'turn/start' && (state.exchangeTurns[sessionId]?.length ?? 0) > 0
-            ? await turnBefore(sessionId, events[0]?.seq, signal)
+            ? (await turnBefore(sessionId, events[0]?.seq, signal)).turn
             : undefined
           const reversed = displayItems(sessionId, events, undefined, seedTurn).reverse()
           const found = reversed.find(item => PREVIEWABLE.has(item.kind))

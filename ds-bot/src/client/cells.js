@@ -1,18 +1,22 @@
-import { createElement as h, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createElement as h, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { MarkdownText, writeClipboard } from './dsh-primitives.js'
 import { inkText } from './inks.js'
-import { linkMentions, normalizeFileLinks, mentionTarget, dayLabel, contentText, stripHeader, stripToolCallTags, isHiddenTurn, isRelayContext, relaysBefore, relayPart, commRunOf, toolName, toolArgs, reminderPrompts, elapsedLabel, clockLabel, messageClock } from './text.js'
+import { linkMentions, normalizeFileLinks, mentionTarget, dayLabel, contentText, stripHeader, stripToolCallTags, isHiddenTurn, isRelayContext, relaysBefore, relayPart, commRunOf, toolName, toolArgs, elapsedLabel, clockLabel, messageClock } from './text.js'
 import { messageAnchor, sessionEventMessageId } from './message-jump.js'
 import { SmileIcon, ReplyIcon, DotsIcon, CheckIcon, DownloadIcon, CopyIcon, EyeIcon, HideIcon, GoalIcon, MemoryIcon } from './icons.js'
-import { settledScheduleReply } from '../shared/scheduled-reply.js'
+import { SCHEDULED_REPLY_KEY, settledScheduleReply } from '../shared/scheduled-reply.js'
+import { ASSISTANT_NATIVE_REPLY_KEY, assistantChatActive, assistantNativeReplyVisible } from '../shared/assistant-chat.js'
 import { assistantSayResultText } from '../shared/assistant-say.js'
 import { detectSecrets, projectSecretsToSlice } from '../shared/secret-mask.js'
 import { ChangesCard } from './changes-card.js'
 import { goalEventText } from './goal.js'
 import { colorOf, toolState, BotMark, RoomAvatar } from './mark.js'
 import { CellEmpty } from './cell-empty.js'
-import { syncHostAncestors } from './chat-room.js'
+import { syncGroupChains, useMessageChains } from './message-chains.js'
+import { UserReply } from './user-identity.js'
+import { TurnHistoryAvatar } from './turn-history.js'
+import { ScheduleTrigger } from './schedules.js'
 import { AskUserCell, SettledQuestion } from './questions.js'
 import { AnsweredReply, ClosedView, WidgetCell } from './widget-cell.js'
 import { SecretToolCell } from './secret-card.js'
@@ -38,7 +42,7 @@ import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { lruGet, lruSet, memo, useRosterPick } from './memo.js'
 import { safeRenderCard, wrapCellBoundary } from './error-boundary.js'
 
-export { clockLabel }
+export { clockLabel, syncGroupChains }
 
 // -------------------------------------------------------------------------
 // Chat cells
@@ -469,14 +473,19 @@ function useFileMentions({ node, openFile, fileMentions, useTurnData }) {
   }, [fileMentions, openFile, seq, tail, turn])
 }
 
-export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useTurnSteps, useTurnContext, actions }) {
+export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useTurnSteps, useTurnContext, useAssistantChat, actions }) {
   const roster = useRosterPick(useRoster, ASSISTANT_ROSTER_FIELDS)
   const data = node.data
   const steps = useTurnSteps(String(data.turn))
   const contexts = useTurnContext(String(data.turn))
   const mentions = useFileMentions({ node, openFile, fileMentions, useTurnData })
   const hidden = Boolean(roster.roomsById[sessionId]) || isHiddenTurn(roster, sessionId, data.turn)
-  const texts = groupPart === 'reasoning' ? [] : data.blocks
+  const assistantState = useAssistantChat?.(value => value)
+  const nativeReply = useTurnData?.(ASSISTANT_NATIVE_REPLY_KEY)
+  const tail = useTurnData?.('turn-tail')
+  const chatMode = Boolean(roster.byId[sessionId] && assistantChatActive(assistantState, node.anchorSeq ?? data.seq))
+  const showText = !chatMode || assistantNativeReplyVisible(nativeReply, data, tail)
+  const texts = groupPart === 'reasoning' || !showText ? [] : data.blocks
     .filter(block => block.kind === 'text')
     .map(block => stripToolCallTags(block.text))
     .filter(text => text.trim() !== '')
@@ -484,7 +493,7 @@ export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentio
   const mentionRefs = useSessionMentions(sessionId, !running && !hidden && texts.some(text => text.includes('@')) ? data.finalNode?.seq ?? data.seq : undefined)?.assistant
   const textInteractionSource = data.status === 'settled' && data.finalNode?.messageId !== undefined
   const members = steps.length ? steps : [data]
-  const shown = thinkingShown(roster.prefs)
+  const shown = !chatMode && thinkingShown(roster.prefs)
   const reasoning = groupPart === 'response' || !shown ? '' : turnReasoning(steps, data)
   const activity = groupPart === 'response' || !shown ? [] : turnActivity(steps, data)
   const liveActivity = groupPart === 'response' || !running ? undefined : stepLiveActivity(data)
@@ -509,7 +518,9 @@ export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentio
   const selfId = roster.byId[sessionId]?.id ?? sessionId
   // The flat layout heads a reply with who speaks, once per Turn: in the step that opens
   // it, in that step's reasoning part when the reasoning or collapsed actions show there.
-  const speaker = layoutOf(roster.prefs) === 'flat' ? roster.byId[sessionId] : undefined
+  const bot = roster.byId[sessionId]
+  const flat = layoutOf(roster.prefs) === 'flat'
+  const speaker = flat ? bot : undefined
   const hasLeadingThought = shown && (turnReasoning(steps, data) !== '' || turnActivity(steps, data).length > 0)
   const head = speaker !== undefined && opensReply(steps, data, shown)
     && (reasoning !== '' || activity.length > 0 || (texts.length > 0 && !(groupPart === 'response' && hasLeadingThought)))
@@ -552,7 +563,7 @@ export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentio
           time: data.time,
           nodeKey: node.key,
         })
-      return h(Bubbles, {
+      const reply = h(Bubbles, {
         texts,
         roster,
         selfId,
@@ -566,11 +577,12 @@ export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentio
         useUi,
         mentions,
         fold: FOLD_HUGE,
-        time: speaker === undefined ? data.time : undefined,
+        time: bot === undefined ? data.time : undefined,
         mentionTime: data.time,
         mentionRefsByText: mentionRefs,
         textInteractionSource,
       })
+      return bot && !flat ? h(SpeakerReply, { bot, history: { actions, sessionId, turn: data.turn } }, reply) : reply
     })() : null)
 }
 
@@ -600,36 +612,13 @@ function SpeakerHead({ bot, time }) {
     Number.isFinite(time) ? h('span', { className: 'bt-group-time', title: clockLabel(time) }, messageClock(time)) : null)
 }
 
-const CHAIN_BREAK_SEL = '.bt-group-msg, .bt-umsg, .bt-urow, [data-bt-flow-kind=user], [data-bt-flow-kind=command-input], .bt-q-inline, .bt-event, .bt-time-sep, .bt-new-sep, .bt-part-line, .bt-btw-card, .bt-learn-card'
-export function syncGroupChains(flow) {
-  const items = [...flow.querySelectorAll(CHAIN_BREAK_SEL)]
-  for (let i = 0; i < items.length; i += 1) {
-    const curr = items[i]
-    if (!curr.classList.contains('bt-group-msg')) continue
-    const prev = items[i - 1]
-    const next = items[i + 1]
-    const botId = curr.dataset.botId
-    const chainPrev = Boolean(botId && prev?.classList.contains('bt-group-msg') && prev.dataset.botId === botId)
-    const chainNext = Boolean(botId && next?.classList.contains('bt-group-msg') && next.dataset.botId === botId)
-    if (chainPrev) curr.dataset.chainPrev = ''; else delete curr.dataset.chainPrev
-    if (chainNext) curr.dataset.chainNext = ''; else delete curr.dataset.chainNext
-    syncHostAncestors(curr)
-    const turn = curr.closest('[data-bt-group-key]')
-    if (turn) {
-      if (chainPrev) turn.dataset.btChainPrev = ''; else delete turn.dataset.btChainPrev
-      if (chainNext) turn.dataset.btChainNext = ''; else delete turn.dataset.btChainNext
-    }
-  }
-}
-
-const pendingFlows = new WeakSet()
-function scheduleGroupChains(flow) {
-  if (!flow || pendingFlows.has(flow)) return
-  pendingFlows.add(flow)
-  queueMicrotask(() => {
-    pendingFlows.delete(flow)
-    if (flow.isConnected !== false) syncGroupChains(flow)
-  })
+export function SpeakerReply({ bot, history, chain = true, children }) {
+  const ref = useRef(null)
+  useMessageChains(ref)
+  return h('div', { ref, className: 'bt-speaker-reply', 'data-bt-speaker': chain && bot.id ? 'bot:' + bot.id : undefined },
+    h('div', { className: 'bt-group-name bt-speaker' },
+      history && Number.isInteger(history.turn) ? h(TurnHistoryAvatar, { bot, ...history }) : h('span', { className: 'bt-lead' }, h(BotMark, { bot, size: 36 })), bot.name),
+    children)
 }
 
 // One Bot message inside a group chat: avatar, name (with its group role), when it ran
@@ -654,15 +643,7 @@ export function claimLines(claims) {
 export function GroupMessage({ bot, text, texts = [text], files = [], openFile, room, sessionId, roster, actions, msgKey, legacyMsgKeys, useUi, whole, time, duration, claims, changes, anchorSessionId, turn, messageId, mentionRefs, mentionRefsByText, mentionTimesByText }) {
   const safeBot = bot && typeof bot === 'object' ? bot : { id: '', name: t('a Bot'), color: 'gray' }
   const ref = useRef(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el?.closest) return undefined
-    syncHostAncestors(el)
-    const flow = el.closest('[data-bt-flow]')
-    if (!flow) return undefined
-    scheduleGroupChains(flow)
-    return () => scheduleGroupChains(flow)
-  }, [safeBot.id])
+  useMessageChains(ref)
   const lead = h('button', { type: 'button', className: 'bt-lead', 'aria-label': t("Open {name}'s chat", { name: safeBot.name }), onClick: () => safeBot.id && actions.openSession(safeBot.id) },
     h(BotMark, { bot: safeBot, size: 22 }))
   const flat = layoutOf(roster?.prefs) === 'flat'
@@ -873,8 +854,10 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
     ? row.fileRefs.map(file => file.name).filter(Boolean).join(', ')
     : ''
   const showBubble = Boolean(body || code !== undefined || (!hasRich && (row.images || fileNames)))
+  const botChat = Boolean(roster.byId?.[sessionId] || roster.roomsById?.[sessionId])
+  const showClock = !botChat || showTime
   const hasMeta = row.via !== undefined || (showTime && Number.isFinite(row.time))
-  return h('div', { className: 'bt-urow', ...messageAnchor(row.sessionId, row.turn, 'prompt') },
+  const message = h('div', { className: 'bt-urow', ...messageAnchor(row.sessionId, row.turn, 'prompt') },
     attachments,
     showBubble ? h('div', { className: 'bt-ububble', 'data-folded': folded || undefined, 'data-text-interaction-source': body || code !== undefined ? '' : undefined },
       control ? h('div', { className: 'bt-fold-body' }, area) : area,
@@ -883,7 +866,8 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
       fileNames ? h('span', { className: 'bt-uimages', 'data-text-interaction-exclude': '' }, fileNames) : null) : null,
     hasMeta ? h('div', { className: 'bt-utime', title: Number.isFinite(row.time) ? clockLabel(row.time) : undefined },
       row.via !== undefined ? h(ViaTag, { via: row.via }) : null,
-      Number.isFinite(row.time) ? messageClock(row.time) : null) : null)
+      showClock && Number.isFinite(row.time) ? messageClock(row.time) : null) : null)
+  return botChat ? h(UserReply, { actions, chain: row.via === undefined }, message) : message
 }
 
 // Pure helpers for EarlierParts: merging skipped/multi-page earlier responses,
@@ -1197,8 +1181,11 @@ function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, c
         textInteractionSource: true,
         locale,
       })
-      const speaker = showSpeaker && layoutOf(roster?.prefs) === 'flat' ? roster?.byId?.[selfId] : undefined
-      const reply = speaker ? h(Fragment, { key }, h(SpeakerHead, { bot: speaker, time: row.time }), bubbles) : bubbles
+      const bot = roster?.byId?.[selfId]
+      const flat = layoutOf(roster?.prefs) === 'flat'
+      const reply = bot && !flat
+        ? h(SpeakerReply, { key, bot, history: { actions, sessionId: partSessionId, turn: row.turn } }, bubbles)
+        : bot && showSpeaker ? h(Fragment, { key }, h(SpeakerHead, { bot, time: row.time }), bubbles) : bubbles
       return wrapBotReply ? wrapBotReply(reply, partSessionId, key) : reply
     }
     case 'btw': return cardBoundary('btw', h(BtwCardView, { key, card: row.card, sessionId, actions, onDeleted: onBtwDelete }))
@@ -1224,7 +1211,7 @@ function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, c
       const reply = row.reply
       if (!reply || typeof reply !== 'object') return null
       const speaker = roster?.byId?.[reply.botId] ?? stableFallbackBot(row, reply.botId, reply.name ?? t('a Bot'), reply.color ?? 'gray')
-      return h(MemoRelayEvent, { key, reply, bot: speaker, sessionId, actions, locale })
+      return h(MemoRelayEvent, { key, reply, bot: speaker, roster, sessionId, actions, locale })
     }
     case 'event': {
       if (row.role === 'report') return h(MemoGroupEvent, { key, prefix: t('Replies from'), room: roster?.roomsById?.[row.roomId], name: t('a group chat'), roster, actions, locale })
@@ -1516,8 +1503,7 @@ export function TriggerCell({ node, sessionId, openFile, useRoster, useSessions,
       })
     }
     if (source.kind === 'schedule') {
-      const prompts = reminderPrompts(contentText(data.content))
-      return h('div', { className: 'bt-event' }, prompts.length > 0 ? t('Scheduled task: {text}', { text: prompts.join(' · ').slice(0, 80) }) : t('Routine started'))
+      return h(ScheduleTrigger, { content: contentText(data.content), roster, sessionId, actions })
     }
     if (source.kind === 'user-question-reply' || source.kind === 'goal') return null
     return h('div', { className: 'bt-event' }, contentText(data.content).slice(0, 80) || t('Update'))
@@ -1601,7 +1587,7 @@ export const unseenSince = (visit, time) => typeof visit?.seen === 'number' && t
 // An entry in DSH's own turn tail, after what other plugins put there (the cards of
 // the files a turn delivered). The tail sits right before the next turn's first row,
 // so the separator for a pause between turns renders here.
-export function TurnTailCell({ turn: location, sessionId, useTurnClock, useUi, useRoster, actions }) {
+export function TurnTailCell({ turn: location, sessionId, useTurnClock, useUi, useRoster, useTurnSteps, useTurnTools, useAssistantChat, actions }) {
   const turn = location.turn
   // DSH builds the tail from the turn's end, so it is there.
   const time = location.end.time
@@ -1618,16 +1604,62 @@ export function TurnTailCell({ turn: location, sessionId, useTurnClock, useUi, u
     const start = nextTurnStart(state[sessionId] ?? {}, turn)
     return start !== undefined && start > visit.seen && start <= visit.entered
   })
+  const owner = useRoster(state => isHiddenTurn(state, sessionId, turn) ? null : state.byId[sessionId])
+  const assistantState = useAssistantChat?.(value => value)
   const scheduled = settledScheduleReply(location)
-  const roster = useRoster(state => scheduled === undefined ? null : state)
-  if (!label && !fresh && scheduled === undefined) return null
+  const showsRun = owner && useTurnSteps && useTurnTools
+  if (!label && !fresh && !showsRun && scheduled === undefined) return null
   return h(Fragment, null,
-    scheduled && !isHiddenTurn(roster, sessionId, turn) ? h(Bubbles, {
-      texts: [scheduled.text], roster, selfId: roster.byId[sessionId]?.id ?? sessionId,
-      actions, sessionId, turn, msgKey: `${sessionId}:schedule:${scheduled.seq}`, useUi, fold: FOLD_HUGE,
-    }) : null,
+    showsRun || scheduled
+      ? h(SilentTurnHistory, { bot: owner, location, actions, sessionId, useRoster, useUi, useTurnSteps, useTurnTools, assistantState, initialScheduled: scheduled })
+      : null,
     label ? h('div', { className: 'bt-time-sep', role: 'separator' }, label) : null,
     fresh ? h(NewDivider) : null)
+}
+
+const listEmpty = Object.freeze([])
+const noTurnNodes = () => listEmpty
+const missingTurnValue = { subscribe: () => () => {}, getSnapshot: () => undefined }
+const replyText = ({ blocks }) => blocks.filter(block => block.kind === 'text').map(block => stripToolCallTags(block.text).trim()).filter(Boolean).join('\n\n')
+
+function SilentTurnHistory({ bot, location, actions, sessionId, useRoster, useUi, useTurnSteps = noTurnNodes, useTurnTools = noTurnNodes, assistantState, initialScheduled }) {
+  const { turn, end } = location
+  const steps = useTurnSteps(String(turn))
+  const tools = useTurnTools(String(turn))
+  const roster = useRoster(value => value)
+  const scheduleSource = location.data?.source?.(SCHEDULED_REPLY_KEY) ?? missingTurnValue
+  const scheduledEvent = useSyncExternalStore(scheduleSource.subscribe, scheduleSource.getSnapshot)
+  const nativeSource = location.data?.source?.(ASSISTANT_NATIVE_REPLY_KEY) ?? missingTurnValue
+  const nativeReply = useSyncExternalStore(nativeSource.subscribe, nativeSource.getSnapshot)
+  const tail = location.data?.get('turn-tail')
+  if (end.data?.reason?.kind === 'aborted' || isHiddenTurn(roster, sessionId, turn)) return null
+  const closing = tail?.closing
+  const conclusion = end.data?.reason?.kind === 'completed' && tail?.branchUnavailable === false
+    && closing?.status === 'settled' && closing.finalNode?.messageId !== undefined
+    && assistantChatActive(assistantState, closing.finalNode.seq)
+    ? replyText(closing)
+    : ''
+  const speech = tools.some(({ root }) => root.kind === 'tool-result' && assistantSayResultText(root, root.meta) !== undefined)
+  const native = steps.some(step => (!bot || !assistantChatActive(assistantState, step.finalNode?.seq ?? step.seq) || assistantNativeReplyVisible(nativeReply, step, tail))
+    && replyText(step) !== '')
+  if (speech || native) return null
+  const scheduled = scheduledEvent?.turn === turn ? scheduledEvent : initialScheduled
+  const recoveredNative = conclusion && closing.finalNode.seq >= (assistantState?.nativeSince ?? Infinity)
+    && assistantState?.nativeTurns?.includes(turn) && !assistantNativeReplyVisible(nativeReply, closing, tail)
+    && !closing.blocks.some(block => block.kind === 'tool-call')
+  const text = recoveredNative ? conclusion : scheduled?.text
+  const history = { actions, sessionId, turn, conclusion }
+  if (text) {
+    const reply = h(Bubbles, {
+      texts: [text], roster, selfId: bot?.id ?? sessionId, actions, sessionId, turn,
+      msgKey: sessionId + (recoveredNative ? ':conclusion:' + closing.finalNode.seq : ':schedule:' + scheduled.seq), useUi, fold: FOLD_HUGE,
+    })
+    return bot && layoutOf(roster.prefs) !== 'flat' ? h(SpeakerReply, { bot, history }, reply) : reply
+  }
+  return bot && assistantChatActive(assistantState, end.seq) && layoutOf(roster.prefs) !== 'flat'
+    ? h(SpeakerReply, { bot, chain: false, history },
+      h('div', { className: 'bt-silent-run' }, t('No chat reply. Select the avatar to see the run record.')))
+    : null
 }
 
 export function Shimmer({ children }) {
@@ -1810,7 +1842,7 @@ function RoomPauseEvent({ reply, bot, room, canResume, actions }) {
 // One non-message row of a group round: the same event line the live view draws
 // for a reply that is not a member's message or the user's own line. `bot` is the
 // resolved member the reply names.
-function RelayEvent({ reply, bot, room, sessionId, actions, latestPaused = false }) {
+function RelayEvent({ reply, bot, room, roster, sessionId, actions, latestPaused = false }) {
   if (reply.kind === 'failed') {
     return h('div', { className: 'bt-event bt-event-error', role: 'status', title: [reply.code, reply.status, reply.text].filter(Boolean).join(' · ') },
       t('{name} stopped: {reason}. Switch its model or ask it to go on.', { name: bot.name, reason: failureLabel(reply.code, reply.text) }))
@@ -1851,7 +1883,7 @@ function RelayEvent({ reply, bot, room, sessionId, actions, latestPaused = false
     return h('div', { className: 'bt-event' }, reply.text)
   }
   if (reply.kind === 'schedule') {
-    return h('div', { className: 'bt-event' }, reply.text ? t('Scheduled task: {text}', { text: reply.text.slice(0, 80) }) : t('Routine started'))
+    return h(ScheduleTrigger, { fallback: reply.text, roster, sessionId, actions })
   }
   if (reply.kind === 'stopped') {
     return h('div', { className: 'bt-event' }, t("You stopped {name}'s work", { name: bot.name }))
@@ -2000,7 +2032,7 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
           h('span', { className: 'bt-event-ico', 'aria-hidden': true }, h(GoalIcon)), goalEventText(reply))
       }
       if (reply.kind !== undefined) {
-        return h(RelayEvent, { key: `${reply.botId ?? reply.kind}-${index}`, reply, bot, room, sessionId, actions, latestPaused: at === lastPausedIndex })
+        return h(RelayEvent, { key: `${reply.botId ?? reply.kind}-${index}`, reply, bot, room, roster, sessionId, actions, latestPaused: at === lastPausedIndex })
       }
       const postMessageId = Number.isInteger(reply.roomSeq) ? `line:${reply.roomSeq}` : undefined
       const reactionId = postReactionIdentity({
@@ -2183,7 +2215,7 @@ function renderCall(call, { sessionId, roster, actions, useRoster, useUi, useWor
   }
 }
 
-export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, actions }) {
+export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, useAssistantChat, actions }) {
   const roster = useRosterPick(useRoster, TOOL_ROSTER_FIELDS)
   const heldCards = useHeldCards?.(state => state[sessionId])
   const root = node?.data?.root
@@ -2201,7 +2233,9 @@ export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork,
     : hidden
       ? callTree(safeRoot).filter(call => (toolName(call) === 'ask_user' || toolName(call) === 'show_view') && call.callId && closed?.[call.callId] !== undefined)
       : callTree(safeRoot)
-  const drawn = calls.filter(call => DRAWN.has(toolName(call)) || isComputerCall(toolName(call)))
+  const assistantState = useAssistantChat?.(value => value)
+  const drawnTools = roster?.byId?.[sessionId] && assistantChatActive(assistantState, safeRoot?.seq) ? CARDS : DRAWN
+  const drawn = calls.filter(call => drawnTools.has(toolName(call)) || isComputerCall(toolName(call)))
   // The newest call still running names the work, so a program reads as the tool it is in.
   const running = !safeRoot || safeRoot.kind === 'tool-result' ? undefined : calls.findLast(call => call.kind !== 'tool-result')
   const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, roster?.byId?.[sessionId]) : null
@@ -2210,10 +2244,14 @@ export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork,
   useShownCards(actions, sessionId, drawn.filter(call => (CARDS.has(toolName(call)) || isComputerCall(toolName(call))) && call.callId).map(call => call.callId))
   const say = !hidden && safeRoot?.kind === 'tool-result' ? assistantSayResultText(safeRoot, safeRoot.meta) : undefined
   if (say !== undefined) {
-    return h(Bubbles, {
-      texts: [say], roster, selfId: roster.byId[sessionId]?.id ?? sessionId,
+    const bot = roster.byId[sessionId]
+    const reply = h(Bubbles, {
+      texts: [say], roster, selfId: bot?.id ?? sessionId,
       actions, sessionId, turn, msgKey: `${sessionId}:say:${root.seq ?? node.key}`, useUi, fold: FOLD_HUGE,
     })
+    return bot && layoutOf(roster.prefs) !== 'flat'
+      ? h(SpeakerReply, { bot, history: { actions, sessionId, turn } }, reply)
+      : reply
   }
   if (drawn.length === 0) return h(CellEmpty)
   const env = { sessionId, roster, actions, useRoster, useUi, useWork, findBot, heldCards, openFile, hooks: { useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer } }

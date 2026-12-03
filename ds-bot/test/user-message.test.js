@@ -158,15 +158,27 @@ test('text blocks join as the host joins them, and no facts are made up', () => 
   assert.deepEqual(JSON.parse(JSON.stringify(input.facts)), {})
 })
 
-test('the shell keeps the time, the copy of the whole text and the steering mark', () => {
+test('ordinary DSH keeps the time, the copy of the whole text and the steering mark', () => {
   fresh()
   const text = lines(60)
-  const { props } = hostProps([{ type: 'text', text }])
+  const { props } = hostProps([{ type: 'text', text }], { sessionId: 'ordinary' })
   const tree = render(current, { ...props, node: { ...props.node, kind: 'steering' } })
   assert.equal(find(tree, node => node.props?.className === 'bt-utime').length, 1)
   assert.equal(find(tree, node => node.props?.['data-steering'] === true).length, 1)
   const [copy] = find(tree, node => node.type?.name === 'CopyButton')
   assert.equal(copy.props.text, text)
+})
+
+test('Bot user bubbles show their sender, keep source labels and omit the per-bubble clock', () => {
+  fresh()
+  const { props } = hostProps([{ type: 'text', text: 'Bot chat' }], { data: { source: { rpcId: 'im:telegram:1' } } })
+  const tree = render(current, props)
+  const [reply] = find(tree, node => node.type?.name === 'UserReply')
+  assert.ok(reply)
+  assert.equal(reply.props.chain, false, 'source event starts a new row')
+  const [metadata] = find(tree, node => node.props?.className === 'bt-utime')
+  assert.equal(find(metadata, node => node.type?.name === 'ViaTag').length, 1)
+  assert.doesNotMatch(words(metadata), /\d{1,2}:\d{2}/)
 })
 
 test('on a current DSH the host bubble is the one text source, so a quote is not doubled', () => {

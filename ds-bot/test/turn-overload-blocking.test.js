@@ -218,10 +218,10 @@ test('wakeFailedTurnInbox normalizes raw codes: capacity LOCAL_AGENT_ERROR wakes
     },
   }
 
-  const emitTurnEnd = (error) => {
+  const emitTurnEnd = (error, message = inboxMessage) => {
     events = [{ type: 'turn/end', data: { reason: { kind: 'error', error } } }]
     inbox = {
-      nextTurn: [inboxMessage],
+      nextTurn: [message],
       nextStep: [],
       prepend() {},
       remove() { return true },
@@ -240,10 +240,17 @@ test('wakeFailedTurnInbox normalizes raw codes: capacity LOCAL_AGENT_ERROR wakes
   assert.equal(sent[0].target, 'next-turn')
   assert.equal(sent[0].wake, true)
 
-  // An explicit LOCAL_AGENT_BUSY does not block either.
-  emitTurnEnd({ code: 'LOCAL_AGENT_BUSY', message: 'the local agent is in the middle of a turn' })
+  // The same queued message can survive a failed pre-step and come back as a new object.
+  emitTurnEnd({ code: 'LOCAL_AGENT_BUSY', message: 'the local agent is in the middle of a turn' }, { ...inboxMessage })
+  await flush()
+  assert.equal(sent.length, 1)
+
+  // Independent input still wakes after a recoverable failure.
+  const newMessage = { ...inboxMessage, id: 'm2' }
+  emitTurnEnd({ code: 'LOCAL_AGENT_BUSY', message: 'the local agent is in the middle of a turn' }, newMessage)
   await flush()
   assert.equal(sent.length, 2)
+  assert.equal(sent[1].message, newMessage)
 
   // A genuine non-overload LOCAL_AGENT_ERROR keeps blocking: nothing is woken.
   emitTurnEnd({ code: 'LOCAL_AGENT_ERROR', message: 'Unexpected binary crash' })

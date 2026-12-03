@@ -1,5 +1,7 @@
 import { createRabiWorkspaceStore } from './rabi-workspace-store.js'
 import { scheduledReplyDefinition } from './scheduled-reply.js'
+import { assistantNativeReplyDefinition } from './assistant-native-reply.js'
+import { ASSISTANT_CHAT_KEY } from '../shared/assistant-chat.js'
 import { call } from './api.js'
 import { isHex, inkText, paintCss } from './inks.js'
 import { DEFAULT_MASK, SHAPES, markupCache, maskOf } from './characters.js'
@@ -89,6 +91,7 @@ import { TASK_CSS } from './task-board.js'
 import { IM_CSS } from './im-page.js'
 import { GOAL_CSS } from './goal.js'
 import { BotMention, USER_MESSAGE_CSS, UserMessageCell, canDrawUserMessages, installUserBubble } from './user-message.js'
+import { publishUserHead } from './user-identity.js'
 import { BOT_MENTION_ID, installBotMentionRule } from './user-text-rule.js'
 import { QueueDock, QUEUE_CSS } from './queue-dock.js'
 import { PASTE_CSS } from './paste-card.js'
@@ -111,6 +114,7 @@ const WINDOWS = globalThis.navigator?.userAgentData?.platform === 'Windows' || /
 
 export function apply(ctx) {
   ctx.effect(() => ctx.uiConversation.events.register(scheduledReplyDefinition), 'ds-bot: scheduled assistant replies')
+  ctx.effect(() => ctx.uiConversation.events.register(assistantNativeReplyDefinition), 'ds-bot: native assistant replies')
   ctx.effect(() => installTitle(document), 'ds-bot: window title')
   // Install synchronously when `locale` is already active so cold-start `state` pulls
   // and desktop tray labels use the user's language on the first tick, while the child
@@ -754,6 +758,10 @@ export function apply(ctx) {
   }
   // Whether AccountLauncher holds the shell's settings seat; FooterAccount steps aside if so.
   actions.signInEntry = () => ctx.slots.entries?.('settings.models.sign-in')?.[0] ?? null
+  ctx.effect(() => publishUserHead({
+    actions, roster,
+    isActive: () => !embedded || ctx.layout.panelInfo.getSnapshot().activePanelId === BOT_PANEL,
+  }), 'ds-bot: user row head')
   actions.canSignIn = () => Boolean(actions.signInEntry())
   actions.accountT = () => ctx.get('locale')?.bind?.('settings.account') ?? (key => key)
   // The Voice Input plugin's speech Remote; absent while that plugin is off.
@@ -794,7 +802,12 @@ export function apply(ctx) {
     onStop: (botId, all) => actions.computerStop(botId, all),
     onAllowForeground: botId => actions.computerAllowForeground(botId),
   }), 'ds-bot: computer bridge')
-  const face = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, update, frame, sidebarPref, settingsShellHeld } })
+  const defaultAssistantChat = createSource({ since: null })
+  const assistantChatSource = sessionId => {
+    if (typeof sessionId !== 'string') return defaultAssistantChat
+    return ctx.sessions.binding(sessionId)?.session?.projections?.faceOf?.(ASSISTANT_CHAT_KEY) ?? defaultAssistantChat
+  }
+  const face = sessionId => ({ actions, hooks: { assistantChat: assistantChatSource(sessionId), roster, ui, activity, work, memoryNews, registry, turnClock, live, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, update, frame, sidebarPref, settingsShellHeld } })
   // Since DSH 0.2.1-alpha.3 user text is drawn by rules and a content factory, not the
   // primitives' text projection; the user's bubble draws with either (user-message.js).
   const hostDrawsUserText = typeof ctx.uiConversation.userText?.register === 'function'
@@ -856,11 +869,16 @@ export function apply(ctx) {
     const binding = ctx.sessions.binding(sessionId)
     if (binding === undefined) throw new Error(`ds-bot: unknown session "${sessionId}"`)
     const chat = ctx.uiConversation.binding(binding).target('chat')
-    return { ...face(), fileMentions: fileMentionSource(ctx, sessionId), keyedHooks: {
+    return { ...face(sessionId), fileMentions: fileMentionSource(ctx, sessionId), keyedHooks: {
       turnSteps: (turn) => {
         const snapshot = chat.getSnapshot()
         if (snapshot === undefined) throw new Error('ds-bot: Chat target is unavailable')
         return snapshot.nodes.turnDataSource(Number(turn), 'assistant-step')
+      },
+      turnTools: (turn) => {
+        const snapshot = chat.getSnapshot()
+        if (snapshot === undefined) throw new Error('ds-bot: Chat target is unavailable')
+        return snapshot.nodes.turnDataSource(Number(turn), 'tool-call')
       },
       turnContext: (turn) => {
         const snapshot = chat.getSnapshot()
@@ -868,6 +886,18 @@ export function apply(ctx) {
         return snapshot.nodes.turnDataSource(Number(turn), 'context')
       },
     } }
+  }
+
+  actions.turnHistory = (sessionId, turn) => {
+    const binding = ctx.sessions.binding(sessionId)
+    if (!binding || !Number.isInteger(turn)) return undefined
+    const chat = ctx.uiConversation.binding(binding).target('chat')
+    const snapshot = chat.getSnapshot()
+    return snapshot ? {
+      chat,
+      tools: snapshot.nodes.turnDataSource(turn, 'tool-call'),
+      steps: snapshot.nodes.turnDataSource(turn, 'assistant-step'),
+    } : undefined
   }
 
   // The dock lives outside the chat snapshot, so it subscribes for the turn that
@@ -1179,7 +1209,7 @@ export function apply(ctx) {
     () => shadow('conversation.chat.node', { key: 'turn-error', priority: BOT_PRIORITY, locale: 'chat', inject: face }, FailureCell),
     // DSH's own turn tail stays, so what other plugins add there shows, such as the
     // cards of the files a turn delivered; its copy and branch row is hidden.
-    () => shadow('conversation.chat.turnTail', { id: 'bot-turn-separators', order: 1000, inject: face }, TurnTailCell),
+    () => shadow('conversation.chat.turnTail', { id: 'bot-turn-separators', order: 1000, inject: assistantFace }, TurnTailCell),
     // A side question is not a transcript row. After its snapshot turn closes it
     // sits on that turn's tail, ahead of the time separator.
     () => shadow('conversation.chat.turnTail', { id: 'bot-btw', order: 800, priority: BOT_PRIORITY, inject: face }, BtwTurnTail),

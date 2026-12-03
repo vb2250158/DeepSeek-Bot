@@ -1,16 +1,20 @@
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
 import { currentPart, runStatsOf, usageOf } from './text.js'
-import { PlusIcon, CloseIcon, ChevronLeftIcon, GearIcon } from './icons.js'
+import { PlusIcon, CloseIcon, ChevronLeftIcon, DotsIcon, GearIcon, ShareIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotMark, BotAvatar } from './mark.js'
 import { GlobeIcon, Favicon, PanelMenu, menuItemFor } from './browser-pane.js'
 import { browserPaneMode } from './browser-plugin-mode.js'
 import { drawerMenuKeys } from './side-model.js'
 import { BotSettingsForm, InlineText } from './bot-settings.js'
 import { GroupSettingsForm, GroupTodos, ROOM_MODES, roomSubtitle, shownMode } from './group-settings.js'
+import { GroupLibrary } from './group-library.js'
+import { Button } from './dsh-primitives.js'
 import { ModelMenu, modelOf } from './model-menu.js'
 import { FolderMenu } from './folder-menu.js'
 import { MemoryRow } from './memory-panel.js'
+import { RabiWorkspace } from './rabi-workspace.js'
+import { transcriptOf } from './context-menu.js'
 import { ScheduleSummary } from './schedules.js'
 import { useGlide, useMorph } from './motion.js'
 import { MemberApprovals, MemberState, StopMemberWork, StopRoomWork, useMemberWork, workState } from './member-status.js'
@@ -22,7 +26,7 @@ import { ComputerView } from './computer.js'
 import { useEscape } from './overlay-hooks.js'
 import { t } from './i18n.js'
 
-const TAB_LABELS = { details: 'Details', tasks: 'Tasks', browser: 'Browser', computer: 'Computer' }
+const TAB_LABELS = { details: 'Details', tasks: 'Tasks', library: 'Conversation library', members: 'Members', browser: 'Browser', computer: 'Computer' }
 
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
 const shortUrl = url => String(url ?? '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '')
@@ -181,6 +185,36 @@ function MemberRow({ member, entry, room, roster, actions }) {
     h(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) }))
 }
 
+// Member changes use the existing group settings action and preserve each member's live status.
+function GroupMembers({ room, roster, actions, useWork, useComputer, run }) {
+  const [query, setQuery] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const { entries } = useMemberWork(room, useWork, useComputer)
+  const members = room.members.map(id => roster.byId[id]).filter(Boolean)
+  const candidates = (roster.bots ?? []).filter(bot => !room.members.includes(bot.id))
+  const matches = query === null ? [] : candidates.filter(bot => bot.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const add = async id => {
+    if (busy || roster.readOnly) return
+    setBusy(true)
+    try {
+      if (await run(actions.updateRoom(room.id, { add: [id] }))) setQuery(null)
+    } finally { setBusy(false) }
+  }
+  return h('div', { className: 'bt-group-members' },
+    h('div', { className: 'bt-section-title' }, t('Members · {count}', { count: members.length })),
+    h('div', { className: 'bt-members', role: 'list' }, members.map(member => h(MemberRow, {
+      key: member.id, member, entry: entries.find(item => item.id === member.id), room, roster, actions,
+    }))),
+    query === null
+      ? h(Button, { disabled: Boolean(roster.readOnly), onClick: () => setQuery('') }, h(PlusIcon), t('Add member'))
+      : h('div', { className: 'bt-group-add' },
+        h('input', { className: 'bt-input', autoFocus: true, value: query, disabled: busy, 'aria-label': t('Search Bots'), onChange: event => setQuery(event.target.value) }),
+        matches.length ? matches.map(bot => h('button', { key: bot.id, type: 'button', className: 'bt-member-name bt-group-pick', disabled: busy || Boolean(roster.readOnly), onClick: () => void add(bot.id) },
+          h(BotAvatar, { bot, size: 26, live: false }), h('span', null, bot.name)))
+          : h('p', { className: 'bt-muted' }, t(candidates.length ? 'No matching Bots' : 'All Bots are already members')),
+        h(Button, { disabled: busy, onClick: () => setQuery(null) }, t('Cancel'))))
+}
+
 // A group's overview: what members read, who is in it, who answers, and what it
 // remembers. Changes are made in its settings.
 function GroupOverview({ room, roster, actions, usage, useWork, useComputer, openSettings }) {
@@ -226,16 +260,18 @@ function GroupOverview({ room, roster, actions, usage, useWork, useComputer, ope
   ]
 }
 
-export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer }) {
+export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, compact = false, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer }) {
   const owner = roster.byId[sessionId]
   const part = owner ? currentPart(owner) : sessionId
   const isMainBot = isMainOf(roster, owner?.id)
+  const room = roster.roomsById[sessionId]
   const [tab, setTab] = useState(
     startTab === 'computer' && owner && roster.computer?.enabled === true ? 'computer'
+      : startTab === 'library' && compact && (owner || room) ? 'library'
+      : startTab === 'members' && compact && room ? 'members'
       : startTab === 'browser' && owner ? 'browser'
       : 'details',
   )
-  const room = roster.roomsById[sessionId]
   // The info pane swaps its overview for the Bot or group settings view in place.
   const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
   const [editing, setEditing] = useState(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])))
@@ -244,9 +280,16 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   const cancelRename = () => { cancellingRename.current = true; setEditing(false) }
   useEscape(cancelRename, editing)
   const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const copiedTimer = useRef(null)
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
+  const sessionsRef = useRef(null)
   const bot = owner
+  const hasRabiLibrary = Boolean(bot?.rabiPersona?.roleId && bot.rabiPersona.enabled !== false && actions.rabiWorkspace)
   const tabs = [
     'details',
+    ...(compact && ((bot && (hasRabiLibrary || roster.memory !== false)) || (room && actions.groupLibraryList)) ? ['library'] : []),
+    ...(room && compact ? ['members'] : []),
     ...(bot ? ['browser'] : []),
     ...(bot && roster.computer?.enabled === true ? ['computer'] : []),
   ]
@@ -276,10 +319,22 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
     handoff,
     pending: botPendingOf(roster, bot),
   }) : 'idle'
-  const usage = useSessions(list => usageOf(list, [part, ...(bot?.parts ?? room?.parts ?? [])]))
+  const usage = useSessions(list => {
+    if (compact) sessionsRef.current = list
+    return bot && compact ? '' : usageOf(list, [part, ...(bot?.parts ?? room?.parts ?? [])])
+  })
   const run = promise => Promise.resolve(promise)
     .then(() => { setError(''); return true })
     .catch(failure => { setError(failure?.message ?? String(failure)); return false })
+  const share = async () => {
+    const transcript = transcriptOf(sessionsRef.current, part, bot?.name ?? room?.name ?? t('Bot'), roster.exchangeTurns?.[part])
+    if (!transcript || !globalThis.navigator?.clipboard) return
+    if (await run(globalThis.navigator.clipboard.writeText(transcript))) {
+      setCopied(true)
+      clearTimeout(copiedTimer.current)
+      copiedTimer.current = setTimeout(() => setCopied(false), 1600)
+    }
+  }
   const errorLine = error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null
   if ((bot || room) && view === 'settings') {
     return [
@@ -302,7 +357,8 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
   }).map(key => menuItemFor(key, actions, sessionId))
   const top = h('div', { className: 'bt-drawer-top', 'data-move': side, 'data-window-drag': !hasStrip || undefined },
     bot || room ? h('button', { type: 'button', className: 'bt-round', 'aria-label': bot ? t('Edit Bot') : t('Group settings'), title: bot ? t('Edit Bot') : t('Group settings'), 'data-info-row': 'settings', onClick: () => setView('settings') }, h(GearIcon)) : null,
-    more.length > 0 ? h('span', { 'data-info-row': 'more' }, h(PanelMenu, { items: more, className: 'bt-round', 'aria-label': t('New tab') })) : null,
+    more.length > 0 ? h('span', { 'data-info-row': 'more' }, h(PanelMenu, { items: more, className: 'bt-round', 'aria-label': t(compact ? 'More' : 'New tab'), icon: compact ? DotsIcon : undefined })) : null,
+    compact && (bot || room) ? h('button', { type: 'button', className: 'bt-round', 'aria-label': t(copied ? 'Copied conversation' : 'Share conversation'), title: t(copied ? 'Copied' : 'Copy conversation as Markdown'), onClick: () => void share() }, copied ? h('span', { className: 'bt-pop-in' }, '✓') : h(ShareIcon)) : null,
     hasStrip ? null : h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Close details'), onClick: close }, h(CloseIcon)))
   if (!bot && !room) {
     return [h(Fragment, { key: 'top' }, top),
@@ -351,8 +407,16 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
     h('div', { key: `body:${activeTab}`, className: 'bt-drawer-body', 'data-move': move },
       errorLine,
       room && activeTab === 'details' ? h(GroupOverview, { room, roster, actions, usage, useWork, useComputer, openSettings: () => setView('settings') }) : null,
+      room && activeTab === 'library' ? h(GroupLibrary, { key: room.id, room, roster, actions }) : null,
+      room && activeTab === 'members' ? h(GroupMembers, { room, roster, actions, useWork, useComputer, run }) : null,
       bot && activeTab === 'computer' ? h(ComputerView, { bot, actions, hooks: { useComputer } }) : null,
-      bot && activeTab === 'details' ? [
+      bot && compact && activeTab === 'details' ? [
+        h('div', { key: 'model', className: 'bt-drawer-current-model', 'aria-label': t('Model') }, h(ModelMenu, { bot, roster, actions, run, wide: true })),
+        h(RunStats, { key: 'stats', bot, part, running, actions }),
+        h(ScheduleSummary, { key: 'routines', bot, actions, roster }),
+        h(BotConnectors, { key: 'connectors', bot, roster, actions, run }),
+      ] : null,
+      bot && !compact && activeTab === 'details' ? [
         h(RunStats, { key: 'stats', bot, part, running, actions }),
         h('div', { key: 'model', className: 'bt-drawer-model' },
           h('div', { className: 'bt-section-title' }, t('Model')),
@@ -375,7 +439,10 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ro
           : roster.memory === false ? null : h(MemoryRow, { key: 'memory', owner: { id: bot.id, name: bot.name }, actions }),
         usage ? h('div', { key: 'usage' }, h('div', { className: 'bt-section-title' }, t('Usage')),
           h('div', { className: 'bt-kv' }, h('span', null, bot.name), h('span', null, usage))) : null,
-        h(ScheduleSummary, { key: 'routines', bot, actions }),
+        h(ScheduleSummary, { key: 'routines', bot, actions, roster }),
       ] : null,
+      bot && activeTab === 'library' ? hasRabiLibrary
+        ? h(RabiWorkspace, { bot, actions })
+        : h(MemoryRow, { owner: bot, actions }) : null,
       bot && activeTab === 'browser' ? h(BrowserCards, { bot, sessionId, roster, actions, useBrowserTabs, useBrowserPages }) : null)]
 }

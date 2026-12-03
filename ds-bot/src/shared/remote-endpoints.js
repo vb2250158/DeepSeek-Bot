@@ -56,6 +56,8 @@ export const TEAM_ENDPOINTS = new Set([
 
 // Exact endpoints that belong to the computer even though their names carry no prefix.
 export const COMPUTER_ONLY_ENDPOINTS = new Set([
+  // The local group library also discloses its on-disk folder to its owner.
+  'group-library-add', 'group-library-list', 'group-library-read',
   // Opens the native folder chooser on the computer.
   'folder-pick',
   // Opens the computer's external browser for the ChatGPT sign-in flow.

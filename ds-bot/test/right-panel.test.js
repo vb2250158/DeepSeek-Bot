@@ -14,18 +14,22 @@ const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..
 const document = attrs => new JSDOM(`<!doctype html><body><div ${attrs}><div data-rightbar-col></div></div></body>`).window.document
 
 const bundle = await build({
-  entryPoints: [fileURLToPath(new URL('../src/client/details-drawer.js', import.meta.url))],
+  stdin: { contents: "export { DetailsDrawer } from './src/client/details-drawer.js'\nexport { ColumnResizer, useColumnWidth } from './src/client/column-resizer.js'", resolveDir: PLUGIN },
   bundle: true, format: 'cjs', platform: 'node', write: false,
   external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
 })
 const module = { exports: {} }
+const clipboardWrites = []
+const savedWidths = new Map()
 runInNewContext(bundle.outputFiles[0].text, {
   module, exports: module.exports, URL, URLSearchParams, setTimeout, clearTimeout,
+  navigator: { clipboard: { writeText: async value => { clipboardWrites.push(value) } } },
+  localStorage: { getItem: key => savedWidths.get(key) ?? null, setItem: (key, value) => savedWidths.set(key, value) },
   require: (name) => {
     const platform = {
       react: { createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx }, useContext: ctx => ctx.value, useId: () => 'dv-id', 
         createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
-        useState: initial => [initial, () => {}], useEffect: () => {}, useRef: current => ({ current }),
+        useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}], useEffect: () => {}, useRef: current => ({ current }),
         useLayoutEffect: () => {}, useMemo: make => make(), useCallback: fn => fn,
         useSyncExternalStore: (_subscribe, get) => get(), Fragment: 'fragment',
       },
@@ -36,21 +40,96 @@ runInNewContext(bundle.outputFiles[0].text, {
     return platform[name]
   },
 })
-const { DetailsDrawer } = module.exports
+const { ColumnResizer, DetailsDrawer, useColumnWidth } = module.exports
 
 const bot = { id: 'a', name: 'Chief', sessionId: 'a' }
 const room = { id: 'g', name: 'Writers', named: true, members: ['a'] }
 const roster = { byId: { a: bot }, roomsById: { g: room }, bots: [], exchangeTurns: {}, questions: {}, memory: false }
 const hook = value => select => select(value)
-const drawer = (sessionId, actions, liveRoster = roster) => DetailsDrawer({
-  sessionId, roster: liveRoster, actions,
-  useSessions: hook({ byId: {} }),
+const drawer = (sessionId, actions, liveRoster = roster, { sessionList = { byId: {} }, ...props } = {}) => DetailsDrawer({
+  sessionId, roster: liveRoster, actions, ...props,
+  useSessions: hook(sessionList),
   useSessionStatus: hook(new Map()),
   useActivity: hook({}),
   useWork: hook({ bots: {}, approvals: [] }),
   useBrowserTabs: hook({}),
   useBrowserPages: hook({}),
 })
+const nodesOf = node => Array.isArray(node) ? node.flatMap(nodesOf)
+  : node && typeof node === 'object' ? [node, ...nodesOf(node.children ?? [])] : []
+
+test('the native resize grip reuses the saved width and protects the center chat from resizing', () => {
+  savedWidths.set('ds-bot.column-width.details', '400')
+  const [width, change] = useColumnWidth('details')
+  assert.equal(width, 400)
+  change(480)
+  assert.equal(savedWidths.get('ds-bot.column-width.details'), '400', 'Preview does not overwrite the prior width')
+  const grip = ColumnResizer({ side: 'details', width, onChange: change })
+  const frame = { clientWidth: 1000, querySelector: () => ({ getBoundingClientRect: () => ({ width: 280 }) }) }
+  let pointer
+  const element = {
+    parentElement: { getBoundingClientRect: () => ({ width: 350 }) },
+    closest: () => frame,
+    setPointerCapture: id => { pointer = id },
+    hasPointerCapture: id => pointer === id,
+    releasePointerCapture: () => { pointer = undefined },
+  }
+  grip.props.onPointerDown({ button: 0, currentTarget: element, clientX: 700, pointerId: 1, preventDefault() {} })
+  grip.props.onPointerMove({ clientX: 500, pointerId: 1 })
+  assert.equal(savedWidths.get('ds-bot.column-width.details'), '400')
+  grip.props.onPointerUp({ clientX: 650, pointerId: 1 })
+  assert.equal(savedWidths.get('ds-bot.column-width.details'), '400')
+  assert.equal(pointer, undefined)
+  grip.props.onKeyDown({ key: 'ArrowRight', currentTarget: element, preventDefault() {} })
+  assert.equal(savedWidths.get('ds-bot.column-width.details'), '334', 'Keyboard starts from the actual constrained width')
+})
+
+test('the native Bot drawer puts its model and schedules first and keeps the Library tab', () => {
+  const personalBot = { ...bot, rabiPersona: { roleId: 'chief-role' } }
+  const fixture = { ...roster, byId: { a: personalBot }, permissions: { options: ['safe'] } }
+  const actions = { rabiWorkspace: {} }
+  const view = nodesOf(drawer('a', actions, fixture, { compact: true }))
+  const details = view.find(node => node.props?.className === 'bt-drawer-body')
+  assert.deepEqual([...details.children].filter(Boolean).slice(0, 3).map(node => node.props.key), ['model', 'stats', 'routines'])
+  assert.equal(view.filter(node => node.props?.className === 'bt-drawer-current-model').length, 1)
+  assert.equal(view.filter(node => node.props?.className === 'bt-drawer-model').length, 0)
+  assert.equal(view.some(node => node.props?.key === 'permission' || node.props?.key === 'folder'), false)
+  const libraryTab = view.find(node => node.props?.role === 'tab' && node.props.key === 'library')
+  assert.ok(libraryTab)
+  assert.equal(view.find(node => node.props?.items)?.props['aria-label'], 'More')
+  const library = nodesOf(drawer('a', actions, fixture, { compact: true, startTab: 'library' }))
+  assert.ok(library.some(node => node.type?.name === 'RabiWorkspace' && node.props.bot === personalBot))
+  const ownWindow = nodesOf(drawer('a', actions, fixture))
+  assert.equal(ownWindow.some(node => node.props?.key === 'library'), false)
+  assert.ok(ownWindow.some(node => node.props?.key === 'permission'))
+})
+
+test('the native group drawer opens its own document library and member manager', () => {
+  const actions = { groupLibraryList() {} }
+  const details = nodesOf(drawer('g', actions, roster, { compact: true }))
+  const tabs = details.filter(node => node.props?.role === 'tab').map(node => node.props.key)
+  assert.deepEqual([...tabs], ['details', 'library', 'members'])
+  const library = nodesOf(drawer('g', actions, roster, { compact: true, startTab: 'library' }))
+  assert.ok(library.some(node => node.type?.name === 'GroupLibrary' && node.props.room === room))
+  const members = nodesOf(drawer('g', actions, roster, { compact: true, startTab: 'members' }))
+  assert.ok(members.some(node => node.type?.name === 'GroupMembers' && node.props.room === room))
+})
+
+test('the native Bot drawer copies the visible conversation without hidden delivery turns', async () => {
+  const fixture = { ...roster, exchangeTurns: { a: ['hidden-turn'] } }
+  const sessionList = { byId: {}, projectionsBySession: { a: { values: { turnOutline: [
+    { turn: 'visible-turn', prompt: 'Visible question', response: 'Visible answer' },
+    { turn: 'hidden-turn', prompt: 'Hidden prompt', response: 'Hidden answer' },
+  ] } } } }
+  const nodes = nodesOf(drawer('a', {}, fixture, { compact: true, sessionList }))
+  const copy = nodes.find(node => node.props?.title === 'Copy conversation as Markdown')
+  assert.ok(copy)
+  copy.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(clipboardWrites.at(-1), /Visible question[\s\S]*Chief[\s\S]*Visible answer/)
+  assert.doesNotMatch(clipboardWrites.at(-1), /Hidden prompt|Hidden answer/)
+})
+
 const moreButton = (node) => {
   if (Array.isArray(node)) return node.map(moreButton).find(found => found !== null) ?? null
   if (node === null || typeof node !== 'object') return null

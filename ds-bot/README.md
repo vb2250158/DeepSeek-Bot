@@ -307,3 +307,5 @@ dev/check.sh                             # all checks (see below)
 [Apache-2.0](LICENSE)
 
 Persisted Rabi assistant replies with matching local tool metadata and result text remain readable in Bot history and searchable after upgrading. Scheduled replies appear after their matching turn finishes, including replies recorded after the turn ends. The derived chat search index rebuilds from Session logs.
+
+DS Bot shows Rabi schedules assigned to the selected Bot in its details panel and in Team → Scheduled tasks. Edits and pause controls update the original rule in its owning Rabi role. DSH continues to run its own schedules, including schedules for group chats.

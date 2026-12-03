@@ -67,6 +67,37 @@ html:not([data-windows-titlebar]) [class*="_footArea"],:not([class*="_collapsed"
 // Adapts DSH's conversation DOM (header, scroller, step-process, composer card,
 // user bubble, toBottomSlot, composer dock) when DS Bot runs inside DSH.
 export const DSH_CONVERSATION_CSS = `
+/* Owned Bot transcript rows retain their shared avatar column across seams. */
+.bt-chat-column{--bt-avatar-col:46px;--bt-seam-radius:6px;--bt-seam-gap:4px}
+.bt-chat-column .bt-speaker-reply{min-width:0;padding-inline-start:var(--bt-avatar-col)}
+.bt-chat-column .bt-group-name.bt-speaker{position:relative;display:block;min-height:18px;margin:0 0 4px;font-size:12px;line-height:18px;font-weight:500;color:var(--bt-ink-2)}
+.bt-chat-column .bt-group-name.bt-speaker>.bt-lead{position:absolute;inset-inline-start:calc(-1 * var(--bt-avatar-col));top:0;margin:0}
+.bt-chat-column :is(.bt-urow-me,[data-rabi-message]:has(>.bt-uhead)){position:relative;width:100%;max-width:100%;box-sizing:border-box;padding-inline-end:var(--bt-avatar-col)}
+.bt-chat-column .bt-urow-me>.bt-umsg{width:100%}
+.bt-chat-column .bt-urow-me>.bt-urow{margin:0}
+.bt-chat-column .bt-uhead{display:flex;justify-content:flex-end;align-items:flex-start;min-height:18px;margin:0 0 4px;font-size:12px;line-height:18px;color:var(--bt-ink-2)}
+.bt-chat-column .bt-uname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-chat-column .bt-uavatar{position:absolute;inset-inline-end:0;top:0;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;overflow:hidden;background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-chat-column .bt-uavatar>img{width:100%;height:100%;object-fit:cover;display:block}
+.bt-chat-column [data-bt-speaker][data-seam-prev]>:is(.bt-speaker,.bt-uhead){display:none}
+.bt-chat-column :is([data-chat-flow-kind],[data-bt-flow-kind]):has([data-bt-speaker][data-seam-prev]){margin-top:var(--bt-seam-gap)!important}
+.bt-chat-column .bt-earlier [data-bt-speaker][data-seam-prev]{margin-top:var(--bt-seam-gap)}
+.bt-chat-column .bt-speaker-reply[data-seam-prev] .bt-msg[data-first]>.bt-msg-line>.bt-bubble{border-start-start-radius:var(--bt-seam-radius)}
+.bt-chat-column .bt-speaker-reply[data-seam-next] .bt-msg[data-last]>.bt-msg-line>.bt-bubble{border-end-start-radius:var(--bt-seam-radius)}
+.bt-chat-column .bt-urow-me[data-seam-prev] :is(.bt-ububble,.bt-ubody,[class*="_bubble"]){border-start-end-radius:var(--bt-seam-radius)!important}
+.bt-chat-column .bt-urow-me[data-seam-next] :is(.bt-ububble,.bt-ubody,[class*="_bubble"]){border-end-end-radius:var(--bt-seam-radius)!important}
+body[data-bt-layout=flat] .bt-chat-column :is(.bt-urow-me,[data-rabi-message]:has(>.bt-uhead)){padding-inline-end:0}
+body[data-bt-layout=flat] .bt-chat-column .bt-uhead{display:none}
+.bt-chat-column [data-chat-flow-kind=user] :is(.bt-uclock,[class*="_timeStart"],[class*="_timeEnd"]){display:none}
+.bt-chat-column [data-chat-flow-kind="model-retry"]:has(> [data-slot="conversation.chat.node"] details:not([data-active])){display:none!important}
+.bt-chat-column .bt-silent-run{font-size:12px;line-height:20px;color:var(--bt-ink-2)}
+.bt-turn-avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;padding:0;border:0;background:transparent;color:inherit;cursor:pointer}
+.bt-turn-avatar:focus-visible{outline:1px solid var(--bt-accent);outline-offset:2px}
+.bt-run-history{display:grid;gap:10px;max-height:65vh;overflow:auto}
+.bt-history-call{min-width:0;overflow-wrap:anywhere}
+.bt-history-call>summary{cursor:pointer}
+.bt-history-call>summary .bt-set-hint{margin-inline-start:10px}
+.bt-history-call pre{max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-trigger-menu] [role=option]>span{text-align:left}
 [data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px)}
 [class*="_scroll"]>[class*="_column"]::before{content:var(--bt-first-sep,none);display:block;flex:none;height:28px;margin:17px 0 12px;font-size:12px;line-height:28px;text-align:center;color:var(--bt-ink-2);white-space:nowrap}

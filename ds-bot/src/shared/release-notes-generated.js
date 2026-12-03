@@ -33,6 +33,20 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.4.5-rabi.7",
+    "date": "2026-12-03",
+    "notes": {
+      "en": {
+        "items": [
+          "Restore the DSH Web Bot chat avatars, compact message groups, date separators, and execution details.",
+          "Restore the compact details drawer, group library, and Rabi schedules with the original owners and task identities.",
+          "Preserve the native DSH navigation, pin previews, blue theme, and upstream section hover alignment.",
+          "Bound failed-turn inbox wakeups so one queued input cannot keep restarting a failed turn."
+        ]
+      }
+    }
+  },
+  {
     "version": "0.4.5-rabi.5",
     "date": "2026-12-03",
     "notes": {
