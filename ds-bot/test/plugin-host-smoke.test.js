@@ -131,6 +131,8 @@ function loadBuiltClientBundle(domWindow) {
 }
 
 const HOST_SLOTS = [
+  'main',
+  'sidebar.panellist',
   'sidebar.workspaces',
   'sidebar.brand.mark',
   'sidebar.brand.name',
@@ -536,8 +538,11 @@ async function createStrictClientHost(t, {
   }
 
   class MockLayoutService extends Service {
-    constructor(ctx) { super(ctx, 'layout') }
-    selectPanel() {}
+    constructor(ctx) {
+      super(ctx, 'layout')
+      this.panelInfo = observable({ activePanelId: null })
+    }
+    selectPanel(id) { this.panelInfo.set({ activePanelId: id }) }
     toggleSidebar() {}
   }
 
@@ -1176,7 +1181,11 @@ test('built source-Web client leaves native settings entrances in place', async 
     assert.equal(host.slots.entries('sidebar.settings').length, 0)
     assert.equal(host.slots.entries('settings.trigger').length, 0)
     assert.equal(host.slots.entries('settings.launcher').length, 0)
-    assert.ok(host.slots.entries('sidebar.workspaces').length > 0, 'DS Bot sidebar remains mounted')
+    assert.equal(host.slots.entries('sidebar.workspaces').length, 0)
+    assert.ok(host.slots.entries('sidebar.panellist').some(entry => entry.options.id === 'ds-bot'))
+    host.root.get('layout').selectPanel('ds-bot')
+    await delay(20)
+    assert.ok(host.slots.entries('bot.team').length > 0, 'The Bot list is mounted inside its own panel')
     assert.ok(host.slots.entries('shell.overlay').some(entry => entry.options.id === 'bot'), 'DS Bot retains its own overlays')
     assert.deepEqual(host.calls.fiberErrors, [])
     await fiber.dispose()
@@ -1202,7 +1211,9 @@ test('built client.js mounts with nested sessionStatus and handles late arrival,
       await delay(40)
       assert.deepEqual(host.calls.fiberErrors, [], 'no fiber errors on 0.2.2-rc.5 host mount')
 
-      const sidebarEntry = host.slots.entries('sidebar.workspaces')[0]
+      host.root.get('layout').selectPanel('ds-bot')
+      await delay(20)
+      const sidebarEntry = host.slots.entries('bot.team')[0]
       assert.ok(sidebarEntry, 'ds-bot must activate on DSH 0.2.2-rc.5 where uiSession.sessionStatus is not a separate service')
       const { hooks } = sidebarEntry.options.inject()
       assert.equal(hooks.ui.getSnapshot().toast, null)
@@ -1244,7 +1255,9 @@ test('built client.js mounts with nested sessionStatus and handles late arrival,
       await delay(40)
       assert.deepEqual(host.calls.fiberErrors, [], 'no fiber errors before late dotted services arrive')
 
-      const sidebarEntry = host.slots.entries('sidebar.workspaces')[0]
+      host.root.get('layout').selectPanel('ds-bot')
+      await delay(20)
+      const sidebarEntry = host.slots.entries('bot.team')[0]
       assert.ok(sidebarEntry, 'ds-bot must still activate before late uiSession.sessionStatus arrives')
       const { hooks } = sidebarEntry.options.inject()
 

@@ -161,7 +161,7 @@ async function loadClientModule(entry, extraGlobals = {}, reactOverrides = {}) {
   }
 }
 
-async function bootClientIndex({ rpc, dsBotApp, storage = makeStorage(), initialSessions = {} } = {}) {
+async function bootClientIndex({ rpc, dsBotApp, storage = makeStorage(), initialSessions = {}, activePanelId = null } = {}) {
   const dom = new JSDOM('<!doctype html><head></head><body><div id="root"></div></body>', { url: 'http://localhost/' })
   const { window } = dom
   const { document } = window
@@ -225,7 +225,7 @@ async function bootClientIndex({ rpc, dsBotApp, storage = makeStorage(), initial
     },
     inject: () => ({ dispose() {} }),
     theme: { overrideTokens: () => () => {} },
-    layout: { selectPanel() {}, toggleSidebar() {} },
+    layout: { panelInfo: createSource({ activePanelId }), selectPanel() {}, toggleSidebar() {} },
     uiWorkspace: { openSession() {} },
     uiConversation: {
       events: {
@@ -1284,6 +1284,7 @@ test('index.js pull loop keeps retrying avatar on transient failure without adva
   const stateSinceCalls = []
   let failFirstAvatar = true
   const app = await bootClientIndex({
+    activePanelId: 'ds-bot',
     rpc: async (endpoint, payload) => {
       if (endpoint === 'state') {
         stateSinceCalls.push(payload.since)
@@ -1360,6 +1361,7 @@ test('index.js pull loop keeps retrying avatar on transient failure without adva
   let stateCalls = 0
   let avatarCalls = 0
   const app2 = await bootClientIndex({
+    activePanelId: 'ds-bot',
     initialSessions: {
       's-agent-1': { id: 's-agent-1', retainedBy: { mainView: 1 } },
     },
