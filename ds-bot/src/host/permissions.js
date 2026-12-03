@@ -291,6 +291,7 @@ export function install(rt) {
   }
 
   async function applyReviewPolicy(agent) {
+    if (!agent) return
     const approval = ctx.get?.('approval')
     if (!approval || !rt.state) return
     const sessionId = agent.session?.id ?? agent.id

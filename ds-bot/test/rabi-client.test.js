@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { rabiClient } from '../src/host/rabi-client.js'
+import { install as installPermissions } from '../src/host/permissions.js'
 
 test('a Manager storage timeout is a readable failed read, without replay', async () => {
   const calls = []
@@ -37,7 +38,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 
-async function runtimeClient(t, receipt) {
+async function runtimeClient(t, receipt, { withPermissions = false } = {}) {
   const ctx = new Context()
   t.after(async () => ctx.fiber.dispose())
   await ctx.plugin(SessionProjections)
@@ -47,6 +48,12 @@ async function runtimeClient(t, receipt) {
   else if (typeof ctx.tools.setExecutor === 'function') await ctx.plugin(await import('@deepseek-ai/dsh-tool-executor-native'))
   const calls = []
   const fixture = inner => {
+    if (withPermissions) {
+      inner.effect(() => inner.provide('approval', {
+        setPolicy() { assert.fail('A host request has no Session approval policy to change') },
+      }))
+      installPermissions({ ctx: inner, state: {} })
+    }
     inner.tools.register(defineTool({
       name: 'rabiroute_manager_api',
       description: 'Isolated Manager fixture; never connects to a real Manager.',
@@ -66,6 +73,14 @@ test('the installed tool runtime dispatches a Manager read exactly once', async 
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0].args, { method: 'GET', path: '/api/fixture' })
   assert.equal(calls[0].signal.aborted, false)
+})
+
+test('the Bot approval listener allows a standalone schedule read to reach the Manager tool', async t => {
+  const path = '/api/automation/ds-bot-rules'
+  const receipt = { ok: true, statusCode: 200, body: JSON.stringify({ code: 0, data: { rules: [{ id: 'schedule-1' }] } }) }
+  const { client, calls } = await runtimeClient(t, receipt, { withPermissions: true })
+  assert.deepEqual(await client.json(path), { code: 0, data: { rules: [{ id: 'schedule-1' }] } })
+  assert.deepEqual(calls.map(call => call.args), [{ method: 'GET', path }])
 })
 
 test('the installed tool runtime retains one uncertain Manager write and its headers', async t => {
