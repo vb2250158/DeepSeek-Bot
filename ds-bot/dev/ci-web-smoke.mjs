@@ -94,14 +94,25 @@ if (process.argv[2] === '--host') {
     const headers = { cookie, origin, referer: origin + '/', 'sec-fetch-site': 'same-origin' }
     const web = await fetch(origin, { headers, signal: AbortSignal.timeout(15_000) })
     assert.equal(web.status, 200)
-    const bot = await fetch(origin + '/api/bot', {
-      method: 'POST',
-      headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify({ endpoint: 'state', payload: {} }),
-      signal: AbortSignal.timeout(15_000),
+    const callBot = async (endpoint, payload = {}) => {
+      const response = await fetch(origin + '/api/bot', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ endpoint, payload }),
+        signal: AbortSignal.timeout(15_000),
+      })
+      assert.equal(response.status, 200)
+      const result = await response.json()
+      assert.equal(result.ok, true, `${endpoint}: ${result.error?.message ?? 'request failed'}`)
+      return result.value
+    }
+    await callBot('state')
+    const bot = await callBot('create-bot', { name: 'Receipt test' })
+    const { botScopeId } = await callBot('rabi-automation-catalog', { schemaVersion: 1 })
+    const receipt = await callBot('rabi-automation-reconcile', {
+      schemaVersion: 1, botScopeId, botId: bot.id, deliveryId: 'web-smoke-receipt', message: 'Receipt fixture',
     })
-    assert.equal(bot.status, 200)
-    assert.equal((await bot.json()).ok, true)
+    assert.equal(receipt.state, 'not_found')
     const client = readFileSync(join(plugin, 'client.js'), 'utf8')
     const built = client.replace(/(?:\r?\n)?\/\/[#@] sourceMappingURL=[^\r\n]*\r?\n?$/u, '')
     const routes = new Set()
@@ -119,7 +130,7 @@ if (process.argv[2] === '--host') {
       return response.text()
     }))
     assert(bodies.some(body => body.includes(built)), 'The Web profile did not serve the built DS Bot client')
-    console.log('Source Web served the built DS Bot client and authenticated Bot state')
+    console.log('Source Web served the built client and returned a native DS Bot receipt result')
     if (process.argv.includes('--check-navigation')) await checkNavigation(entry)
   } catch (error) {
     console.error(output.replace(/([?&](?:token|key)=)[A-Za-z0-9_-]+/giu, '$1[redacted]'))

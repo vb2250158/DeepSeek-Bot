@@ -11,7 +11,15 @@ async function fixture(t) {
   const bot = { id: 'bot', name: 'Personal', sessionId: 'part2', segments: [{ sessionId: 'bot' }] }
   const logs = new Map([['bot', []], ['part2', []]])
   const calls = [], disposers = []
-  const rt = { dshHome: home, state: { workspaceId: 'workspace', bots: { bot }, rooms: { room: { id: 'room' } } }, ctx: { effect(execute) { const dispose = execute(); disposers.push(dispose); return dispose }, sessions: { flush: async () => true } }, load: async () => {}, readOnly: () => undefined,
+  const rt = { dshHome: home, state: { workspaceId: 'workspace', bots: { bot }, rooms: { room: { id: 'room' } } }, ctx: {
+    effect(execute) { const dispose = execute(); disposers.push(dispose); return dispose },
+    sessions: { get: id => logs.has(id) ? { id } : undefined, flush: async () => true },
+    sessionQuery: { async observeSession(id) {
+      if (!logs.has(id)) throw new Error('missing')
+      return { source: 'live', inheritedEventCount: 0, events: logs.get(id), [Symbol.dispose]() {} }
+    } },
+    get(name) { return this[name] },
+  }, load: async () => {}, readOnly: () => undefined,
     botOf: id => id === bot.id ? bot : undefined, chatOf: () => bot.sessionId,
     ensureCapabilities: async () => {},
     resolveAgent: async id => {
@@ -69,6 +77,23 @@ test('delivery follows stable Bot identity and reconciles the original receipt a
   assert.deepEqual(await f.call('reconcile'), accepted)
   assert.equal(f.calls.length, 1)
   assert.equal((await f.call('deliver', { ...f.body, message: 'Different' })).state, 'conflict')
+  assert.equal(f.calls.length, 1)
+})
+
+test('an archived receipt is checked without starting an Agent or flushing a cold Session', async t => {
+  const f = await fixture(t)
+  const initial = await f.call('deliver')
+  f.bot.segments.push({ sessionId: 'part2' }); f.bot.sessionId = 'part3'; f.logs.set('part3', [])
+  const closed = []
+  f.rt.resolveAgent = () => assert.fail('Receipt lookup started an Agent')
+  f.rt.ctx.sessions.flush = () => assert.fail('A stored receipt requires no write')
+  const observe = f.rt.ctx.sessionQuery.observeSession
+  f.rt.ctx.sessionQuery.observeSession = async (id, options) => {
+    assert.equal(options.projectionMode, 'none')
+    return { ...await observe(id), source: 'prepared', [Symbol.dispose]: () => closed.push(id) }
+  }
+  assert.deepEqual(await f.call('reconcile'), initial)
+  assert.deepEqual(closed, ['part3', 'bot', 'part2'])
   assert.equal(f.calls.length, 1)
 })
 

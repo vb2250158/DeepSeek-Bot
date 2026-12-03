@@ -46,10 +46,11 @@ export function install(rt) {
     for (const sessionId of sessions) {
       signal?.throwIfAborted()
       try {
-        const agent = await rt.resolveAgent(sessionId)
-        const session = agent.session
-        for (const event of session.snapshotEvents()) {
-          if (Number(event.seq) < Number(session.inheritedEventCount ?? 0)) continue
+        // A receipt lookup must not activate an archived Agent or its tools.
+        using observation = await ctx.get('sessionQuery').observeSession(sessionId, { projectionMode: 'none', signal })
+        for (const event of observation.events) {
+          signal?.throwIfAborted()
+          if (Number(event.seq) < Number(observation.inheritedEventCount ?? 0)) continue
           const messages = event.type === 'agent/inbox/spliced' ? event.data.inserted : event.type === 'user/message' ? [event.data] : []
           for (const message of messages) {
             let prompt
@@ -65,7 +66,10 @@ export function install(rt) {
               prompt = textOf(message)
             }
             const outcome = prompt === body.message ? 'accepted' : 'conflict'
-            if (outcome === 'accepted' && !await ctx.sessions.flush(session)) throw new Error('Session persistence did not acknowledge the delivery')
+            if (outcome === 'accepted' && observation.source === 'live') {
+              const session = ctx.sessions.get(sessionId)
+              if (!session || !await ctx.sessions.flush(session)) throw new Error('Session persistence did not acknowledge the delivery')
+            }
             return { schemaVersion: 1, state: outcome, botScopeId: target.botScopeId, botId: target.botId, deliveryId: target.deliveryId, requestId: target.requestId, sessionId, runtimeId }
           }
         }
