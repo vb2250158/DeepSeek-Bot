@@ -1189,7 +1189,9 @@ test('built source-Web client leaves native settings and the default DSH palette
     await delay(20)
     assert.ok(host.slots.entries('bot.team').length > 0, 'The Bot list is mounted inside its own panel')
     assert.deepEqual(host.calls.themeOverrides, [], 'The embedded default leaves the DSH palette in charge')
-    const themeStyle = domEnv.window.document.querySelector('style[data-dsh-bot=theme]')
+    const themeStyle = [...domEnv.window.document.querySelectorAll('style')]
+      .find(style => style.dataset.dshBot === 'theme')
+    assert.ok(themeStyle, 'The embedded client installs the theme stylesheet')
     assert.match(themeStyle.textContent, /--bt-main:var\(--dsw-alias-bg-base\)/)
     assert.ok(host.slots.entries('shell.overlay').some(entry => entry.options.id === 'bot'), 'DS Bot retains its own overlays')
     assert.deepEqual(host.calls.fiberErrors, [])
