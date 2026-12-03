@@ -458,6 +458,20 @@ test('a Bot Session gets its eligible team tools in its own scope', async (t) =>
   assert.deepEqual(scopedNames(host, 'a').sort(), expected)
 })
 
+test('a member Bot can read its group library from its own chat but cannot read another group', async (t) => {
+  const host = start()
+  t.after(host.stop)
+  await host.call('state', {})
+  rt.state.rooms.r2 = { ...structuredClone(rt.roomOf('r1')), id: 'r2', name: 'Design', members: ['a'] }
+  for (const id of ['a', 'b', 'plain1']) await host.agentCreated(id)
+  assert.ok(scopedNames(host, 'b').includes('read_group_library'))
+  assert.ok(!scopedNames(host, 'plain1').includes('read_group_library'))
+  assert.deepEqual(JSON.parse(await host.tool('read_group_library', { group: 'Ops' }, 'b')), { files: [], nextCursor: null })
+  assert.match(await host.tool('read_group_library', { group: 'Design' }, 'b'), /No group chat/)
+  assert.deepEqual(JSON.parse(await host.tool('read_group_library', { group: 'Design' }, 'a')), { files: [], nextCursor: null })
+  assert.match(await host.tool('read_group_library', { group: 'Ops' }, 'plain1'), /Only Bots/)
+})
+
 test('a Bot with no connector off never reads the served schemas for the mask', async (t) => {
   const host = start()
   t.after(host.stop)

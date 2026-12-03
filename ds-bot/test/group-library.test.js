@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, symlink, writeFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, mkdir, readFile, symlink, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -8,12 +8,23 @@ import { install } from '../src/host/group-library.js'
 async function start(t, config = {}) {
   const home = await mkdtemp(join(tmpdir(), 'ds-bot-group-library-'))
   t.after(() => rm(home, { recursive: true, force: true }))
-  const rooms = { first: { id: 'first', name: 'First' }, second: { id: 'second', name: 'Second' } }
+  const rooms = {
+    first: { id: 'first', name: 'First', members: ['member'] },
+    second: { id: 'second', name: 'Second', members: [] },
+  }
+  const activeOwners = new Map([['member', 'member'], ['group-session', 'member'], ['main', 'main']])
   const tools = new Map()
   let readOnly
   const rt = { home, config, teamTools: [], roomOf: id => rooms[id], readOnly: () => readOnly, warn() {},
-    ctx: { tools: { register: tool => tools.set(tool.name, tool) } }, load: async () => {}, selfOf: id => id,
-    botOf: id => id === 'member' ? { id } : undefined, pickRoom: name => ({ room: Object.values(rooms).find(room => room.name === name) }) }
+    ctx: { tools: { register: tool => tools.set(tool.name, tool) } }, load: async () => {},
+    selfOf: id => id === 'archived' ? 'member' : activeOwners.get(id),
+    isBotSession: id => activeOwners.has(id),
+    botOf: id => id === 'member' || id === 'main' ? { id } : undefined,
+    pickRoom: (ref, self) => {
+      const room = Object.values(rooms).find(entry => (entry.id === ref || entry.name === ref)
+        && (self === 'main' || entry.members.includes(self)))
+      return room === undefined ? { error: 'No visible group chat' } : { room }
+    } }
   install(rt)
   for (const tool of rt.teamTools) tools.set(tool.name, tool)
   return { rt, home, rooms, tools, lock: () => { readOnly = 'Another Host owns this team' },
@@ -95,12 +106,42 @@ test('files changed outside the app still obey text and size limits on read', as
   await assert.rejects(call('read', { name: 'big.md' }), /file limit/)
 })
 
-test('the library tool returns recorded file data only to team Bots', async t => {
-  const { call, tools } = await start(t)
-  await call('add', { name: 'guide.md', text: 'Reference only' })
+test('library reads follow the Bot’s existing group visibility', async t => {
+  const { call, rooms, tools } = await start(t)
+  await call('add', { name: 'guide.md', text: 'First group reference' })
+  await call('add', { roomId: 'second', name: 'guide.md', text: 'Second group reference' })
+  const tool = tools.get('read_group_library')
+  const read = (id, args = {}) => tool.execute(args, { agent: { id } })
+  assert.deepEqual(JSON.parse(await read('member', { group: 'First' })), { files: [{ name: 'guide.md' }], nextCursor: null })
+  assert.equal(JSON.parse(await read('group-session', { group: 'first', file: 'guide.md' })).text, 'First group reference')
+  assert.equal(JSON.parse(await read('main', { group: 'Second', file: 'guide.md' })).text, 'Second group reference')
+  assert.match(await read('member', { group: 'Second', file: 'guide.md' }), /No visible group/)
+  await assert.rejects(read('member', {}), { code: 'INVALID_ARGS' })
+  assert.match(await read('member', { group: ' ' }), /Specify a group/)
+  for (const id of ['outsider', 'first', 'archived']) {
+    assert.match(await read(id, { group: 'First' }), /Only Bots/)
+  }
+  rooms.first.members = []
+  assert.match(await read('group-session', { group: 'First' }), /No visible group/)
+})
+
+test('listing a library from a Bot does not create its folder', async t => {
+  const { tools, rt } = await start(t)
   const tool = tools.get('read_group_library')
   const result = await tool.execute({ group: 'First' }, { agent: { id: 'member' } })
-  assert.deepEqual(JSON.parse(result), { files: [{ name: 'guide.md' }], nextCursor: null })
-  assert.equal(JSON.parse(await tool.execute({ group: 'First', file: 'guide.md' }, { agent: { id: 'member' } })).text, 'Reference only')
-  assert.match(await tool.execute({ group: 'First' }, { agent: { id: 'outsider' } }), /Only Bots/)
+  assert.deepEqual(JSON.parse(result), { files: [], nextCursor: null })
+  await assert.rejects(access(rt.groupLibraryPath('first')), { code: 'ENOENT' })
+})
+
+test('removing a member after the initial library lookup withholds the document', async t => {
+  const { call, rooms, rt, tools } = await start(t)
+  await call('add', { name: 'guide.md', text: 'Member reference' })
+  const pickRoom = rt.pickRoom
+  rt.pickRoom = (ref, self) => {
+    const result = pickRoom(ref, self)
+    if (ref === 'First') rooms.first.members = []
+    return result
+  }
+  const tool = tools.get('read_group_library')
+  assert.match(await tool.execute({ group: 'First', file: 'guide.md' }, { agent: { id: 'member' } }), /no longer has access/)
 })

@@ -40402,7 +40402,6 @@ function rabiDailyTimes(schedule2) {
 
 // src/client/schedules.js
 var import_react14 = require("react");
-var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
 var POLL_MS = 3e4;
 var PENDING_POLL_MS = 1e3;
 var shared = null;
@@ -40699,7 +40698,7 @@ function ScheduleRunSettings({ entry, bot, roster, sessionId, actions, close }) 
     };
   }, [entry.id, entry.title, entry.prompt, entry.rabi, bot?.id, sessionId, actions]);
   return (0, import_react14.createElement)(
-    import_dsh_client_ui_primitives2.Modal,
+    import_dsh_client_ui_primitives.Modal,
     { open: true, title: t("Task settings"), closeLabel: t("Close Chat"), onClose: close },
     result === null ? (0, import_react14.createElement)("p", { role: "status" }, t("Loading…")) : result.error ? (0, import_react14.createElement)("p", { role: "alert" }, result.error) : result.native ? (0, import_react14.createElement)(TaskRow2, { task: result.task, actions, roster, canPause: result.canPause, onView: close, initiallyExpanded: true }) : Boolean(roster?.readOnly) || result.task.editable === false ? (0, import_react14.createElement)(TaskRow2, { task: result.task, actions, roster, onView: close, initiallyExpanded: true }) : (0, import_react14.createElement)(RabiScheduleForm, { bot, actions, task: result.task, revision: result.revision, roles: result.roles, onDone: close, onCancel: close })
   );
@@ -40797,8 +40796,8 @@ function RabiSchedules({ bot, actions, tasks = [], roster, summary = false }) {
       (0, import_react14.createElement)(
         "div",
         { className: "bt-rabi-task-actions" },
-        summary ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", onClick: () => actions.openSettings("schedules", "bot:" + bot.id) }, t("Show all")) : null,
-        (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", disabled: readOnly || !value || pending || opening, onClick: () => void openEditor() }, (0, import_react14.createElement)(PlusIcon), t("New task"))
+        summary ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", onClick: () => actions.openSettings("schedules", "bot:" + bot.id) }, t("Show all")) : null,
+        (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", disabled: readOnly || !value || pending || opening, onClick: () => void openEditor() }, (0, import_react14.createElement)(PlusIcon), t("New task"))
       )
     ),
     !value && !error ? (0, import_react14.createElement)("div", { className: "bt-mem-skel", "aria-label": t("Loading…") }, (0, import_react14.createElement)("span"), (0, import_react14.createElement)("span")) : null,
@@ -40815,7 +40814,7 @@ function RabiSchedules({ bot, actions, tasks = [], roster, summary = false }) {
       onDone: () => setEditing(null),
       onCancel: () => setEditing(null)
     }) : null,
-    value?.nextCursor ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", disabled: pending, onClick: () => void store.more(scope) }, t("Load more")) : null,
+    value?.nextCursor ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", disabled: pending, onClick: () => void store.more(scope) }, t("Load more")) : null,
     (0, import_react14.createElement)("div", { className: summary ? "bt-task-list" : "bt-set-card" }, all.map((task) => task.source === "rabi" ? (0, import_react14.createElement)(RabiScheduleRow, { key: `rabi:${task.id}`, task, bot, actions, summary, readOnly, onView: refresh, onEdit: () => void openEditor(task) }) : summary ? (0, import_react14.createElement)(
       "button",
       { key: `${task.source ?? "dsh"}:${task.id}`, type: "button", className: "bt-task-line", onClick: () => actions.openSettings("schedules", `bot:${bot.id}`) },
@@ -40845,7 +40844,7 @@ function RabiPendingWrite({ entry, actions, readOnly = false }) {
     { className: "bt-set-card bt-rabi-pending", role: "alert" },
     (0, import_react14.createElement)("span", null, entry.operation.body.title ?? t("Scheduled task")),
     (0, import_react14.createElement)("span", { className: "bt-set-hint" }, error || t("This operation needs confirmation. Retry the original request.")),
-    (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { disabled: readOnly || busy, onClick: () => {
+    (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { disabled: readOnly || busy, onClick: () => {
       if (!readOnly) void retry();
     } }, t("Retry"))
   );
@@ -40927,7 +40926,7 @@ function RabiScheduleRow({ task, bot, actions, onView, onEdit, summary, readOnly
         "div",
         { className: "bt-rabi-task-main" },
         (0, import_react14.createElement)(
-          import_dsh_client_ui_primitives2.Button,
+          import_dsh_client_ui_primitives.Button,
           { variant: "ghost", className: "bt-rabi-task-copy", onClick: onEdit, disabled: locked, "aria-label": task.title },
           (0, import_react14.createElement)("span", { className: "bt-task-title" }, task.title),
           (0, import_react14.createElement)(
@@ -40943,17 +40942,17 @@ function RabiScheduleRow({ task, bot, actions, onView, onEdit, summary, readOnly
             )
           )
         ),
-        togglePending && retained && (!activity || activity.retrying) ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-retry", disabled: readOnly || Boolean(activity), onClick: () => void run2() }, t(requested ? "Retry resume" : "Retry pause")) : null
+        togglePending && retained && (!activity || activity.retrying) ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-retry", disabled: readOnly || Boolean(activity), onClick: () => void run2() }, t(requested ? "Retry resume" : "Retry pause")) : null
       ),
       (0, import_react14.createElement)(
         "div",
         { className: "bt-rabi-task-actions" },
-        (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Switch, { checked: togglePending ? requested : task.status === "active", disabled: locked, label: t("Activate {name}", { name: task.title }), describedBy: statusId, onChange: (enabled) => void run2("rabi-schedule-toggle", enabled) }),
-        !summary ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", size: "sm", disabled: locked, onClick: onEdit, "aria-label": t("Edit task") }, (0, import_react14.createElement)(PencilIcon)) : null,
-        !summary ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-delete", disabled: locked, onClick: () => confirming ? void run2("rabi-schedule-delete") : setConfirming(true), "aria-label": t("Delete task") }, confirming ? t("Click again to delete") : (0, import_react14.createElement)(TrashIcon)) : null
+        (0, import_react14.createElement)(import_dsh_client_ui_primitives.Switch, { checked: togglePending ? requested : task.status === "active", disabled: locked, label: t("Activate {name}", { name: task.title }), describedBy: statusId, onChange: (enabled) => void run2("rabi-schedule-toggle", enabled) }),
+        !summary ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", disabled: locked, onClick: onEdit, "aria-label": t("Edit task") }, (0, import_react14.createElement)(PencilIcon)) : null,
+        !summary ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", className: "bt-rabi-task-delete", disabled: locked, onClick: () => confirming ? void run2("rabi-schedule-delete") : setConfirming(true), "aria-label": t("Delete task") }, confirming ? t("Click again to delete") : (0, import_react14.createElement)(TrashIcon)) : null
       )
     ),
-    !togglePending && !toggleFailed && (error || retained) ? (0, import_react14.createElement)("div", { role: "alert", className: "bt-error" }, error?.message || t("This operation needs confirmation. Retry the original request."), retained ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { disabled: readOnly || Boolean(activity), onClick: () => void run2() }, t("Retry")) : null) : null
+    !togglePending && !toggleFailed && (error || retained) ? (0, import_react14.createElement)("div", { role: "alert", className: "bt-error" }, error?.message || t("This operation needs confirmation. Retry the original request."), retained ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { disabled: readOnly || Boolean(activity), onClick: () => void run2() }, t("Retry")) : null) : null
   );
 }
 function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, onCancel, roster, onTarget }) {
@@ -41038,27 +41037,27 @@ function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, on
       setBusy(false);
     }
   };
-  const input = (label, value, change, extra = {}) => (0, import_react14.createElement)("label", { className: "bt-rabi-task-field" }, (0, import_react14.createElement)("span", null, t(label)), (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Input, { value, disabled: locked, onChange: (event) => change(event.target.value), ...extra }));
+  const input = (label, value, change, extra = {}) => (0, import_react14.createElement)("label", { className: "bt-rabi-task-field" }, (0, import_react14.createElement)("span", null, t(label)), (0, import_react14.createElement)(import_dsh_client_ui_primitives.Input, { value, disabled: locked, onChange: (event) => change(event.target.value), ...extra }));
   return (0, import_react14.createElement)(
-    import_dsh_client_ui_primitives2.Modal,
+    import_dsh_client_ui_primitives.Modal,
     { open: true, title: `${bot.name} · ${t(task ? "Edit task" : "New task")} · Rabi`, closeLabel: t("Close"), onClose: busy ? () => {
     } : onCancel, className: "bt-rabi-task-dialog", contentClassName: "bt-rabi-task-content" },
     (0, import_react14.createElement)(
       "form",
       { className: "bt-rabi-task-form", onSubmit: (event) => void submit(event) },
-      onTarget ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Menu, {
+      onTarget ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Menu, {
         open: choosing,
         portal: true,
         onClose: () => setChoosing(false),
         selectedId: bot.id,
-        anchor: (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", disabled: locked, onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
+        anchor: (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", disabled: locked, onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
         items: [...roster.bots, ...roster.rooms].map((item) => ({ id: item.id, label: item.name })),
         onSelect: (id) => {
           setChoosing(false);
           onTarget(id);
         }
       }) : null,
-      !task ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Menu, { open: choosingRole, portal: true, onClose: () => setChoosingRole(false), selectedId: sourceRoleId, anchor: (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", disabled: locked, onClick: () => setChoosingRole(true) }, t("Store rule in Rabi role"), " · ", roles.find((role) => role.id === sourceRoleId)?.name ?? (sourceRoleId || t("Choose a role"))), items: roles.map((role) => ({ id: role.id, label: role.name })), onSelect: (id) => {
+      !task ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Menu, { open: choosingRole, portal: true, onClose: () => setChoosingRole(false), selectedId: sourceRoleId, anchor: (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", disabled: locked, onClick: () => setChoosingRole(true) }, t("Store rule in Rabi role"), " · ", roles.find((role) => role.id === sourceRoleId)?.name ?? (sourceRoleId || t("Choose a role"))), items: roles.map((role) => ({ id: role.id, label: role.name })), onSelect: (id) => {
         setSourceRoleId(id);
         setExpectedRevision(void 0);
         setChoosingRole(false);
@@ -41068,15 +41067,15 @@ function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, on
         "div",
         { className: "bt-rabi-task-field" },
         (0, import_react14.createElement)("span", null, t("What to do")),
-        locked ? (0, import_react14.createElement)("div", { className: "bt-rabi-document" }, message) : (0, import_react14.createElement)(import_dsh_client_ui_primitives2.InlineEditor, { value: message, label: t("What to do"), onChange: setMessage, onSave: () => void submit(), onCancel })
+        locked ? (0, import_react14.createElement)("div", { className: "bt-rabi-document" }, message) : (0, import_react14.createElement)(import_dsh_client_ui_primitives.InlineEditor, { value: message, label: t("What to do"), onChange: setMessage, onSave: () => void submit(), onCancel })
       ),
       task?.template && task.actionType !== "run_script" ? (0, import_react14.createElement)(
         "div",
         { className: "bt-rabi-task-field" },
         (0, import_react14.createElement)("span", null, t("Instructions template")),
-        locked ? (0, import_react14.createElement)("div", { className: "bt-rabi-document" }, template) : (0, import_react14.createElement)(import_dsh_client_ui_primitives2.InlineEditor, { value: template, label: t("Instructions template"), onChange: setTemplate, onSave: () => void submit(), onCancel })
+        locked ? (0, import_react14.createElement)("div", { className: "bt-rabi-document" }, template) : (0, import_react14.createElement)(import_dsh_client_ui_primitives.InlineEditor, { value: template, label: t("Instructions template"), onChange: setTemplate, onSave: () => void submit(), onCancel })
       ) : null,
-      (0, import_react14.createElement)("div", { className: "bt-rabi-task-kinds" }, [["daily_time", "Every day"], ["interval", "Repeat"], ["once_at", "Once"]].map(([value, label]) => (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { key: value, type: "button", disabled: locked, "aria-pressed": kind === value, onClick: () => setKind(value) }, t(label)))),
+      (0, import_react14.createElement)("div", { className: "bt-rabi-task-kinds" }, [["daily_time", "Every day"], ["interval", "Repeat"], ["once_at", "Once"]].map(([value, label]) => (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { key: value, type: "button", disabled: locked, "aria-pressed": kind === value, onClick: () => setKind(value) }, t(label)))),
       kind === "daily_time" ? (0, import_react14.createElement)(
         "div",
         { className: "bt-rabi-task-field" },
@@ -41084,18 +41083,18 @@ function RabiScheduleForm({ bot, actions, task, revision, roles = [], onDone, on
           "div",
           { key: index, className: "bt-rabi-task-field" },
           input("Time", time, (value) => setTimes((current2) => current2.map((item, position) => position === index ? value : item)), { placeholder: "09:00", "aria-label": t("Time {number}", { number: index + 1 }), required: true }),
-          times.length > 1 ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => current2.filter((_, position) => position !== index)), "aria-label": t("Remove time {number}", { number: index + 1 }) }, t("Remove time")) : null
+          times.length > 1 ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => current2.filter((_, position) => position !== index)), "aria-label": t("Remove time {number}", { number: index + 1 }) }, t("Remove time")) : null
         )),
-        (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => [...current2, "09:00"]) }, (0, import_react14.createElement)(PlusIcon), t("Add time")),
+        (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", variant: "ghost", disabled: locked, onClick: () => setTimes((current2) => [...current2, "09:00"]) }, (0, import_react14.createElement)(PlusIcon), t("Add time")),
         (0, import_react14.createElement)("span", { className: "bt-set-hint" }, t("Duplicate times are combined when saved."))
       ) : null,
       kind === "once_at" ? input("Date and time", at2, setAt, { placeholder: "2030-01-01T09:00:00", required: true }) : null,
       kind === "interval" ? (0, import_react14.createElement)(import_react14.Fragment, null, input("Interval in seconds", seconds, setSeconds, { type: "number", min: 1, required: true }), input("Window start", windowStart, setWindowStart, { placeholder: "09:00" }), input("Window end", windowEnd, setWindowEnd, { placeholder: "20:30" })) : null,
-      (0, import_react14.createElement)("label", { className: "bt-rabi-task-enabled" }, t("Enabled in Rabi"), (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Switch, { checked: enabled, label: t("Enabled in Rabi"), disabled: locked, onChange: setEnabled })),
+      (0, import_react14.createElement)("label", { className: "bt-rabi-task-enabled" }, t("Enabled in Rabi"), (0, import_react14.createElement)(import_dsh_client_ui_primitives.Switch, { checked: enabled, label: t("Enabled in Rabi"), disabled: locked, onChange: setEnabled })),
       (0, import_react14.createElement)("p", { className: "bt-set-hint" }, t("Times use the Rabi host time zone.")),
       conflict ? (0, import_react14.createElement)("div", { className: "bt-set-card" }, t("Current rule in Rabi. Review before saving your edits."), (0, import_react14.createElement)("p", null, conflict.title), (0, import_react14.createElement)("p", null, conflict.message), (0, import_react14.createElement)("p", null, conflict.template), conflict.schedule ? timingText(conflict) : null) : null,
       error || operation.current ? (0, import_react14.createElement)("p", { role: "alert", className: "bt-error" }, error || t("This operation needs confirmation. Retry the original request.")) : null,
-      (0, import_react14.createElement)("div", { className: "bt-actions" }, (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", disabled: busy, onClick: onCancel }, t("Cancel")), (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { type: "submit", disabled: busy || !title.trim(), variant: "primary" }, t(operation.current && error ? "Retry" : "Save")))
+      (0, import_react14.createElement)("div", { className: "bt-actions" }, (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", disabled: busy, onClick: onCancel }, t("Cancel")), (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { type: "submit", disabled: busy || !title.trim(), variant: "primary" }, t(operation.current && error ? "Retry" : "Save")))
     )
   );
 }
@@ -41113,12 +41112,12 @@ function NewRabiSchedule({ bot, roster, actions, onTarget, onCancel }) {
   if (!setup) return (0, import_react14.createElement)(
     "div",
     { role: error ? "alert" : "status", className: error ? "bt-error" : "bt-set-hint" },
-    (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Menu, {
+    (0, import_react14.createElement)(import_dsh_client_ui_primitives.Menu, {
       open: choosing,
       portal: true,
       onClose: () => setChoosing(false),
       selectedId: bot.id,
-      anchor: (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { type: "button", onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
+      anchor: (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { type: "button", onClick: () => setChoosing(true) }, t("Send to"), " · ", bot.name),
       items: [...roster.bots, ...roster.rooms].map((item) => ({ id: item.id, label: item.name })),
       onSelect: (id) => {
         setChoosing(false);
@@ -41126,8 +41125,8 @@ function NewRabiSchedule({ bot, roster, actions, onTarget, onCancel }) {
       }
     }),
     error || t("Loading…"),
-    error ? (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { onClick: () => void load() }, t("Retry")) : null,
-    (0, import_react14.createElement)(import_dsh_client_ui_primitives2.Button, { onClick: onCancel }, t("Cancel"))
+    error ? (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { onClick: () => void load() }, t("Retry")) : null,
+    (0, import_react14.createElement)(import_dsh_client_ui_primitives.Button, { onClick: onCancel }, t("Cancel"))
   );
   return (0, import_react14.createElement)(RabiScheduleForm, { bot, roster, actions, roles: setup.roles, onTarget, onCancel, onDone: onCancel });
 }
@@ -44777,7 +44776,7 @@ function InstallRow({ install, Row: Row4 }) {
   );
 }
 var providerWorks = (provider) => provider.state === "ready" || provider.state === "loading";
-function ComputerPage({ roster, actions, run: run2, Section: Section2, Row: Row4, Switch: Switch5 }) {
+function ComputerPage({ roster, actions, run: run2, Section: Section2, Row: Row4, Switch: Switch4 }) {
   const readOnly = Boolean(roster?.readOnly);
   const computer = roster.computer ?? { enabled: false };
   const [system, setSystem] = (0, import_react26.useState)(null);
@@ -44811,7 +44810,7 @@ function ComputerPage({ roster, actions, run: run2, Section: Section2, Row: Row4
       (0, import_react26.createElement)(
         Row4,
         { label: t("Let Bots use the computer") },
-        Switch5 === void 0 ? null : (0, import_react26.createElement)(Switch5, { label: t("Let Bots use the computer"), on: computer.enabled === true, disabled: readOnly, onChange: (on) => run2(actions.computerSetEnabled(on)) })
+        Switch4 === void 0 ? null : (0, import_react26.createElement)(Switch4, { label: t("Let Bots use the computer"), on: computer.enabled === true, disabled: readOnly, onChange: (on) => run2(actions.computerSetEnabled(on)) })
       )
     ),
     computer.enabled ? (0, import_react26.createElement)(
@@ -50200,7 +50199,7 @@ function StylesheetField({ value, save, disabled = false }) {
     )
   );
 }
-function AppearancePage({ roster, actions, run: run2, Section: Section2, Row: Row4, Choice: Choice3, Switch: Switch5, ownWindow, dshRows = [] }) {
+function AppearancePage({ roster, actions, run: run2, Section: Section2, Row: Row4, Choice: Choice3, Switch: Switch4, ownWindow, dshRows = [] }) {
   const readOnly = Boolean(roster?.readOnly);
   const prefs = roster.prefs ?? {};
   const appearance = readAppearance(prefs.appearance);
@@ -50239,7 +50238,7 @@ function AppearancePage({ roster, actions, run: run2, Section: Section2, Row: Ro
       ownWindow ? (0, import_react37.createElement)(
         Row4,
         { label: t("Window material") },
-        (0, import_react37.createElement)(Switch5, {
+        (0, import_react37.createElement)(Switch4, {
           label: t("Window material"),
           on: appearance.background === void 0 && appearance.material !== false,
           disabled: readOnly || appearance.background !== void 0,
@@ -50253,7 +50252,7 @@ function AppearancePage({ roster, actions, run: run2, Section: Section2, Row: Ro
       (0, import_react37.createElement)(Row4, { label: t("Message layout") }, (0, import_react37.createElement)(Choice3, { label: t("Message layout"), value: layoutOf(prefs), disabled: readOnly, options: LAYOUTS, pick: (id) => run2(actions.setPrefs({ layout: id })) })),
       layoutOf(prefs) === "flat" ? (0, import_react37.createElement)(Row4, { label: t("Text width") }, (0, import_react37.createElement)(Slider, { label: t("Text width"), value: flatWidthOf(prefs), ...MESSAGE_WIDTH, disabled: readOnly, format: (width) => `${width}%`, save: (flatWidth) => run2(actions.setPrefs({ flatWidth })) })) : null,
       (0, import_react37.createElement)(Row4, { label: t("Bubble width") }, (0, import_react37.createElement)(Slider, { label: t("Bubble width"), value: widthOf(prefs), ...MESSAGE_WIDTH, disabled: readOnly, format: (width) => `${width}%`, save: (width) => run2(actions.setPrefs({ width })) })),
-      (0, import_react37.createElement)(Row4, { label: t("Show thinking") }, (0, import_react37.createElement)(Switch5, { label: t("Show thinking"), on: thinkingShown(prefs), disabled: readOnly, onChange: (thinking) => run2(actions.setPrefs({ thinking })) }))
+      (0, import_react37.createElement)(Row4, { label: t("Show thinking") }, (0, import_react37.createElement)(Switch4, { label: t("Show thinking"), on: thinkingShown(prefs), disabled: readOnly, onChange: (thinking) => run2(actions.setPrefs({ thinking })) }))
     ),
     (0, import_react37.createElement)(
       Section2,
@@ -50507,7 +50506,7 @@ function Row({ label, hint, stack = false, children }) {
 function Card2({ title, children }) {
   return (0, import_react39.createElement)("section", { className: "bt-set-section" }, title ? (0, import_react39.createElement)("h3", null, title) : null, (0, import_react39.createElement)("div", { className: "bt-set-card" }, children));
 }
-function Switch3({ on, label, disabled, onChange }) {
+function Switch2({ on, label, disabled, onChange }) {
   return (0, import_react39.createElement)(
     "button",
     { type: "button", role: "switch", className: "bt-switch", "aria-checked": on, "aria-label": label, disabled, onClick: () => onChange(!on) },
@@ -50519,7 +50518,7 @@ function SwitchRow({ label, hint, on, disabled, onChange }) {
     "div",
     { className: "bt-set-row bt-bs-row" },
     (0, import_react39.createElement)("span", { className: "bt-set-copy" }, (0, import_react39.createElement)("span", { className: "bt-bs-label" }, label), hint ? (0, import_react39.createElement)("span", { className: "bt-set-hint" }, hint) : null),
-    (0, import_react39.createElement)(Switch3, { on, label, disabled, onChange })
+    (0, import_react39.createElement)(Switch2, { on, label, disabled, onChange })
   );
 }
 function modelHint(bot, roster) {
@@ -51704,7 +51703,7 @@ function AddMenu({ actions, run: run2, initialKind = null, onCancel = null, read
           (0, import_react41.createElement)("span", { className: "bt-mail-rule-name" }, item.name),
           (0, import_react41.createElement)("span", { className: "bt-connector-status" }, `${item.source} · ${item.url ?? item.command}`)
         ),
-        (0, import_react41.createElement)(Switch3, { label: item.name, disabled: readOnly, on: picked.some((p) => key(p) === key(item)), onChange: (on) => setPicked((list) => on ? [...list, { source: item.source, name: item.name }] : list.filter((p) => key(p) !== key(item))) })
+        (0, import_react41.createElement)(Switch2, { label: item.name, disabled: readOnly, on: picked.some((p) => key(p) === key(item)), onChange: (on) => setPicked((list) => on ? [...list, { source: item.source, name: item.name }] : list.filter((p) => key(p) !== key(item))) })
       ))) : [
         (0, import_react41.createElement)("input", { key: "name", className: "bt-input", "aria-label": t("Name"), placeholder: t("Name"), value: name, disabled: readOnly, onChange: (e) => setName(e.target.value) }),
         kind === "url" ? (0, import_react41.createElement)("input", { key: "url", className: "bt-input", "aria-label": t("Server address"), placeholder: "https://…", value: url, spellCheck: false, disabled: readOnly, onChange: (e) => setUrl(e.target.value) }) : (0, import_react41.createElement)("input", { key: "cmd", className: "bt-input", "aria-label": t("Command"), placeholder: t("Command, e.g. npx -y some-mcp"), value: command, spellCheck: false, disabled: readOnly, onChange: (e) => setCommand(e.target.value) }),
@@ -60233,7 +60232,7 @@ function RabiConnectionPage({ roster, actions }) {
             "div",
             { className: "bt-rabi-actions" },
             persona.botId ? (0, import_react58.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(busy), onClick: () => actions.openSession(persona.botId) }, t("Open Bot")) : null,
-            (0, import_react58.createElement)(Switch3, { on: persona.linked === true, label: t("Connect {name} automatically", { name: persona.name }), disabled: Boolean(busy) || status.hooksReady !== true, onChange: (on) => void run2(persona.id, async (signal) => {
+            (0, import_react58.createElement)(Switch2, { on: persona.linked === true, label: t("Connect {name} automatically", { name: persona.name }), disabled: Boolean(busy) || status.hooksReady !== true, onChange: (on) => void run2(persona.id, async (signal) => {
               await actions.rabiConnection(on ? "rabi-persona-import" : "rabi-persona-unlink", on ? { roleId: persona.id } : { botId: persona.botId }, signal);
               await refresh(signal);
             }) })
@@ -61225,7 +61224,7 @@ function dshHint(dsh, shown) {
   return t("Version {version}", { version: dsh.current });
 }
 var linkProps = (href) => ({ className: "bt-soft bt-soft-sm bt-about-link", href, target: "_blank", rel: "noopener noreferrer" });
-function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4, Switch: Switch5 = null, onStartTour = null, inlineFeedback = false }) {
+function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4, Switch: Switch4 = null, onStartTour = null, inlineFeedback = false }) {
   const update = useUpdate((value) => value) ?? {};
   const [checking, setChecking] = (0, import_react60.useState)(false);
   const [stars, setStars] = (0, import_react60.useState)(null);
@@ -61304,10 +61303,10 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
       Section2,
       { key: "updates", title: t("Updates") },
       (0, import_react60.createElement)(Row4, { label: "DS Bot", hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? (0, import_react60.createElement)("a", linkProps(update.notesUrl), t("What's new")) : null),
-      ownRow !== null && Switch5 && typeof update.ownApp?.autoUpdate === "boolean" ? (0, import_react60.createElement)(
+      ownRow !== null && Switch4 && typeof update.ownApp?.autoUpdate === "boolean" ? (0, import_react60.createElement)(
         Row4,
         { label: t("Automatic updates") },
-        (0, import_react60.createElement)(Switch5, { label: t("Automatic updates"), on: update.ownApp.autoUpdate, onChange: (on) => run2(actions.setOwnAppAutoUpdate(on)) })
+        (0, import_react60.createElement)(Switch4, { label: t("Automatic updates"), on: update.ownApp.autoUpdate, onChange: (on) => run2(actions.setOwnAppAutoUpdate(on)) })
       ) : null,
       dsh?.current ? (0, import_react60.createElement)(Row4, { label: "DeepSeek Harness", hint: dshHint(dsh, dshShown) }, dshControl) : null
     ),
@@ -61536,7 +61535,7 @@ function ApiPage({ roster, actions, Section: Section2, Row: Row4 }) {
           hint: statusHint(api),
           className: api.status === "error" ? "bt-phone-warn" : ""
         },
-        (0, import_react61.createElement)(Switch3, {
+        (0, import_react61.createElement)(Switch2, {
           on: api.enabled === true,
           label: t("Enable local API server"),
           disabled: busy || readOnly,
@@ -61546,7 +61545,7 @@ function ApiPage({ roster, actions, Section: Section2, Row: Row4 }) {
       (0, import_react61.createElement)(
         Row4,
         { label: t("OpenAI compatibility"), hint: t("Expose /compat/openai/v1/* endpoints for existing OpenAI clients.") },
-        (0, import_react61.createElement)(Switch3, {
+        (0, import_react61.createElement)(Switch2, {
           on: api.openaiCompat !== false,
           label: t("OpenAI compatibility"),
           disabled: busy || readOnly,
@@ -66663,7 +66662,7 @@ function DetailView({ conn, status, roster, actions, onBack }) {
           "span",
           { className: "bt-set-control" },
           state === "error" ? (0, import_react70.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || readOnly, onClick: () => run2(actions.imRetry(conn.id)) }, t("Try again")) : null,
-          (0, import_react70.createElement)(Switch3, { on: conn.enabled, label: t("Enabled"), disabled: busy || readOnly, onChange: (on) => run2(actions.imUpdate(conn.id, { enabled: on })) })
+          (0, import_react70.createElement)(Switch2, { on: conn.enabled, label: t("Enabled"), disabled: busy || readOnly, onChange: (on) => run2(actions.imUpdate(conn.id, { enabled: on })) })
         )
       ),
       (0, import_react70.createElement)(Row2, { label: t("Talks to") }, (0, import_react70.createElement)(TargetMenu, { value: conn.botId ? { botId: conn.botId } : null, roster, label: t("Talks to"), disabled: busy || readOnly, onPick: (next) => next?.botId && run2(actions.imUpdate(conn.id, { botId: next.botId })) }))
@@ -67447,7 +67446,7 @@ function PhonePage({ roster, actions, Section: Section2, Row: Row4 }) {
       (0, import_react73.createElement)(
         Row4,
         { label: t("Phone access"), hint: statusText3(phone), className: phone.error || phone.status === "offline" ? "bt-phone-warn" : "" },
-        (0, import_react73.createElement)(Switch3, {
+        (0, import_react73.createElement)(Switch2, {
           on: phone.on,
           label: t("Phone access"),
           disabled: busy || readOnly,
@@ -68008,7 +68007,7 @@ function PluginAction({ plugin, managerAvailable, busyId, readOnly, onActivateSl
       onClick: () => onInstall(plugin)
     }, isBusy ? t("Enabling…") : t("Add"));
   }
-  return (0, import_react76.createElement)(Switch3, {
+  return (0, import_react76.createElement)(Switch2, {
     on: plugin.kind === "mcp" ? plugin.desired ?? plugin.enabled : plugin.enabled,
     label: name,
     disabled,
@@ -68127,7 +68126,7 @@ function PluginDetailView({ plugin, bots, managerAvailable, busyId, readOnly, on
           "div",
           { key: bot.id, className: "bt-set-row bt-plg-bot-row" },
           (0, import_react76.createElement)("span", { className: "bt-plg-bot-who" }, (0, import_react76.createElement)(BotAvatar, { bot, size: 24, badge: false, live: false }), (0, import_react76.createElement)("span", null, bot.name)),
-          (0, import_react76.createElement)(Switch3, {
+          (0, import_react76.createElement)(Switch2, {
             on,
             label: `${bot.name} — ${name}`,
             disabled,
@@ -69033,7 +69032,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
       (0, import_react77.createElement)(Row4, {
         label: t("Anonymous usage statistics"),
         hint: t("Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.")
-      }, (0, import_react77.createElement)(Switch3, {
+      }, (0, import_react77.createElement)(Switch2, {
         label: t("Anonymous usage statistics"),
         on: !disabled && state?.usage === true && state?.noticeAccepted === true,
         disabled: readOnly || state === null || disabled,
@@ -69042,7 +69041,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
       (0, import_react77.createElement)(Row4, {
         label: t("Anonymous error reports"),
         hint: t("Error codes and DS Bot source frames only. No messages, file paths, or chats.")
-      }, (0, import_react77.createElement)(Switch3, {
+      }, (0, import_react77.createElement)(Switch2, {
         label: t("Anonymous error reports"),
         on: !disabled && state?.errors === true && state?.noticeAccepted === true,
         disabled: readOnly || state === null || disabled,
@@ -69085,7 +69084,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
           disabled: readOnly || state === null || state?.dshSessionLogWritable === false,
           onClick: () => save({ resetDshSessionLog: true })
         }, t("Reset")) : null,
-        (0, import_react77.createElement)(Switch3, {
+        (0, import_react77.createElement)(Switch2, {
           label: t("Upload Session Log to DeepSeek API"),
           on: state?.dshSessionLog === true,
           disabled: readOnly || state === null || state?.dshSessionLogWritable === false,
@@ -69095,7 +69094,7 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
       (0, import_react77.createElement)(Row4, {
         label: t("Send feedback sessions to DeepSeek"),
         hint: t("Only used when submitting feedback in Classic Agent mode. Private Bots and secrets are excluded. Restart to apply fully.")
-      }, (0, import_react77.createElement)(Switch3, {
+      }, (0, import_react77.createElement)(Switch2, {
         label: t("Send feedback sessions to DeepSeek"),
         on: state?.dshFeedbackTelemetry === true,
         disabled: readOnly || state === null,
@@ -69153,7 +69152,7 @@ function TelemetryNotice({ actions, leaving = false, onDone }) {
           (0, import_react77.createElement)(
             "div",
             { className: "bt-set-control" },
-            (0, import_react77.createElement)(Switch3, { label: t("Anonymous usage statistics"), on: usage, disabled: busy, onChange: setUsage })
+            (0, import_react77.createElement)(Switch2, { label: t("Anonymous usage statistics"), on: usage, disabled: busy, onChange: setUsage })
           )
         ),
         (0, import_react77.createElement)(
@@ -69168,7 +69167,7 @@ function TelemetryNotice({ actions, leaving = false, onDone }) {
           (0, import_react77.createElement)(
             "div",
             { className: "bt-set-control" },
-            (0, import_react77.createElement)(Switch3, { label: t("Anonymous error reports"), on: errors, disabled: busy, onChange: setErrors })
+            (0, import_react77.createElement)(Switch2, { label: t("Anonymous error reports"), on: errors, disabled: busy, onChange: setErrors })
           )
         )
       ),
@@ -70889,7 +70888,7 @@ function shortCapacity(value) {
   if (value >= SCALE.k) return `${Math.round(value / SCALE.k)}K`;
   return String(value);
 }
-function Switch4({ on, label, disabled, onChange }) {
+function Switch3({ on, label, disabled, onChange }) {
   return (0, import_react80.createElement)(
     "button",
     { type: "button", role: "switch", className: "bt-switch", "aria-checked": on, "aria-label": label, disabled, onClick: () => onChange(!on) },
@@ -71505,7 +71504,7 @@ function ReasoningEditor({ value, levels, levelsOnly, disabled, onChange }) {
       "div",
       { className: "bt-pv-inline" },
       (0, import_react80.createElement)("span", { className: "bt-pv-inline-label" }, t("Reasoning")),
-      (0, import_react80.createElement)(Switch4, { on, label: t("Reasoning"), disabled, onChange: enable })
+      (0, import_react80.createElement)(Switch3, { on, label: t("Reasoning"), disabled, onChange: enable })
     ),
     on ? (0, import_react80.createElement)(
       "div",
@@ -72869,7 +72868,7 @@ function ServicesForm({
   onOpenWebSearch,
   Section: Section2,
   Row: Row4,
-  Switch: Switch5,
+  Switch: Switch4,
   Segmented: Segmented3
 }) {
   const prefs = { ...DEFAULTS, ...status?.preferences };
@@ -72922,7 +72921,7 @@ function ServicesForm({
           "div",
           { className: "bt-svc-actions" },
           ocrView.state !== "off" ? (0, import_react83.createElement)(Pill, { state: ocrView.state, text: ocrView.text }) : null,
-          (0, import_react83.createElement)(Switch5, {
+          (0, import_react83.createElement)(Switch4, {
             label: t("Image and document reading"),
             on: prefs.ocr === true,
             disabled: readOnly || busy || !ready,
@@ -72973,7 +72972,7 @@ function ServicesForm({
     )
   );
 }
-function DeepSeekServicesPage({ actions, run: run2, Section: Section2, Row: Row4, Switch: Switch5, Segmented: Segmented3, readOnly = false, onOpenWebSearch, openEnginePlugins = null }) {
+function DeepSeekServicesPage({ actions, run: run2, Section: Section2, Row: Row4, Switch: Switch4, Segmented: Segmented3, readOnly = false, onOpenWebSearch, openEnginePlugins = null }) {
   const [status, setStatus] = (0, import_react83.useState)(null);
   const [selection, setSelection] = (0, import_react83.useState)(null);
   const [busy, setBusy] = (0, import_react83.useState)(false);
@@ -73065,7 +73064,7 @@ function DeepSeekServicesPage({ actions, run: run2, Section: Section2, Row: Row4
       onOpenWebSearch,
       Section: Section2,
       Row: Row4,
-      Switch: Switch5,
+      Switch: Switch4,
       Segmented: Segmented3
     })
   );
@@ -75447,7 +75446,7 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
       (0, import_react88.createElement)(
         SetRow,
         { label: t("Enter sends message") },
-        (0, import_react88.createElement)(Switch3, { label: t("Enter sends message"), on: prefs.enterToSend !== false, disabled: readOnly, onChange: (enterToSend) => run2(actions.setPrefs({ enterToSend })) })
+        (0, import_react88.createElement)(Switch2, { label: t("Enter sends message"), on: prefs.enterToSend !== false, disabled: readOnly, onChange: (enterToSend) => run2(actions.setPrefs({ enterToSend })) })
       ),
       !basicDsh.includes("composer-enter") ? (0, import_react88.createElement)(
         SetRow,
@@ -75515,7 +75514,7 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
         (0, import_react88.createElement)(
           SetRow,
           { key: "recall", label: t("Bring up related memory") },
-          (0, import_react88.createElement)(Switch3, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
+          (0, import_react88.createElement)(Switch2, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
         ),
         ...MEMORY_SIZES.map(({ scope, label, size }) => (0, import_react88.createElement)(
           SetRow,
@@ -76321,7 +76320,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
           run: run2,
           Section: SetSection,
           Row: SetRow,
-          Switch: Switch3,
+          Switch: Switch2,
           Segmented,
           readOnly: Boolean(roster?.readOnly),
           onOpenWebSearch: hasWebSearch ? () => actions.openSettings("web-search") : hasSection(dsh, "plugins") ? () => actions.openSettings("plugins", "dsh:web-search") : void 0,
@@ -76344,7 +76343,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
       case "api":
         return (0, import_react88.createElement)(ApiPage, { roster, actions, Section: SetSection, Row: SetRow });
       case "computer":
-        return (0, import_react88.createElement)(ComputerPage, { roster, actions, run: run2, Section: SetSection, Row: SetRow, Switch: Switch3 });
+        return (0, import_react88.createElement)(ComputerPage, { roster, actions, run: run2, Section: SetSection, Row: SetRow, Switch: Switch2 });
       case "browser":
         return (0, import_react88.createElement)(BrowserPage, { roster, actions, run: run2, Section: SetSection, Row: SetRow });
       case "web-search":
@@ -76358,7 +76357,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
       case "feedback":
         return (0, import_react88.createElement)(FeedbackPage, { actions, run: run2, Section: SetSection, Row: SetRow });
       case "about":
-        return (0, import_react88.createElement)(AboutPage, { useUpdate, actions, run: run2, Section: SetSection, Row: SetRow, Switch: Switch3, onStartTour: () => startTour("full"), inlineFeedback: false });
+        return (0, import_react88.createElement)(AboutPage, { useUpdate, actions, run: run2, Section: SetSection, Row: SetRow, Switch: Switch2, onStartTour: () => startTour("full"), inlineFeedback: false });
       default:
         return null;
     }
@@ -76428,7 +76427,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
         }) : null,
         shown === "account" && hasAccount ? (0, import_react88.createElement)("div", { className: "bt-dsh-section" }, dsh.renderSlot("settings.section", { close, openModels: () => actions.openSettings("models") }, { only: "account" })) : null,
         shown === "general" ? (0, import_react88.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken }) : null,
-        shown === "appearance" ? (0, import_react88.createElement)(AppearancePage, { roster, actions, run: run2, Section: SetSection, Row: SetRow, Choice: Choice2, Switch: Switch3, ownWindow: dsh?.ownWindow ?? dsh === void 0, dshRows: lookRows(dsh) }) : null,
+        shown === "appearance" ? (0, import_react88.createElement)(AppearancePage, { roster, actions, run: run2, Section: SetSection, Row: SetRow, Choice: Choice2, Switch: Switch2, ownWindow: dsh?.ownWindow ?? dsh === void 0, dshRows: lookRows(dsh) }) : null,
         shown === "plugins" && !enginePlugins ? (0, import_react88.createElement)(PluginsPage, {
           roster,
           actions,
@@ -78089,7 +78088,7 @@ function NotificationsRow() {
       (0, import_react91.createElement)("span", { className: "bt-set-hint" }, t("Tell me when a Bot answers while I am looking elsewhere.")),
       denied ? (0, import_react91.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert" }, t("System notifications are turned off for DS Bot. Unread marks still show them.")) : null
     ),
-    (0, import_react91.createElement)("div", { className: "bt-set-control" }, (0, import_react91.createElement)(Switch3, {
+    (0, import_react91.createElement)("div", { className: "bt-set-control" }, (0, import_react91.createElement)(Switch2, {
       label: t("Notifications"),
       on: prefs.enabled === true,
       onChange: (next) => changeNotify({ enabled: next })
@@ -78842,7 +78841,7 @@ function DeveloperToolsRow({ useDeveloperTools, setEnabled }) {
       (0, import_react92.createElement)("span", null, t("Show code work view")),
       failed ? (0, import_react92.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert" }, t("Could not save. Try again.")) : null
     ),
-    (0, import_react92.createElement)("div", { className: "bt-set-control" }, (0, import_react92.createElement)(Switch3, {
+    (0, import_react92.createElement)("div", { className: "bt-set-control" }, (0, import_react92.createElement)(Switch2, {
       label: t("Show code work view"),
       on: enabled === true,
       disabled: busy || enabled === void 0,

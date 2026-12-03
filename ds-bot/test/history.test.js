@@ -219,6 +219,7 @@ test('a persisted say result projects on a page without the tool call and respec
   const rt = {
     config: {},
     state: { exchangeTurns: { hidden: [17] } },
+    pastOwners: new Map(),
     ctx: { effect() {}, on() {} },
   }
   installParts(rt)

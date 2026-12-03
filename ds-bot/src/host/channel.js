@@ -1259,15 +1259,15 @@ export function install(rt) {
         case 'learning-answer':
           await rt.load()
           return ok(await rt.learningEndpoint(endpoint, body))
-        // The mobile API (mobile.js).
-        case 'hello':
-        case 'notices':
-        case 'avatar':
         case 'group-library-list':
         case 'group-library-read':
         case 'group-library-add':
           await rt.load()
           return ok(await rt.groupLibraryEndpoint(endpoint, body))
+        // The mobile API (mobile.js).
+        case 'hello':
+        case 'notices':
+        case 'avatar':
         case 'room-chat':
         case 'file-download':
         case 'usage-summary':

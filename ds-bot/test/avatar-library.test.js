@@ -314,13 +314,13 @@ test('another dsh that holds the team cannot change the library, but may read it
   assert.equal(existsSync(join(home, 'avatars')), false)
 })
 
-test('a Bot cannot reach the library: no tool offers it', async (t) => {
+test('Bot tools cannot reach the avatar library', async (t) => {
   const home = makeHome()
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   const { stop } = start(home)
   t.after(stop)
 
-  const names = rt.teamTools.map(d => d.name)
+  const names = rt.teamTools.map(d => d.name).filter(name => name !== 'read_group_library')
   assert.equal(names.some(name => /avatar|library|photo/i.test(name)), false)
   // The tools that set a photo still take a path or a data URL.
   for (const name of ['create_bot', 'update_bot']) {

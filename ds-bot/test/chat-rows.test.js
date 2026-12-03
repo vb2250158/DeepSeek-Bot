@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import { stackReplies } from '../src/shared/group-replies.js'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
@@ -39,7 +41,11 @@ const { Bubbles, ChatRows, ThinkingRow, thinkingPreviewLine, syncGroupChains, cl
 
 const roster = { byId: { b: { id: 'b', name: 'Writer' } }, roomsById: {} }
 const MINUTE = 60_000
-const shape = rows => [...rows].map(row => (row.props.className === 'bt-time-sep' ? 'clock' : row.type.name === 'Bubbles' ? `bot:${row.props.texts.join('+')}` : row.type.name))
+const shape = rows => [...rows].map(row => {
+  if (row.props.className === 'bt-time-sep') return 'clock'
+  const reply = row.type.name === 'SpeakerReply' ? row.children[0] : row
+  return reply.type.name === 'Bubbles' ? `bot:${reply.props.texts.join('+')}` : row.type.name
+})
 
 test('stored duplicate bubbles stay visible, with reactions on indexes 1 and 3', () => {
   const tree = Bubbles({
@@ -70,7 +76,14 @@ test('a Bot\'s messages in a row are one block', () => {
     { kind: 'user', text: 'and?', time: 3 * MINUTE },
     { kind: 'bot', text: 'three', time: 4 * MINUTE },
   ]
-  assert.deepEqual(shape(ChatRows({ items, sessionId: 'b', roster, actions: {} })), ['EarlierUser', 'bot:one+two', 'EarlierUser', 'bot:three'])
+  const rows = [...ChatRows({ items, sessionId: 'b', roster, actions: {} })]
+  assert.deepEqual(shape(rows), ['EarlierUser', 'bot:one+two', 'EarlierUser', 'bot:three'])
+  for (const index of [1, 3]) {
+    const row = rows[index]
+    assert.equal(row.type.name, 'SpeakerReply')
+    assert.equal(row.props.bot.id, 'b')
+    assert.equal(row.type({ ...row.props, children: row.children }).props['data-bt-speaker'], 'bot:b')
+  }
 })
 
 test('a view row renders as a view card from its blueprint', () => {
@@ -150,28 +163,31 @@ test('a settled reasoning row shows the turn’s thinking time when known', () =
 })
 
 test('consecutive group messages from the same Bot chain together, and cards or user rows break the chain', () => {
-  const node = (classes, botId, turn = {}) => ({
-    dataset: botId ? { botId } : {},
-    classList: { contains: name => classes.includes(name) },
-    closest: sel => (sel === '[data-bt-group-key]' ? turn : null),
-  })
-  const t1 = { dataset: {} }, t2 = { dataset: {} }, t3 = { dataset: {} }, t4 = { dataset: {} }
-  const m1 = node(['bt-group-msg'], 'a', t1)
-  const m2 = node(['bt-group-msg'], 'a', t2)
-  const card = node(['bt-q-inline'])
-  const m3 = node(['bt-group-msg'], 'a', t3)
-  const hostUser = node([], undefined)
-  const m4 = node(['bt-group-msg'], 'a', t4)
-  syncGroupChains({ querySelectorAll: () => [m1, m2, card, m3, hostUser, m4] })
-  assert.equal(m1.dataset.chainPrev, undefined)
-  assert.equal(m1.dataset.chainNext, '')
-  assert.equal(t1.dataset.btChainNext, '')
-  assert.equal(m2.dataset.chainPrev, '')
-  assert.equal(m2.dataset.chainNext, undefined)
-  assert.equal(t2.dataset.btChainPrev, '')
-  assert.equal(m3.dataset.chainPrev, undefined)
-  assert.equal(m3.dataset.chainNext, undefined)
-  assert.equal(m4.dataset.chainPrev, undefined)
+  const { JSDOM } = createRequire(join(process.env.DSH_HARNESS, 'package.json'))('jsdom')
+  const dom = new JSDOM(`<main data-chat-flow>
+    <div data-bt-group-key="1"><div class="bt-group-msg" data-bot-id="a"></div></div>
+    <div data-chat-group-key="2"><div class="bt-group-msg" data-bot-id="a"></div></div>
+    <div class="bt-q-inline"></div>
+    <div data-chat-group-key="3"><div class="bt-group-msg" data-bot-id="a"></div></div>
+    <div data-chat-flow-kind="user"></div>
+    <div data-chat-group-key="4"><div class="bt-group-msg" data-bot-id="a"></div></div>
+  </main>`)
+  try {
+    const flow = dom.window.document.querySelector('main')
+    const [m1, m2, m3, m4] = flow.querySelectorAll('.bt-group-msg')
+    syncGroupChains(flow)
+    assert.equal(m1.dataset.chainPrev, undefined)
+    assert.equal(m1.dataset.chainNext, '')
+    assert.equal(m1.parentElement.dataset.btChainNext, '')
+    assert.equal(m2.dataset.chainPrev, '')
+    assert.equal(m2.dataset.chainNext, undefined)
+    assert.equal(m2.parentElement.dataset.btChainPrev, '')
+    assert.equal(m3.dataset.chainPrev, undefined)
+    assert.equal(m3.dataset.chainNext, undefined)
+    assert.equal(m4.dataset.chainPrev, undefined)
+  } finally {
+    dom.window.close()
+  }
 })
 
 test('a final reply with a missing file and no work running draws both markers', () => {

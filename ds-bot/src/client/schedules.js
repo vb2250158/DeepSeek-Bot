@@ -2,7 +2,7 @@
 // line in its details panel. DSH runs the tasks (see src/host/schedules.js); a task
 // sends its prompt to the Bot's chat when it is due.
 import { createElement as h, Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, Input, InlineEditor, Menu, Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, InlineEditor, Menu, Modal, Switch } from './dsh-primitives.js'
 import { BotAvatar, RoomAvatar } from './mark.js'
 import { ClockIcon, ChevronRightIcon, PauseIcon, PencilIcon, PlusIcon, ResumeIcon, TrashIcon } from './icons.js'
 import { Segmented, reducedMotion } from './motion.js'

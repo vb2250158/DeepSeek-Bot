@@ -5,6 +5,6 @@
 export {
   FishLogo, MarkdownText, writeClipboard,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
-  IconDownloadOutlineRegular, IconLoadingOutlineRegular, RiskConfirmation, Button, Switch, ConnectionIndicator, Modal, Tooltip,
+  IconDownloadOutlineRegular, IconLoadingOutlineRegular, RiskConfirmation, Button, Input, InlineEditor, Menu, Switch, ConnectionIndicator, Modal, Tooltip,
   FileTypeIcon, JsonBlock, fileExtension, fileSizeText, projectUserText,
 } from '@deepseek-ai/dsh-client-ui-primitives'

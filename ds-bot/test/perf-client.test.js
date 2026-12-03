@@ -17,7 +17,10 @@ import { createSource } from '../src/client/sources.js'
 import { characterMarkup, markupCache, maskCache, maskOf } from '../src/client/characters.js'
 import { readSkinSurfaceVars, writeSkinSurfaceVars } from '../src/client/skin.js'
 import { STORAGE } from '../src/client/storage.js'
+import { RESET_HISTORY_NODE } from '../src/client/reset-history.js'
 import { install as installMobile } from '../src/host/mobile.js'
+import { ASSISTANT_NATIVE_REPLY_KEY } from '../src/shared/assistant-chat.js'
+import { SCHEDULED_REPLY_KEY } from '../src/shared/scheduled-reply.js'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, 'dev', 'harness'), 'package.json'))('jsdom')
@@ -282,7 +285,9 @@ async function bootClientIndex({ rpc, dsBotApp, storage = makeStorage(), initial
   })
 
   loaded.exports.apply(ctx)
-  assert.equal(eventDefinitions.size, 1, 'the scheduled reply definition is registered on boot')
+  assert.deepEqual([...eventDefinitions.keys()].sort(), [
+    ASSISTANT_NATIVE_REPLY_KEY, RESET_HISTORY_NODE, SCHEDULED_REPLY_KEY,
+  ].sort(), 'boot registers reply projections and the archived-history marker')
 
   const dispose = async () => {
     const jobs = []
@@ -291,7 +296,7 @@ async function bootClientIndex({ rpc, dsBotApp, storage = makeStorage(), initial
       if (typeof fn === 'function') jobs.push(Promise.resolve(fn()))
     }
     await Promise.allSettled(jobs)
-    assert.equal(eventDefinitions.size, 0, 'disposing releases the conversation event definition')
+    assert.equal(eventDefinitions.size, 0, 'disposing releases all conversation event definitions')
   }
 
   const disposeEffect = async (label) => {

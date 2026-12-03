@@ -53,7 +53,7 @@ const find = (node, match) => {
 }
 const times = (node, names = []) => find(expand(node, names), item => item.props?.className === 'bt-utime')
 
-const roster = { bots: [], byId: { b: { id: 'b', name: 'Writer' } }, roomsById: {}, exchangeTurns: {} }
+const roster = { bots: [], byId: { b: { id: 'b', name: 'Writer' } }, roomsById: { 'room-1': { id: 'room-1' } }, exchangeTurns: {} }
 const userProps = (data = {}, sessionId = 'b') => ({
   node: { kind: 'message', data: { content: [{ type: 'text', text: 'hello' }], time: 1_700_000_000_000, ...data } },
   sessionId,
@@ -61,44 +61,50 @@ const userProps = (data = {}, sessionId = 'b') => ({
   actions: {},
 })
 
-test('a user message shows when it was sent, in its own chat as in a group', () => {
-  for (const [sessionId, where] of [['b', 'own chat'], ['room-1', 'group']]) {
-    const [when] = times(UserMessageCell(userProps({}, sessionId)))
-    assert.equal(when.props.className, 'bt-utime', where)
-    assert.equal(typeof when.props.title, 'string', where)
-    assert.equal(typeof when.children[0], 'string', where)
+test('the native user bubble shows a sent time and the Bot transcript keeps source labels without one', () => {
+  const [when] = times(UserMessageCell(userProps({}, 'ordinary')))
+  assert.equal(when.props.className, 'bt-utime')
+  assert.equal(typeof when.props.title, 'string')
+  assert.equal(typeof when.children[0], 'string')
+  for (const sessionId of ['b', 'room-1']) {
+    const tree = expand(UserMessageCell(userProps({ source: { rpcId: 'api:key' } }, sessionId)), ['UserReply', 'ViaTag'])
+    assert.equal(find(tree, item => item.props?.className === 'bt-uclock').length, 0)
+    assert.equal(find(tree, item => item.props?.className === 'bt-uvia').length, 1)
   }
 })
 
 test('a user message without a real time draws no time node', () => {
-  assert.equal(times(UserMessageCell(userProps({ time: undefined }))).length, 0)
-  assert.equal(times(UserMessageCell(userProps({ time: 'later' }))).length, 0)
+  assert.equal(times(UserMessageCell(userProps({ time: undefined }, 'ordinary'))).length, 0)
+  assert.equal(times(UserMessageCell(userProps({ time: 'later' }, 'ordinary'))).length, 0)
 })
 
-const assistantProps = (data = {}, rosterPrefs) => ({
+const assistantProps = (data = {}, rosterPrefs, sessionId = 'b') => ({
   node: {
     key: 'n10',
     location: { kind: 'step', turn: { turn: 3, status: 'closed', end: { time: 2_000 } } },
     data: { turn: 3, step: 1, seq: 10, status: 'done', time: 1_700_000_000_000, blocks: [{ kind: 'text', text: 'Done.' }], ...data },
   },
-  sessionId: 'b',
+  sessionId,
   useRoster: select => select({ ...roster, prefs: rosterPrefs }),
   useUi: () => null,
   useTurnSteps: () => [],
   useTurnContext: () => [],
   actions: { noteLive() {} },
 })
-const bubbles = node => expand(node, ['Bubbles', 'Bubble', 'SpeakerHead'])
+const bubbles = node => expand(node, ['SpeakerReply', 'Bubbles', 'Bubble', 'SpeakerHead'])
 
-test('a Bot reply in its own chat shows when it went out under the bubbles', () => {
-  const [when] = times(bubbles(AssistantCell(assistantProps())))
+test('the native assistant bubble shows a sent time and the Bot reply draws its speaker without one', () => {
+  const [when] = times(bubbles(AssistantCell(assistantProps({}, undefined, 'ordinary'))))
   assert.equal(when.props.className, 'bt-utime')
   assert.equal(typeof when.props.title, 'string')
   assert.equal(typeof when.children[0], 'string')
+  const direct = bubbles(AssistantCell(assistantProps()))
+  assert.equal(find(direct, item => item.props?.['data-bt-speaker'] === 'bot:b').length, 1)
+  assert.equal(times(direct).length, 0)
 })
 
 test('a reply without a real time, and the flat layout whose head already shows one, draw no extra time', () => {
-  assert.equal(times(bubbles(AssistantCell(assistantProps({ time: undefined })))).length, 0)
+  assert.equal(times(bubbles(AssistantCell(assistantProps({ time: undefined }, undefined, 'ordinary')))).length, 0)
   const flat = bubbles(AssistantCell(assistantProps({}, { layout: 'flat' })))
   // The speaker head keeps the turn's one time; nothing repeats it under the bubbles.
   assert.equal(find(flat, node => node.props?.className === 'bt-group-time').length, 1)
