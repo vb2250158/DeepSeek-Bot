@@ -91,6 +91,7 @@ test('every --bt-* CSS variable referenced in client styles is defined or an all
     '--bt-tint', '--bt-bg', '--bt-fg', '--bt-ink-mix', '--bt-ring',
     '--bt-hue', '--bt-im-', '--bt-effort-p', '--bt-dot-p',
     '--bt-skin-sidebar', '--bt-skin-main', '--bt-skin-card',
+    '--bt-team-width', '--bt-details-width',
   ])
   const used = new Map()
   for (const file of files) {
@@ -867,11 +868,11 @@ test('room-chat adapter renders distinct group members and round events in ChatR
     assert.match(textOf(groupMsgs[1]), /Beta/)
     assert.match(textOf(groupMsgs[1]), /Beta reply/)
 
-    const events = findAll(tree, n => typeof n.props?.className === 'string' && n.props.className.includes('bt-event'))
+    const events = findAll(tree, n => typeof n.props?.className === 'string' && n.props.className.split(/\s+/u).includes('bt-event'))
     assert.equal(events.length, 3, 'all 3 group events (done, failed, schedule) must render via RelayEvent')
     assert.match(textOf(events[0]), /Alpha finished its work/)
     assert.match(textOf(events[1]), /Beta stopped:/)
-    assert.match(textOf(events[2]), /Scheduled task: Daily digest/)
+    assert.match(textOf(events[2]), /Task: Daily digest/)
     assert.doesNotMatch(fullText, /Message from/, 'group events must never misrender as 1:1 "Message from"')
     harness.unmount()
   } finally {
