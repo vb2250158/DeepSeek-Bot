@@ -2,6 +2,11 @@
 
 All notable changes to DS Bot are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor version can contain breaking changes.
 
+## [0.4.5-rabi.5] - 2026-12-03
+
+- Keep the active DSH palette when the embedded DS Bot panel uses its default appearance.
+- Restore full pinned conversations with their saved order and latest message previews in DSH Web.
+
 ## [0.3.10-rabi.1] - 2026-11-23
 
 - Merge DS Bot 0.3.10 group search, background tasks, connector delivery, browser panel and settings improvements. Retain the native DSH settings entry, Rabi assistant bindings, and the native model picker in Bot details.

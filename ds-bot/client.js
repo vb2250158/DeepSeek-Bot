@@ -35195,6 +35195,7 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-row-body{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
 .bt-row-name{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;line-height:20px;font-weight:400}
 .bt-row-title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-row-time{margin-left:auto;flex:none;white-space:nowrap;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-weight:400}
 .bt-tag{flex:none;max-width:96px;font-size:12px;line-height:16px;font-weight:400;padding:1px 6px;border-radius:4px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-row-preview{font-size:13px;line-height:18px;color:var(--bt-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-row-preview-wait{color:var(--bt-warn);font-weight:500}
@@ -37390,6 +37391,21 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) :is([data-composer-card
 body[data-bt-effects=off] :is([data-composer-card],[data-chat-flow-kind=user] [class*="_actions"],[class*="_toBottomSlot"]>button){transition:none!important}
 body[data-bt-effects=off] [class*="_toBottomSlot"]>button{animation:none!important}
 `;
+var DSH_HOST_THEME_CSS = `
+html body,html body[data-ds-dark-theme]{
+  --bt-main:var(--dsw-alias-bg-base);
+  --bt-sidebar:var(--dsw-specific-sidebar-fill);
+  --bt-card:var(--dsw-alias-bg-layer-1);
+  --bt-bubble:var(--dsw-specific-bubble);
+  --bt-ink:var(--dsw-alias-label-primary);
+  --bt-ink-2:var(--dsw-alias-label-secondary);
+  --bt-ink-3:var(--dsw-alias-label-tertiary);
+  --bt-line:var(--dsw-alias-border-l1);
+  --bt-line-2:var(--dsw-alias-border-l2);
+  --bt-hover:var(--dsw-alias-interactive-bg-hover);
+  --bt-active:var(--dsw-alias-interactive-bg-active);
+}
+`;
 function dshThemeCss(theme) {
   if (!theme?.css || !theme.css.includes(SERIF_REPLIES)) return "";
   return `.bt-bubble [class*="_markdown"],.bt-bubble [class*="_markdown"] :is(h1,h2,h3,h4,h5,h6,th,td){font-family:var(--dsh-font-family-text,"${REPLY_FAMILY}","Source Han Serif SC","Noto Serif CJK SC","Songti SC"),var(--dsh-font-family-text-default,sans-serif)}`;
@@ -37996,13 +38012,14 @@ function installDshAdapter(doc = document, subscribeCovered) {
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // src/client/sidebar-order.js
-function orderedTeamEntries(roster, updatedAtOf) {
+var pinSlot = (item) => Number.isSafeInteger(item.pinOrder) && item.pinOrder >= 0 ? item.pinOrder : Number.MAX_SAFE_INTEGER;
+function orderedTeamEntries(roster, updatedAtOf, restoreWebPins = false) {
   const entries2 = [
-    ...(roster.bots ?? []).filter((bot) => bot.id !== roster.mainBotId).map((item) => ({ kind: "bot", item })),
+    ...(roster.bots ?? []).filter((bot) => bot.id !== roster.mainBotId || restoreWebPins && bot.pinned).map((item) => ({ kind: "bot", item })),
     ...(roster.rooms ?? []).map((item) => ({ kind: "room", item })),
     ...(roster.agents ?? []).map((item) => ({ kind: "agent", item }))
   ];
-  return orderConversations(entries2, ({ kind, item }) => {
+  const ordered = orderConversations(entries2, ({ kind, item }) => {
     if (kind !== "agent") {
       const savedAt = kind === "bot" ? roster.botTails?.[item.id]?.lastAt : item.lastAt;
       return Math.max(activityTime(updatedAtOf(currentPart(item))), activityTime(savedAt));
@@ -38010,6 +38027,8 @@ function orderedTeamEntries(roster, updatedAtOf) {
     const ids = Array.isArray(item.sessions) ? item.sessions : [];
     return ids.reduce((latest, id) => Math.max(latest, activityTime(updatedAtOf(id))), 0);
   });
+  if (restoreWebPins) ordered.sort((a, b2) => a.item.pinned && b2.item.pinned ? pinSlot(a.item) - pinSlot(b2.item) || activityTime(b2.item.pinnedAt) - activityTime(a.item.pinnedAt) : 0);
+  return ordered;
 }
 
 // src/client/icons.js
@@ -56161,6 +56180,11 @@ function useMarkedUnread(id, active, marked2, actions) {
   }, [active, marked2]);
 }
 var PinMark = () => (0, import_react50.createElement)("span", { className: "bt-pin", "aria-hidden": true }, (0, import_react50.createElement)(PinMarkIcon));
+function PinnedTime({ at: at2 }) {
+  const time = new Date(at2);
+  if (at2 <= 0 || !Number.isFinite(time.valueOf())) return null;
+  return (0, import_react50.createElement)("time", { className: "bt-row-time", dateTime: time.toISOString(), title: time.toLocaleString() }, relativeShort(at2));
+}
 var nameIfCut = (event) => {
   const row = event.currentTarget;
   const name = row.querySelector(".bt-row-title");
@@ -56182,10 +56206,12 @@ var waitingFor = (roster, waits) => {
   const names = [...(waits?.bots ?? []).map((id) => roster.byId[id]?.name), ...(waits?.rooms ?? []).map((id) => roster.roomsById[id]?.name)].filter(Boolean);
   return names.length === 0 ? "" : t("Waiting for {names}", { names: names.join(t(" and ")) });
 };
-var sameBotRow = (a, b2) => a.bot === b2.bot && a.wide === b2.wide && a.marked === b2.marked && a.actions === b2.actions && a.onDragStart === b2.onDragStart && a.useSessions === b2.useSessions && a.useBotCompletions === b2.useBotCompletions && a.useSessionStatus === b2.useSessionStatus && a.useSessionRetainInfo === b2.useSessionRetainInfo && a.useActivity === b2.useActivity && a.useWork === b2.useWork && a.roster.mainBotId === b2.roster.mainBotId && a.roster.mainBotIds === b2.roster.mainBotIds && a.roster.byId === b2.roster.byId && a.roster.roomsById === b2.roster.roomsById && a.roster.exchangeTurns === b2.roster.exchangeTurns && a.roster.botTails?.[a.bot.id]?.preview === b2.roster.botTails?.[b2.bot.id]?.preview && a.roster.inbox === b2.roster.inbox;
-var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCompletions, useSessionStatus, useSessionRetainInfo, useActivity, useWork, wide, marked: marked2, onDragStart }) {
+var sameBotRow = (a, b2) => a.bot === b2.bot && a.wide === b2.wide && a.previewPinned === b2.previewPinned && a.marked === b2.marked && a.actions === b2.actions && a.onDragStart === b2.onDragStart && a.useSessions === b2.useSessions && a.useBotCompletions === b2.useBotCompletions && a.useSessionStatus === b2.useSessionStatus && a.useSessionRetainInfo === b2.useSessionRetainInfo && a.useActivity === b2.useActivity && a.useWork === b2.useWork && a.roster.mainBotId === b2.roster.mainBotId && a.roster.mainBotIds === b2.roster.mainBotIds && a.roster.byId === b2.roster.byId && a.roster.roomsById === b2.roster.roomsById && a.roster.exchangeTurns === b2.roster.exchangeTurns && a.roster.botTails?.[a.bot.id]?.preview === b2.roster.botTails?.[b2.bot.id]?.preview && a.roster.botTails?.[a.bot.id]?.lastAt === b2.roster.botTails?.[b2.bot.id]?.lastAt && a.roster.inbox === b2.roster.inbox;
+var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCompletions, useSessionStatus, useSessionRetainInfo, useActivity, useWork, wide, previewPinned, marked: marked2, onDragStart }) {
   const id = bot.id;
   const part = currentPart(bot);
+  const showPreview = previewPinned && bot.pinned === true;
+  const updatedAt = useSessions((list) => showPreview ? activityTime(list.byId[part]?.updatedAt) : 0);
   const livePreview = useSessions((list) => previewOf(list, part, roster.exchangeTurns[part]));
   const preview = livePreview || roster.botTails?.[id]?.preview;
   const completionUnread = useBotCompletions((unread2) => unread2[part] === true);
@@ -56196,7 +56222,8 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCo
   const finished = completionUnread && !active;
   useMarkedUnread(id, active, marked2, actions);
   const main = isMainOf(roster, id);
-  const tile = roster.mainBotId === id;
+  const primary = roster.mainBotId === id;
+  const tile = primary && !showPreview;
   const asks = waitsOf(roster, { botId: id });
   const alert = asks.any;
   const doing = useActivity((map) => map[id]);
@@ -56253,8 +56280,8 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCo
       "aria-current": active ? "page" : void 0,
       "data-bot-id": id,
       title: wide ? void 0 : bot.name,
-      draggable: wide && !tile && onDragStart ? true : void 0,
-      onDragStart: wide && !tile && onDragStart ? (event) => onDragStart(event, id) : void 0,
+      draggable: wide && !primary && onDragStart ? true : void 0,
+      onDragStart: wide && !primary && onDragStart ? (event) => onDragStart(event, id) : void 0,
       onMouseEnter: wide ? nameIfCut : void 0,
       onClick: () => actions.openSession(id),
       onContextMenu
@@ -56264,16 +56291,25 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCo
     wide ? (0, import_react50.createElement)(
       "span",
       { className: "bt-row-body" },
-      (0, import_react50.createElement)("span", { className: "bt-row-name" }, (0, import_react50.createElement)("span", { className: "bt-row-title" }, bot.name), bot.engine ? (0, import_react50.createElement)(AgentBadge, { engine: bot.engine }) : null, pinned ? (0, import_react50.createElement)(PinMark) : null),
-      waitLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, waitLine) : runningLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, runningLine) : awayLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, awayLine) : deferredWaitLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, deferredWaitLine) : waitsFor ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, waitsFor) : preview ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, preview) : null
+      (0, import_react50.createElement)(
+        "span",
+        { className: "bt-row-name" },
+        (0, import_react50.createElement)("span", { className: "bt-row-title" }, bot.name),
+        bot.engine ? (0, import_react50.createElement)(AgentBadge, { engine: bot.engine }) : null,
+        pinned ? (0, import_react50.createElement)(PinMark) : null,
+        showPreview ? (0, import_react50.createElement)(PinnedTime, { at: Math.max(updatedAt, activityTime(roster.botTails?.[id]?.lastAt)) }) : null
+      ),
+      showPreview && preview ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, preview) : waitLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, waitLine) : runningLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, runningLine) : awayLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, awayLine) : deferredWaitLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, deferredWaitLine) : waitsFor ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, waitsFor) : preview ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, preview) : null
     ) : null,
     wide && alert && !active ? (0, import_react50.createElement)("span", { className: "bt-unread bt-unread-wait", "aria-hidden": true }) : wide && unread && !active ? (0, import_react50.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !wide && !active && (alert || unread) ? (0, import_react50.createElement)("span", { className: `bt-dot${alert ? " bt-dot-wait" : ""}`, "aria-hidden": true }) : null
   );
 }, sameBotRow, "BotRow");
-var sameRoomRow = (a, b2) => a.room === b2.room && a.wide === b2.wide && a.marked === b2.marked && a.actions === b2.actions && a.onDragStart === b2.onDragStart && a.useSessions === b2.useSessions && a.useSessionStatus === b2.useSessionStatus && a.useSessionRetainInfo === b2.useSessionRetainInfo && a.useWork === b2.useWork && a.roster.byId === b2.roster.byId && a.roster.inbox === b2.roster.inbox;
-var RoomRow = memo(function RoomRow2({ room: room2, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useWork, wide, marked: marked2, onDragStart }) {
+var sameRoomRow = (a, b2) => a.room === b2.room && a.wide === b2.wide && a.previewPinned === b2.previewPinned && a.marked === b2.marked && a.actions === b2.actions && a.onDragStart === b2.onDragStart && a.useSessions === b2.useSessions && a.useSessionStatus === b2.useSessionStatus && a.useSessionRetainInfo === b2.useSessionRetainInfo && a.useWork === b2.useWork && a.roster.byId === b2.roster.byId && a.roster.inbox === b2.roster.inbox;
+var RoomRow = memo(function RoomRow2({ room: room2, roster, actions, useSessions, useSessionStatus, useSessionRetainInfo, useWork, wide, previewPinned, marked: marked2, onDragStart }) {
   const id = room2.id;
   const sessionId = room2.sessionId ?? id;
+  const showPreview = previewPinned && room2.pinned === true;
+  const updatedAt = useSessions((list) => showPreview ? activityTime(list.byId[sessionId]?.updatedAt) : 0);
   const fallback = useSessions((list) => previewOf(list, sessionId));
   const preview = room2.preview?.replace(/\s+/g, " ").trim() || fallback;
   const active = useSessionRetainInfo(sessionId, (info) => (info?.retainedBy?.mainView ?? 0) > 0);
@@ -56311,8 +56347,14 @@ var RoomRow = memo(function RoomRow2({ room: room2, roster, actions, useSessions
     wide ? (0, import_react50.createElement)(
       "span",
       { className: "bt-row-body" },
-      (0, import_react50.createElement)("span", { className: "bt-row-name" }, (0, import_react50.createElement)("span", { className: "bt-row-title" }, room2.name), pinned ? (0, import_react50.createElement)(PinMark) : null),
-      approval ? (0, import_react50.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, waitLine) : workingLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, workingLine) : preview ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, preview) : null
+      (0, import_react50.createElement)(
+        "span",
+        { className: "bt-row-name" },
+        (0, import_react50.createElement)("span", { className: "bt-row-title" }, room2.name),
+        pinned ? (0, import_react50.createElement)(PinMark) : null,
+        showPreview ? (0, import_react50.createElement)(PinnedTime, { at: Math.max(updatedAt, activityTime(room2.lastAt)) }) : null
+      ),
+      showPreview && preview ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, preview) : approval ? (0, import_react50.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, waitLine) : workingLine ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, workingLine) : preview ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, preview) : null
     ) : null,
     wide && approval && !active ? (0, import_react50.createElement)("span", { className: "bt-unread bt-unread-wait", "aria-hidden": true }) : wide && unread && !active ? (0, import_react50.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !wide && !active && (approval || unread) ? (0, import_react50.createElement)("span", { className: `bt-dot${approval ? " bt-dot-wait" : ""}`, "aria-hidden": true }) : null
   );
@@ -56375,7 +56417,7 @@ function AgentSessionRow({ session, agent, actions, renaming, index }) {
     (0, import_react50.createElement)("span", { className: "bt-agent-sub-time" }, session.at > 0 ? relativeShort(session.at) : "")
   );
 }
-function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, marked: marked2, onDragStart }) {
+function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, previewPinned, marked: marked2, onDragStart }) {
   const info = useSessions((list) => JSON.stringify(agent.sessions.map((id) => {
     const row = list.byId[id];
     return {
@@ -56406,7 +56448,8 @@ function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, 
   const unread = sessions.some((session) => session.unread) || marked2 && !active;
   useMarkedUnread(agent.id, active, marked2, actions);
   const preview = sessions[0] === void 0 ? t("New session") : agentSessionTitle(sessions[0]);
-  const label = ["DSH Agent", running ? t("Working") : "", unread ? t("Unread activity") : ""].filter(Boolean).join(", ");
+  const pinned = previewPinned && agent.pinned === true;
+  const label = ["DSH Agent", pinned ? t("Pinned") : "", running ? t("Working") : "", unread ? t("Unread activity") : ""].filter(Boolean).join(", ");
   const open = active && wide;
   return (0, import_react50.createElement)(
     "div",
@@ -56429,10 +56472,17 @@ function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, 
         }
       },
       (0, import_react50.createElement)("span", { className: `bt-agent-ava${running ? " bt-run" : ""}` }, (0, import_react50.createElement)(import_dsh_client_ui_primitives.FishLogo, { size: wide ? 22 : 24 })),
+      pinned && !wide ? (0, import_react50.createElement)(PinMark) : null,
       wide ? (0, import_react50.createElement)(
         "span",
         { className: "bt-row-body" },
-        (0, import_react50.createElement)("span", { className: "bt-row-name" }, "DSH Agent"),
+        (0, import_react50.createElement)(
+          "span",
+          { className: "bt-row-name" },
+          "DSH Agent",
+          pinned ? (0, import_react50.createElement)(PinMark) : null,
+          pinned && sessions[0] ? (0, import_react50.createElement)(PinnedTime, { at: sessions[0].at }) : null
+        ),
         preview ? (0, import_react50.createElement)("span", { className: "bt-row-preview" }, preview) : null
       ) : null,
       wide && unread && !active ? (0, import_react50.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !wide && unread && !active ? (0, import_react50.createElement)("span", { className: "bt-dot", "aria-hidden": true }) : null
@@ -56778,8 +56828,8 @@ function TeamSidebar(props) {
   });
   const order = (0, import_react50.useMemo)(() => {
     const stamps = JSON.parse(updated);
-    return orderedTeamEntries(roster, (id) => stamps[id]);
-  }, [roster, updated]);
+    return orderedTeamEntries(roster, (id) => stamps[id], embedded);
+  }, [roster, updated, embedded]);
   const sections = (0, import_react50.useMemo)(() => {
     const sections2 = roster.sections ?? [];
     return sectionFolds ? sections2.map((section) => {
@@ -56789,8 +56839,8 @@ function TeamSidebar(props) {
   }, [roster.sections, sectionFolds]);
   const sectionSet = (0, import_react50.useMemo)(() => new Set(sections.map((sec) => sec.id)), [sections]);
   const ungrouped = (0, import_react50.useMemo)(
-    () => order.filter((entry) => !entry.item.sectionId || !sectionSet.has(entry.item.sectionId)),
-    [order, sectionSet]
+    () => order.filter((entry) => embedded && entry.item.pinned || !entry.item.sectionId || !sectionSet.has(entry.item.sectionId)),
+    [order, sectionSet, embedded]
   );
   const main = roster.byId[roster.mainBotId];
   const glideKey = (0, import_react50.useMemo)(
@@ -57210,7 +57260,7 @@ function TeamSidebar(props) {
       }
     };
   }, [actions]);
-  const rowProps = { roster, actions: rowActions, useSessions, useUi, useBotCompletions: props.useBotCompletions ?? useFalse2, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent };
+  const rowProps = { roster, actions: rowActions, useSessions, useUi, useBotCompletions: props.useBotCompletions ?? useFalse2, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent, previewPinned: embedded };
   const typeToSearch = (event) => {
     if (event.defaultPrevented || event.key.length !== 1 || event.key === " " || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
     if (event.target instanceof Element && event.target.closest("input,textarea,[contenteditable]")) return;
@@ -57287,7 +57337,7 @@ function TeamSidebar(props) {
         }
       },
       props.renderPluginRows?.(wideContent),
-      wideContent ? main ? (0, import_react50.createElement)(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? (0, import_react50.createElement)(BootFailed, { actions }) : (0, import_react50.createElement)("div", { className: "bt-hint" }, t("Setting up your Main Bot…")) : null,
+      wideContent ? main ? embedded && main.pinned ? null : (0, import_react50.createElement)(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? (0, import_react50.createElement)(BootFailed, { actions }) : (0, import_react50.createElement)("div", { className: "bt-hint" }, t("Setting up your Main Bot…")) : null,
       sections.length > 0 && wideContent ? (0, import_react50.createElement)("div", {
         className: "bt-sec-ungrouped",
         "data-dragging": dragId ? "true" : void 0,
@@ -57298,7 +57348,7 @@ function TeamSidebar(props) {
       sections.map((section) => (0, import_react50.createElement)(SectionBlock, {
         key: section.id,
         section,
-        entries: order.filter((entry) => entry.item.sectionId === section.id),
+        entries: order.filter((entry) => entry.item.sectionId === section.id && !(embedded && entry.item.pinned)),
         rowProps,
         markedUnread,
         renaming: renameSection === section.id,
@@ -75235,6 +75285,18 @@ var RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.4.5-rabi.5",
+    "date": "2026-12-03",
+    "notes": {
+      "en": {
+        "items": [
+          "Keep the active DSH palette when the embedded DS Bot panel uses its default appearance.",
+          "Restore full pinned conversations with their saved order and latest message previews in DSH Web."
+        ]
+      }
+    }
+  },
+  {
     "version": "0.4.3",
     "date": "2026-11-29",
     "notes": {
@@ -85831,13 +85893,14 @@ function apply(ctx) {
       if (userSheet.textContent !== mine) userSheet.textContent = mine;
       const through = backgroundShown({ appearance: prefs.appearance, background: chat?.background, pictureUrl: (picture) => pictureUrl(picture, call, render), safe: safe2 });
       ownBackground = through;
+      const followHostTheme = embedded && themes[prefs.theme] === void 0 && !through;
       const accent = isHex(prefs.accent) ? prefs.accent : void 0;
       const motion = prefs.motion === "quiet" || prefs.motion === "lively" ? prefs.motion : "normal";
       const layout = layoutOf(prefs);
       const effects = effectsOf(prefs);
       const width = widthOf(prefs);
       const flatWidth = flatWidthOf(prefs);
-      const next = `${id}|${JSON.stringify(themes[id])}|${accent ?? ""}|${motion}|${layout}|${effects}|${width}|${flatWidth}|${through}|${registry.getSnapshot()}`;
+      const next = `${id}|${JSON.stringify(themes[id])}|${accent ?? ""}|${motion}|${layout}|${effects}|${width}|${flatWidth}|${through}|${followHostTheme}|${registry.getSnapshot()}`;
       if (next === key) return;
       key = next;
       if (document.body.dataset.btMotion !== motion) document.body.dataset.btMotion = motion;
@@ -85848,11 +85911,11 @@ function apply(ctx) {
       if (document.body.style.getPropertyValue("--bt-msg-w") !== msgW) document.body.style.setProperty("--bt-msg-w", msgW);
       const flatW = String(flatWidth / 100);
       if (document.body.style.getPropertyValue("--bt-flat-w") !== flatW) document.body.style.setProperty("--bt-flat-w", flatW);
-      style.textContent = themeCss(themes[id], accent) + dshThemeCss(themes[id]);
-      activeTheme = themes[id];
+      style.textContent = themeCss(themes[id], accent) + dshThemeCss(themes[id]) + (followHostTheme ? DSH_HOST_THEME_CSS : "");
+      activeTheme = followHostTheme ? null : themes[id];
       skin.apply();
       const release = releaseTokens;
-      releaseTokens = ctx.theme.overrideTokens("ds-bot", shellTokens(themes[id], through ? surfaceColors(themes[id]) : void 0));
+      releaseTokens = followHostTheme ? null : ctx.theme.overrideTokens("ds-bot", shellTokens(themes[id], through ? surfaceColors(themes[id]) : void 0));
       if (typeof release === "function") release();
     };
     render();

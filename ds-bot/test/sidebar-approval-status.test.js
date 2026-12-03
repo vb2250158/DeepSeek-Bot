@@ -87,6 +87,7 @@ function renderSidebar({
   unread = {},
   activeSession = null,
   wide = true,
+  embedded = false,
   actions = noopActions,
   sectionFolds,
 } = {}) {
@@ -106,6 +107,7 @@ function renderSidebar({
   }
   const tree = TeamSidebar({
     actions,
+    embedded,
     useSidebarPref: () => (wide ? 'open' : 'rail'),
     useRoster: pick => pick(roster),
     useUi: pick => pick({ unread: { ...unread, ...markedUnread }, sectionFolds }),
@@ -308,6 +310,37 @@ test('a Bot with a pending skill learning proposal shows alert badge, approval s
   const rail = renderSidebar({ bots: [reviewer], rosterExtra: learning, wide: false })
   const [railRow] = walk(rail, node => node.props?.['data-bot-id'] === 'reviewer')
   assert.equal(walk(railRow, node => classes(node).includes('bt-dot-wait')).length, 1)
+})
+
+test('DSH Web keeps pinned chats above collapsed groups and shows their latest message while waiting', () => {
+  const reviewer = { id: 'reviewer', name: 'Reviewer', createdAt: 1, pinned: true, pinOrder: 0 }
+  const room = { id: 'room', name: 'Review room', members: ['reviewer'], sectionId: 'work', pinned: true, pinOrder: 1, lastAt: 2000, preview: 'Group message' }
+  const newer = { id: 'newer', name: 'Newer', createdAt: 3000 }
+  const fixture = {
+    bots: [reviewer, newer],
+    rooms: [room],
+    sections: [{ id: 'work', name: 'Work', collapsed: true }],
+    rosterExtra: {
+      mainBotId: 'reviewer',
+      botTails: { reviewer: { lastAt: 1000, preview: 'Older reply' } },
+      ...waiting(['learning', 'p1', { botId: 'reviewer' }]),
+    },
+    projectionsBySession: { reviewer: { values: { turnOutline: [{ turn: 1, response: 'Latest reply' }] } } },
+  }
+  const teamRows = tree => walk(tree, node => node.type === 'button' && (node.props['data-bot-id'] || node.props['data-room-id']))
+  const preview = row => textOf(walk(row, node => classes(node).includes('bt-row-preview'))[0])
+  const [botRow, roomRow, otherRow] = teamRows(renderSidebar({ ...fixture, embedded: true }))
+  assert.equal(roomRow.props['data-room-id'], 'room')
+  assert.equal(botRow.props['data-bot-id'], 'reviewer')
+  assert.equal(otherRow.props['data-bot-id'], 'newer')
+  assert.equal(botRow.props.className, 'bt-row')
+  assert.equal(preview(roomRow), 'Group message')
+  assert.equal(preview(botRow), 'Latest reply')
+  assert.equal(walk(roomRow, node => node.type === 'time')[0].props.dateTime, new Date(2000).toISOString())
+  assert.equal(walk(botRow, node => node.type === 'time')[0].props.dateTime, new Date(1000).toISOString())
+  assert.equal(walk(botRow, node => classes(node).includes('bt-unread-wait')).length, 1)
+  const [appMain] = teamRows(renderSidebar(fixture))
+  assert.equal(appMain.props.className, 'bt-tile')
 })
 
 test('a Bot running a new turn while a non-blocking learning proposal waits keeps live work text and amber wait dot', () => {

@@ -33,6 +33,18 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.4.5-rabi.5",
+    "date": "2026-12-03",
+    "notes": {
+      "en": {
+        "items": [
+          "Keep the active DSH palette when the embedded DS Bot panel uses its default appearance.",
+          "Restore full pinned conversations with their saved order and latest message previews in DSH Web."
+        ]
+      }
+    }
+  },
+  {
     "version": "0.4.3",
     "date": "2026-11-29",
     "notes": {

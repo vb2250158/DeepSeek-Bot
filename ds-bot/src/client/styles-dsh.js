@@ -177,6 +177,23 @@ body[data-bt-effects=off] :is([data-composer-card],[data-chat-flow-kind=user] [c
 body[data-bt-effects=off] [class*="_toBottomSlot"]>button{animation:none!important}
 `
 
+// The embedded panel follows the active DSH palette until the team picks its own theme.
+export const DSH_HOST_THEME_CSS = `
+html body,html body[data-ds-dark-theme]{
+  --bt-main:var(--dsw-alias-bg-base);
+  --bt-sidebar:var(--dsw-specific-sidebar-fill);
+  --bt-card:var(--dsw-alias-bg-layer-1);
+  --bt-bubble:var(--dsw-specific-bubble);
+  --bt-ink:var(--dsw-alias-label-primary);
+  --bt-ink-2:var(--dsw-alias-label-secondary);
+  --bt-ink-3:var(--dsw-alias-label-tertiary);
+  --bt-line:var(--dsw-alias-border-l1);
+  --bt-line-2:var(--dsw-alias-border-l2);
+  --bt-hover:var(--dsw-alias-interactive-bg-hover);
+  --bt-active:var(--dsw-alias-interactive-bg-active);
+}
+`
+
 // Plugin-only theme supplement for DSH's hashed `_markdown` class inside Bot bubbles.
 export function dshThemeCss(theme) {
   if (!theme?.css || !theme.css.includes(SERIF_REPLIES)) return ''

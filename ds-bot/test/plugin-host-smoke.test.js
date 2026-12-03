@@ -1171,8 +1171,10 @@ test('built standalone client mounts on the strict split-service host and render
   }
 })
 
-test('built source-Web client leaves native settings entrances in place', async t => {
-  const domEnv = installDomGlobals(t)
+test('built source-Web client leaves native settings and the default DSH palette in place', async t => {
+  const statePayload = sampleRosterPayload()
+  delete statePayload.prefs.theme
+  const domEnv = installDomGlobals(t, { statePayload })
   const host = await createStrictClientHost(t, { splitDotted: true })
   try {
     const built = loadBuiltClientBundle(domEnv.window)
@@ -1186,6 +1188,9 @@ test('built source-Web client leaves native settings entrances in place', async 
     host.root.get('layout').selectPanel('ds-bot')
     await delay(20)
     assert.ok(host.slots.entries('bot.team').length > 0, 'The Bot list is mounted inside its own panel')
+    assert.deepEqual(host.calls.themeOverrides, [], 'The embedded default leaves the DSH palette in charge')
+    const themeStyle = domEnv.window.document.querySelector('style[data-dsh-bot=theme]')
+    assert.match(themeStyle.textContent, /--bt-main:var\(--dsw-alias-bg-base\)/)
     assert.ok(host.slots.entries('shell.overlay').some(entry => entry.options.id === 'bot'), 'DS Bot retains its own overlays')
     assert.deepEqual(host.calls.fiberErrors, [])
     await fiber.dispose()
