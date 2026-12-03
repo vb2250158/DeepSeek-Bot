@@ -30,7 +30,6 @@ const TEAM = {
 
 const ROSTER = [{ id: 'standard', name: 'Standard', description: 'Everyday work' }, { id: 'research', name: 'Research' }]
 
-let rt
 // Enough of DSH for Bot Sessions, with the preset roster, the recorded preset of each
 // Session (its header), and a switch that can be told to fail.
 function start({ presets = ROSTER, team = TEAM, home: reuse } = {}) {
@@ -143,7 +142,7 @@ function start({ presets = ROSTER, team = TEAM, home: reuse } = {}) {
     route = options
     return register(options)
   }
-  rt = createRuntime(ctx, { home })
+  const rt = createRuntime(ctx, { home })
   const call = async (endpoint, payload = {}) => (await route.fetch(new Request('http://localhost/api/bot', {
     method: 'POST', body: JSON.stringify({ endpoint, payload }),
   }))).json()
@@ -182,6 +181,19 @@ const until = async (check, ms = 3000) => {
   }
 }
 const text = message => (message.content ?? []).map(block => block.text ?? '').join('\n')
+
+async function saveGroupMemberPart(host, roomId, botId) {
+  const room = host.rt.roomOf(roomId)
+  const bot = host.rt.botOf(botId)
+  assert.ok(bot && room?.members.includes(botId))
+  const dir = host.rt.workDirOf({ botId, roomId })
+  const sessionId = await host.rt.createSession(`${bot.name} · ${room.name}`, { dir, bot })
+  room.sessions ??= {}
+  room.sessions[botId] = sessionId
+  await host.rt.save({ required: true })
+  assert.equal(host.state().rooms[roomId].sessions[botId], sessionId)
+  return sessionId
+}
 
 test('the presets endpoint lists what the profile serves, broken ones included', async (t) => {
   const host = start({ presets: [
@@ -300,14 +312,8 @@ for (const missing of ['defaultId', 'acquireScope', 'assemble']) test('an explic
   const chief = (await host.call('state')).value.mainBotId
   const writer = (await host.call('create-bot', { name: 'Writer', agentPreset: 'custom' })).value
   const room = (await host.call('create-room', { members: [chief, writer.id], admin: writer.id })).value
-  const cue = { role: 'user', content: [{ type: 'text', text: 'Hello team' }], source: { kind: 'user' } }
-  for (const listener of host.ctx.listeners.get('session/event') ?? []) listener({ id: room.id }, { type: 'user/message', data: cue })
-  const controller = new AbortController()
-  const relay = rt.teamTools.find(tool => tool.name === 'group_relay').execute({}, { agent: { id: room.id }, callId: 'relay', signal: controller.signal })
-  await until(() => host.state().rooms[room.id]?.sessions?.[writer.id] !== undefined)
-  controller.abort()
-  await relay.catch(() => {})
-  const old = [writer.id, host.state().rooms[room.id].sessions[writer.id]]
+  const old = [writer.id, await saveGroupMemberPart(host, room.id, writer.id)]
+  for (const id of old) assert.equal(host.headers.get(id), 'custom')
   for (const id of old) host.agentOf(id).status = 'running'
   if (missing === 'assemble') host.ctx.get('systemPrompt').assemble = undefined
   else host.presetService[missing] = undefined
@@ -486,15 +492,8 @@ test('an opaque default clear moves the current part and group Sessions', async 
   const chief = (await host.call('state')).value.mainBotId
   const writer = (await host.call('create-bot', { name: 'Writer', agentPreset: 'research' })).value
   const room = (await host.call('create-room', { members: [chief, writer.id], admin: writer.id })).value
-  const cue = { role: 'user', content: [{ type: 'text', text: 'Hello team' }], source: { kind: 'user' } }
-  for (const listener of host.ctx.listeners.get('session/event') ?? []) listener({ id: room.id }, { type: 'user/message', data: cue })
-  const controller = new AbortController()
-  const relay = rt.teamTools.find(tool => tool.name === 'group_relay').execute({}, { agent: { id: room.id }, callId: 'relay', signal: controller.signal })
-  await until(() => host.state().rooms[room.id]?.sessions?.[writer.id] !== undefined)
-  controller.abort()
-  await relay.catch(() => {})
   const own = writer.id
-  const member = host.state().rooms[room.id].sessions[writer.id]
+  const member = await saveGroupMemberPart(host, room.id, writer.id)
   assert.equal(host.headers.get(own), 'research')
   assert.equal(host.headers.get(member), 'research')
   host.agentOf(own).status = 'running'
@@ -630,18 +629,8 @@ test('changing the pick moves the Bot\'s own chat and its group Session to fresh
   const chief = (await host.call('state')).value.mainBotId
   const writer = (await host.call('create-bot', { name: 'Writer', agentPreset: 'standard' })).value
 
-  // A group round makes the member's group Session. The room's Session gets the user's
-  // message as a session event, as DSH announces it; the admin (Writer) is the member
-  // the round calls first.
   const room = (await host.call('create-room', { members: [chief, writer.id], admin: writer.id })).value
-  const cue = { role: 'user', content: [{ type: 'text', text: 'Hello team' }], source: { kind: 'user' } }
-  for (const listener of host.ctx.listeners.get('session/event') ?? []) listener({ id: room.id }, { type: 'user/message', data: cue })
-  const controller = new AbortController()
-  const relay = rt.teamTools.find(tool => tool.name === 'group_relay').execute({}, { agent: { id: room.id }, callId: 'relay', signal: controller.signal })
-  await until(() => host.state().rooms[room.id]?.sessions?.[writer.id] !== undefined)
-  controller.abort()
-  await relay.catch(() => {})
-  const memberBefore = host.state().rooms[room.id].sessions[writer.id]
+  const memberBefore = await saveGroupMemberPart(host, room.id, writer.id)
   const ownBefore = writer.id
   // Input the member's group part has not taken up yet moves along with the switch.
   host.agentOf(memberBefore).inbox.nextTurn.push({
@@ -688,14 +677,7 @@ test('a preset change keeps an unanswered IM group card answerable on the active
   const chief = (await host.call('state')).value.mainBotId
   const writer = (await host.call('create-bot', { name: 'Writer', agentPreset: 'standard' })).value
   const room = (await host.call('create-room', { members: [chief, writer.id], admin: writer.id })).value
-  const cue = { role: 'user', content: [{ type: 'text', text: 'Hello team' }], source: { kind: 'user' } }
-  for (const listener of host.ctx.listeners.get('session/event') ?? []) listener({ id: room.id }, { type: 'user/message', data: cue })
-  const controller = new AbortController()
-  const relay = rt.teamTools.find(tool => tool.name === 'group_relay').execute({}, { agent: { id: room.id }, callId: 'relay', signal: controller.signal })
-  await until(() => host.state().rooms[room.id]?.sessions?.[writer.id] !== undefined)
-  controller.abort()
-  await relay.catch(() => {})
-  const memberBefore = host.state().rooms[room.id].sessions[writer.id]
+  const memberBefore = await saveGroupMemberPart(host, room.id, writer.id)
   const imOrigin = { connId: 'tg', chatKey: 'c1', senderId: 'u1', binding: 'room:desk' }
   host.rt.state.questions[memberBefore] = {
     id: 'q-group', callId: 'ask-1', question: 'Which way?', options: [{ label: 'Left' }, { label: 'Right' }],
@@ -917,7 +899,7 @@ test('a Bot cannot choose its own preset through update_bot', async (t) => {
     /Only the user can choose the agent preset/,
   )
   // The tool's own arguments do not carry the pick at all.
-  const tool = rt.teamTools.find(entry => entry.name === 'update_bot')
+  const tool = host.rt.teamTools.find(entry => entry.name === 'update_bot')
   assert.equal(Object.hasOwn(tool.parameters, 'agentPreset'), false)
   assert.equal((await tool.execute({ agentPreset: 'research' }, { agent: { id: writer.id }, name: 'update_bot', callId: 'c1' })).includes('Updated'), true)
   assert.equal(host.state().bots[writer.id].agentPreset, undefined)
