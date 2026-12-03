@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
+import { openCoordinationDb } from '../src/host/coordination-db.js'
 import { fakeContext } from './fake-ctx.js'
 
 let rt
@@ -145,4 +146,68 @@ test('a card carried from an earlier segment closes as dismissed even when the n
   // Same-segment same-callId re-entry must NOT mark itself dismissed.
   await ask('writer', 'call-dup')
   assert.equal(rt.state.closedCards.writer, undefined)
+})
+
+const statusOfWait = (db, wait) => db.listWaits({ workId: wait.workId }).find(row => row.waitId === wait.waitId)?.status
+
+test('legacy question waits do not cross Sessions that reuse a call id', async (t) => {
+  const { ask, call, questions, followups, stop } = await start()
+  t.after(stop)
+  const db = openCoordinationDb({ path: ':memory:' })
+  t.after(() => db.close())
+  const writer = db.ensureForegroundWork({ botId: 'writer', sessionId: 'writer' }).work
+  const chief = db.ensureForegroundWork({ botId: 'chief', sessionId: 'chief' }).work
+  const legacyWait = (work, callId, meta) => db.addWait({
+    workId: work.workId, kind: 'user_question', targetId: 'question:' + callId, meta,
+  }).wait
+
+  await ask('writer', 'shared-answer')
+  const { id } = (await questions()).writer
+  const written = legacyWait(writer, 'shared-answer', { sessionId: 'writer' })
+  const unrelated = legacyWait(chief, 'shared-answer', { sessionId: 'chief' })
+  rt.existingCoordDb = () => db
+  const answered = await call('answer-question', { sessionId: 'writer', questionId: id, answer: { selected: ['Lookout'] } })
+  assert.equal(answered.ok, true)
+  assert.equal(followups.at(-1)?.source.coordWorkId, writer.workId)
+  assert.equal(statusOfWait(db, written), 'resolved')
+  assert.equal(statusOfWait(db, unrelated), 'open')
+
+  await ask('writer', 'shared-dismiss')
+  rt.state.questions.writer = { ...rt.state.questions.writer, callSessionId: 'writer-old' }
+  const earlier = db.createWork({ botId: 'writer', sessionId: 'writer-old' }).work
+  const dismissed = legacyWait(earlier, 'shared-dismiss', {})
+  const unrelatedDismiss = legacyWait(chief, 'shared-dismiss', {})
+  assert.equal((await call('dismiss-question', { sessionId: 'writer' })).ok, true)
+  assert.equal(statusOfWait(db, dismissed), 'cancelled')
+  assert.equal(statusOfWait(db, unrelatedDismiss), 'open')
+})
+
+test('a late exact card answer does not resolve a newer legacy wait with the same call id', async (t) => {
+  const { ask, call, questions, stop } = await start()
+  t.after(stop)
+  await ask('writer', 'shared-call')
+  const { id } = (await questions()).writer
+  const db = openCoordinationDb({ path: ':memory:' })
+  t.after(() => db.close())
+  const earlier = db.createWork({ botId: 'writer', kind: 'task', sessionId: 'writer-old' }).work
+  const exact = db.addWait({
+    workId: earlier.workId, kind: 'user_question', targetId: 'question:' + id,
+    meta: { cardId: id, sessionId: 'writer-old' },
+  }).wait
+  db.resolveWait({ waitId: exact.waitId, status: 'cancelled', wake: false })
+  const current = db.ensureForegroundWork({ botId: 'writer', sessionId: 'writer' }).work
+  const legacy = db.addWait({
+    workId: current.workId, kind: 'user_question', targetId: 'question:shared-call',
+    meta: { sessionId: 'writer' },
+  }).wait
+  const continued = []
+  rt.existingCoordDb = () => db
+  rt.sendDirectContinuation = async input => { continued.push(input) }
+
+  const answered = await call('answer-question', { sessionId: 'writer', questionId: id, answer: { selected: ['Lookout'] } })
+  assert.equal(answered.ok, true)
+  assert.equal(continued.length, 1)
+  assert.equal(continued[0].workId, earlier.workId)
+  assert.equal(continued[0].source.coordDiscardContinuation, true)
+  assert.equal(statusOfWait(db, legacy), 'open')
 })

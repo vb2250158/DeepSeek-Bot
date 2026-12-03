@@ -4,7 +4,7 @@
 
 [English](README.md) | 中文 · [文档导航](docs/README.md) · [愿景](docs/vision.zh.md) · [已知问题](docs/known-issues.zh.md) · [参与开发](CONTRIBUTING.zh.md)
 
-![版本](https://img.shields.io/badge/版本-v0.4.5--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.3-4D6BFE) ![许可](https://img.shields.io/badge/许可-Apache_2.0-green)
+![版本](https://img.shields.io/badge/版本-v0.4.6--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.3-4D6BFE) ![许可](https://img.shields.io/badge/许可-Apache_2.0-green)
 
 本 fork 已合并上游 0.3.10（0.3.10-rabi.1），保留公开 Bot 平等管理、Rabi 助手预设和延迟加载。私密 Bot 通过原生 Bot 工具向团队发布内容前需要批准；删除后，其文件夹、记忆和聊天仍受保护，可在设置中解除。Rabi 绑定 Bot 的记忆和学习技能继续由 Rabi 管理，项目 AGENTS.md 提案仍可使用。Office 目录输入拒绝内部链接，PNG 读取限制内存并拒绝截断图像。
 
@@ -236,11 +236,13 @@ Main Bot 是你的团队总管，拥有创建和修改其他 Bot、管理群聊�
 
 ### 群聊
 
-每个群聊都有一名管理员，默认由管理员回复你的消息并用 `@名字` 调度成员，控制多 Bot 协作的费用。你也可以直接 `@` 任意成员，或通过输入框 **+ → 引用对话** 带入另一段对话作为上下文。
+每个群聊都有一名管理员，默认由管理员回复你的消息。你可以在消息里输入 `@名字` 直接叫某位成员参与，或通过输入框 **+ → 引用对话** 带入另一段对话作为上下文。
+
+从 v0.4.3 起，Bot 在群内回复中写的 `@名字` 只用于显示。Bot 在当前群内派活时使用 `delegate_work`。如果你的 v0.4.2 群规则要求 Bot 写下 `@名字` 来派活，请将规则改为使用 `delegate_work`。从其他对话发起请求时，Bot 可以调用 `post_to_group`，将 `intent` 设为 `"request"`，并在该工具的消息中用 `@名字` 指定谁来回答。
 
 在**设置 → 团队 → 群聊**中选择群聊，可以设置或移除群头像。没有照片时，群聊会显示成员头像拼图。
 
-同一条消息点到的多个成员会并行开工、实时回报进度，共享群记忆、群工作文件夹、群任务面板（`group_task`）和群共享待办（`group_todo`）。做大任务时，群聊可以运行 **Goal**（`/goal`）：管理员先和你对齐完成标准，拆分成阶段派给成员，每段带证据验收后再推进。
+你在同一条消息中点名多位成员时，他们会并行开工并回报进度。成员共享群记忆、群工作文件夹、群任务面板（`group_task`）和群待办（`group_todo`）。做大任务时，群聊可以运行 **Goal**（`/goal`）：管理员先和你对齐完成标准，拆分成阶段派给成员，每段带证据验收后再推进。
 
 ![群聊：管理员 Chief 把活派给写手和程序员](docs/images/group.zh.png)
 

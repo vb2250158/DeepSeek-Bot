@@ -8,6 +8,7 @@ import { serviceOf } from './services.js'
 import { isPrefixReusableCompaction, markPrefixReusableCompaction } from './cache-prefix.js'
 import { isMissingSessionError, ownChatSessions, taskOfSession } from './threads.js'
 import { isOverloadFailure } from './turns.js'
+import { INPUT_CONTENT_BLOCKED, normalizeFailureCode } from './overload.js'
 
 const CATALOG_TTL_MS = 10_000
 const ROUTE_WAIT_MS = 30_000
@@ -57,6 +58,7 @@ function failureCode(failure) {
   if (code === 'INVALID_TOOL_ARGUMENTS') return 'MALFORMED_RESPONSE'
   if (code === 'PI_AI_ERROR' && GEMINI_MALFORMED.has(failure?.message)) return 'MALFORMED_RESPONSE'
   if (code === 'PI_AI_ERROR' && isOverloadFailure(failure)) return 'SERVER'
+  if (code === 'INVALID_REQUEST') return normalizeFailureCode(failure)
   return code
 }
 
@@ -274,6 +276,7 @@ export function install(rt) {
   ctx.on?.('agent/request-error', async (payload, next) => {
     const { agent, turn, step, signal, failure } = payload
     const code = failureCode(failure)
+    if (!signal?.aborted && code === INPUT_CONTENT_BLOCKED && rt.isBotSession(agent.id)) return undefined
     const policy = payload.retryPolicy ?? retryPolicyOf(ctx, payload.provider)
     const hadOutputBeforeNext = stepProducedOutput(agent, turn, step)
     const silentMs = code === 'TIMEOUT' ? attemptSilenceMs(agent, turn, step) : 0
@@ -679,7 +682,9 @@ export function install(rt) {
   // A Bot with no model yet waits for the user to pick one and changes nothing. A
   // model that is no longer served falls back to the last one it ran on, then the
   // default; a fallback is never one that needs a key, nor a local agent. A local
-  // agent that is gone stays the Bot's: its turn fails with the repair card.
+  // agent that is gone stays the Bot's: its turn fails with the repair card. So does
+  // a model whose provider could not be listed: a failed request says nothing about
+  // what the provider serves.
   async function desiredModel(bot) {
     if (!bot.model) return undefined
     if (isLocal(bot.model)) return bot.model
@@ -775,13 +780,19 @@ export function install(rt) {
     try {
       if (selectedSessions.has(sessionId)) return undefined
       if (ctx.sessions?.get?.(sessionId) !== undefined || serviceOf(ctx, 'agents')?.get?.(sessionId) !== undefined) return undefined
-      const cache = serviceOf(ctx, 'sessionProjectionCache')
-      if (cache?.cachedSnapshot === undefined) return undefined
       const record = (await listedSessions())?.get(sessionId)
       if (record === undefined || !record.persisted || record.live) return undefined
       if (ctx.sessions?.get?.(sessionId) !== undefined || serviceOf(ctx, 'agents')?.get?.(sessionId) !== undefined) return undefined
-      const selection = cache.cachedSnapshot(record.header, ['modelSelection'])?.values?.modelSelection
-      return selection?.next ?? selection?.lastUsed ?? undefined
+      const cache = serviceOf(ctx, 'sessionProjectionCache')
+      if (cache?.cachedSnapshot !== undefined) {
+        const selection = cache.cachedSnapshot(record.header, ['modelSelection'])?.values?.modelSelection
+        if (selection !== undefined) return selection?.next ?? selection?.lastUsed ?? undefined
+      }
+      if (typeof rt.observeSession === 'function') {
+        const selection = await rt.observeSession(sessionId, observed => observed.projections?.values?.modelSelection, { projectionMode: 'all' })
+        if (selection !== undefined) return selection?.next ?? selection?.lastUsed ?? undefined
+      }
+      return undefined
     } catch (error) {
       rt.warn?.('ds-bot: the model selection %s runs on was not read: %s', sessionId, error)
       return undefined
