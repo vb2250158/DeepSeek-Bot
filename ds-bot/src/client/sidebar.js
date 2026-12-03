@@ -578,6 +578,7 @@ function BootFailed({ actions }) {
 
 export function TeamSidebar(props) {
   const { wide, useRoster, useUi, useSessions, actions } = props
+  const embedded = props.embedded === true
   const listRef = useRef(null)
   const roster = useRoster(value => value)
   const markedUnread = useUi(value => value.unread)
@@ -600,7 +601,7 @@ export function TeamSidebar(props) {
   // A drag of the column's edge shows where it would land, live; an explicit
   // hide takes precedence so toggling the sidebar mid-drag aborts the drag.
   const [drag, setDrag] = useState(null)
-  const mode = layout.left === 'hidden' ? 'hidden' : (drag?.left ?? layout.left)
+  const mode = embedded ? 'open' : (layout.left === 'hidden' ? 'hidden' : (drag?.left ?? layout.left))
   // A hidden column stays mounted until the slide spring reaches rest; `shown` is
   // the last visible mode it slides out from.
   const leftColRef = useRef(null)
@@ -776,7 +777,7 @@ export function TeamSidebar(props) {
     slideRef.current = state
   }
   useLayoutEffect(() => {
-    if (typeof document === 'undefined') return
+    if (embedded || typeof document === 'undefined') return
     const state = slideRef.current
     const current = activeDrag.current
     let abortedDrag = false
@@ -856,12 +857,13 @@ export function TeamSidebar(props) {
       col.style.transform = `translate3d(${-ourWidth}px,0,0)`
     }
     state.springs.set({ slide: targetSlide, margin: targetMargin, pane: pushed }, curves, false)
-  }, [mode, shown, ourWidth, pushed, targetMargin, targetSlide, collapsedWidth, frameSnap.viewport])
+  }, [embedded, mode, shown, ourWidth, pushed, targetMargin, targetSlide, collapsedWidth, frameSnap.viewport])
   useEffect(() => () => {
+    if (embedded) return
     activeDrag.current?.cancel(false)
     slideRef.current?.stop(true)
     if (typeof document !== 'undefined') chatRoom.setLeft(null)
-  }, [])
+  }, [embedded])
 
   // The edge drag: live while the pointer moves, the column's new state on release.
   // Per frame the drag writes the column's own inline style and each conversation
@@ -1014,7 +1016,7 @@ export function TeamSidebar(props) {
   }
   useEffect(() => () => quiet(false), [])
   useLayoutEffect(() => {
-    if (typeof document === 'undefined' || typeof actions.toggleSidebar !== 'function') return undefined
+    if (embedded || typeof document === 'undefined' || typeof actions.toggleSidebar !== 'function') return undefined
     const scope = retryScope.current
     if (scope.wide !== wide || scope.collapsed !== frameSnap.collapsed) {
       retryScope.current = { wide, collapsed: frameSnap.collapsed }
@@ -1045,7 +1047,7 @@ export function TeamSidebar(props) {
     clearTimeout(requestLapse.current)
     requestLapse.current = setTimeout(() => { requested.current = false; quiet(false); setLapsed(value => value + 1) }, 300)
     return undefined
-  }, [wide, frameSnap.viewport, frameSnap.collapsed, lapsed])
+  }, [embedded, wide, frameSnap.viewport, frameSnap.collapsed, lapsed])
 
   // The drawer closes on a row pick, on Escape and on a press outside it.
   useEscape(() => actions.setLeftDrawer?.(false), mode === 'drawer')
@@ -1097,6 +1099,7 @@ export function TeamSidebar(props) {
   const toggleRef = useRef(onToggle)
   toggleRef.current = onToggle
   useEffect(() => {
+    if (embedded) return undefined
     const onKey = (event) => {
       if (event.defaultPrevented || event.isComposing || !pressesShellShortcut(event, 'sidebar.left.toggle')) return
       if (event.target instanceof Element && event.target.closest('.xterm')) return
@@ -1107,7 +1110,7 @@ export function TeamSidebar(props) {
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [embedded])
   const top = wideContent
     ? h('div', { className: 'bt-side-top' },
         h('span', { className: 'bt-brand' }, h(BrandName)),
@@ -1115,7 +1118,7 @@ export function TeamSidebar(props) {
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Search'), title: t('Search'), onClick: () => actions.openPalette() }, h(SearchIcon)),
         h(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
-        h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)))
+        embedded ? null : h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)))
     : h('div', { className: 'bt-rail-top' },
         h(UpdateButton, { useUpdate: props.useUpdate, actions }),
         h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)),
@@ -1167,6 +1170,7 @@ export function TeamSidebar(props) {
         onDropSec,
       }))),
     foot)
+  if (embedded) return content
   const hideTitleToggle = props.hideTitleToggle === true
   return h(Fragment, null,
     hideTitleToggle ? null : h(TitleToggle, { hidden: mode === 'hidden', mode, onToggle }),

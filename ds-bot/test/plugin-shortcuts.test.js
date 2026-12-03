@@ -565,3 +565,11 @@ test('plugin shortcut commands derive 1-to-1 from the unified shortcutsForHost("
     assert.deepEqual(built[i].aliases, unified[i].plugin.aliases)
   }
 })
+
+test('the embedded panel keeps Bot shortcuts without advertising the global mode switch', () => {
+  const { deps } = makeDeps()
+  const embedded = { ...deps, actions: { ...deps.actions, setSurface: undefined } }
+  const standalone = buildPluginShortcutCommands(deps).map(command => command.id)
+  assert.deepEqual(buildPluginShortcutCommands(embedded).map(command => command.id),
+    standalone.filter(id => id !== 'ds-bot.switch-surface'))
+})

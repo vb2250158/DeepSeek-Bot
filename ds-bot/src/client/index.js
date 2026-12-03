@@ -25,13 +25,14 @@ import { readSkinSurfaceVars, writeSkinSurfaceVars } from './skin.js'
 import { MENTION_ORIGIN, currentPart } from './text.js'
 import { jumpToMountedMessage, messageJumpTarget } from './message-jump.js'
 import { SHELL_CSS, CONVERSATION_CSS, botOwnCss, installStyles, installLastStyles, installCompiledStyles, RETURN_TOKENS } from './styles.js'
-import { DSH_CONVERSATION_CSS, DSH_SHELL_CSS, dshThemeCss } from './styles-dsh.js'
+import { DSH_CONVERSATION_CSS, DSH_EMBEDDED_SHELL_CSS, DSH_SHELL_CSS, dshThemeCss } from './styles-dsh.js'
 import { installDshAdapter } from './adapter-dsh.js'
 import { lookOf } from './mark.js'
 import { TeamSidebar, YouAvatar, AccountLauncher, FooterAccount, BrandMark, BrandName, BotReturn, SIDEBAR_CSS, RETURN_CSS, holdShellShortcuts, openHarnessSettings } from './sidebar.js'
 import { installSettingsShell, SETTINGS_SHELL_CSS } from './settings-shell.js'
 import { frameLayout, DSH_NARROW } from './frame-layout.js'
-import { installFrameWatch } from './frame-watch.js'
+import { BOT_PANEL, BotConversation, BotPanelIcon, BotTeam, BotWorkbench, WORKBENCH_CSS } from './workbench.js'
+import { dshCollapsed, installFrameWatch } from './frame-watch.js'
 import { HeaderPill } from './header.js'
 import { watchAgentTerminals } from './agent-terminals.js'
 import { ComposerPlus, ComposerVoice, DraftKeeper, menuIcons } from './composer.js'
@@ -138,7 +139,8 @@ export function apply(ctx) {
   // Bot mode paints the whole team surface; Agent mode withdraws every slot and
   // style so the shell's own interface returns. `plain` stays false until a Bot-mode
   // view hosts a plain session, which drops only the conversation replacements.
-  const store = createTeamStore({ surfaceExtra: { plain: false } })
+  const embedded = !globalThis.dsBotApp
+  const store = createTeamStore({ surfaceExtra: { plain: false, ...(embedded ? { mode: 'agent' } : {}) } })
   const {
     savedPrefs,
     roster,
@@ -541,7 +543,21 @@ export function apply(ctx) {
     openingWait.fail(target, reason)
   }
   const lostSession = (target) => (roster.getSnapshot().bots ?? []).some(bot => bot.sessionMissing === target)
-  const show = listedOpener({ list: ctx.sessions.list, refresh: () => Promise.resolve(ctx.sessions.refresh?.()).catch(quietly('refresh sessions')), open: (target) => { expected = target; ctx.uiWorkspace.openSession(target) }, current: mainView, begin: beginOpening, done: endOpening, fail: failOpening, gone: lostSession })
+  let openingInPanel = false
+  const show = listedOpener({
+    list: ctx.sessions.list,
+    refresh: () => Promise.resolve(ctx.sessions.refresh?.()).catch(quietly('refresh sessions')),
+    open: (target) => {
+      expected = target
+      openingInPanel = embedded && ctx.layout.panelInfo.getSnapshot().activePanelId === BOT_PANEL
+      try {
+        // The workspace opens a listed Session in the native conversation by default.
+        ctx.uiWorkspace.openSession(target)
+        if (openingInPanel) ctx.layout.selectPanel(BOT_PANEL)
+      } finally { openingInPanel = false }
+    },
+    current: mainView, begin: beginOpening, done: endOpening, fail: failOpening, gone: lostSession,
+  })
   const nav = createNavigationActions({
     call,
     after,
@@ -579,9 +595,11 @@ export function apply(ctx) {
   const homeToMainBot = () => {
     const snapshot = roster.getSnapshot()
     if (!snapshot.ready || !snapshot.mainBotId) return
+    if (embedded && ctx.layout.panelInfo.getSnapshot().activePanelId !== BOT_PANEL) return
     const main = mainView()
-    if (main !== undefined && snapshot.byId[main] === undefined && snapshot.roomsById[main] === undefined) {
-      actions.openSession(snapshot.mainBotId)
+    if ((embedded || main !== undefined) && snapshot.byId[main] === undefined && snapshot.roomsById[main] === undefined && snapshot.agentOf[main] === undefined) {
+      const last = embedded ? readPanelStorage(STORAGE.lastBot) : null
+      actions.openSession(snapshot.byId[last]?.id ?? snapshot.roomsById[last]?.id ?? snapshot.mainBotId)
     }
   }
   const ensureBotHome = () => {
@@ -596,6 +614,26 @@ export function apply(ctx) {
   }
   const rabiWorkspace = createRabiWorkspaceStore((payload, signal) => call('rabi-bot-view', payload, signal))
   ctx.effect(() => () => rabiWorkspace.dispose(), 'ds-bot: Rabi workspace')
+  const readPanelStorage = key => {
+    try { return globalThis.localStorage?.getItem(key) ?? null } catch { return null }
+  }
+  const writePanelStorage = (key, value) => {
+    try { globalThis.localStorage?.setItem(key, value) } catch { /* Storage can be unavailable. */ }
+  }
+  const applySurface = (mode) => {
+    if (mode !== 'bot' && mode !== 'agent') return
+    if (surface.getSnapshot().mode === mode) {
+      if (mode === 'bot') ensureBotHome()
+      return
+    }
+    if (mode === 'agent') {
+      ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, palette: null, groupSearch: null, newChat: null, inbox: false, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
+    }
+    if (!embedded) writeMode(mode)
+    surface.set(state => ({ ...state, mode }))
+    if (!embedded && mode === 'agent' && window.innerWidth >= DSH_NARROW && frame.getSnapshot().collapsed) ctx.layout.toggleSidebar()
+    if (mode === 'bot') ensureBotHome()
+  }
   const actions = {
     ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }),
     ...createStoreActions({ store, clearPanelYieldOnToggle: true }),
@@ -635,6 +673,8 @@ export function apply(ctx) {
       if (isAgentSessionId(id)) return actions.openAgentSession(id)
       nav.bumpNavSeq()
       const target = partFor(id)
+      const snapshot = roster.getSnapshot()
+      if (embedded && surface.getSnapshot().mode === 'bot' && (snapshot.byId[id] || snapshot.roomsById[id])) writePanelStorage(STORAGE.lastBot, id)
       const fromInbox = ui.getSnapshot().inbox === true
       ui.set(state => (state.newChat || state.exchange || state.menu || state.palette || state.groupSearch || state.inbox || state.inboxTarget
         ? { ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, inbox: false, inboxTarget: fromInbox ? target : null }
@@ -709,27 +749,7 @@ export function apply(ctx) {
     },
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
-    // Agent mode hands the surface back to the shell; everything open on the Bot
-    // surface closes first so nothing stale reopens on the way back.
-    setSurface: (mode) => {
-      if (mode !== 'bot' && mode !== 'agent') return
-      // Already there: still worth the landing check — a cold start never calls
-      // setSurface, so this is also how a stuck Bot surface recovers itself.
-      if (surface.getSnapshot().mode === mode) {
-        if (mode === 'bot') ensureBotHome()
-        return
-      }
-      if (mode === 'agent') {
-        ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, palette: null, groupSearch: null, newChat: null, inbox: false, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
-      }
-      writeMode(mode)
-      surface.set(state => ({ ...state, mode }))
-      // The Bot view kept the shell's sidebar collapsed under its own column; the
-      // shell's own view gets it back (below DSH_NARROW the shell decides itself).
-      if (mode === 'agent' && window.innerWidth >= DSH_NARROW && frame.getSnapshot().collapsed) ctx.layout.toggleSidebar()
-      if (mode !== 'bot') return
-      ensureBotHome()
-    },
+    ...(!embedded ? { setSurface: applySurface } : {}),
   }
   // Whether AccountLauncher holds the shell's settings seat; FooterAccount steps aside if so.
   actions.signInEntry = () => ctx.slots.entries?.('settings.models.sign-in')?.[0] ?? null
@@ -1062,7 +1082,8 @@ export function apply(ctx) {
   // The shell group's sheets. Strip and panel styles also serve the side-chat tabs, which need no bridge.
   const SHELL_SHEETS = [
     [SHELL_CSS, 'shell'],
-    [DSH_SHELL_CSS, 'dsh-shell'],
+    [embedded ? DSH_EMBEDDED_SHELL_CSS : DSH_SHELL_CSS, 'dsh-shell'],
+    ...(embedded ? [[WORKBENCH_CSS, 'workbench']] : []),
     [SIDEBAR_CSS, 'sidebar'],
     [INBOX_CSS, 'inbox'],
     [SECRET_CSS + CONNECTOR_CSS + CONNECTORS_PAGE_CSS + PROVIDERS_CSS, 'secrets'],
@@ -1124,12 +1145,12 @@ export function apply(ctx) {
       return ui.subscribe(updateCover)
     }),
     () => installFrameWatch(frame),
-    () => installFrameSync(),
+    ...(!embedded ? [() => installFrameSync()] : []),
     () => installTheme(),
-    () => shadow('sidebar.workspaces', { priority: BOT_PRIORITY, inject: () => ({ actions, hooks: { ...face().hooks, botCompletions } }) }, TeamSidebar),
-    () => shadow('sidebar.brand.mark', { priority: BOT_PRIORITY }, BrandMark),
-    () => shadow('sidebar.brand.name', { priority: BOT_PRIORITY }, BrandName),
-    ...(globalThis.dsBotApp ? [
+    ...(!embedded ? [
+      () => shadow('sidebar.workspaces', { priority: BOT_PRIORITY, inject: face }, TeamSidebar),
+      () => shadow('sidebar.brand.mark', { priority: BOT_PRIORITY }, BrandMark),
+      () => shadow('sidebar.brand.name', { priority: BOT_PRIORITY }, BrandName),
       () => shadow('sidebar.footer.action', { id: 'bot-account', order: -200, inject: face }, FooterAccount),
       () => shadow('settings.trigger', { priority: BOT_PRIORITY }, YouAvatar),
       () => shadow('settings.launcher', { priority: BOT_PRIORITY, inject: face }, AccountLauncher),
@@ -1218,10 +1239,43 @@ export function apply(ctx) {
     // its cell; it lists only the sends the user authored (#663).
     () => shadow('conversation.input.dock', { id: 'queue', order: 20, priority: BOT_PRIORITY, inject: queueFace }, QueueDock),
   ]
-  // The return button belongs to neither group: it renders only in Agent mode.
-  ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, 'return'), 'ds-bot: return styles')
   ctx.effect(() => installCompiledStyles(COMPUTER_CSS, 'computer'), 'ds-bot: computer styles')
-  shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: face }, BotReturn)
+  if (embedded) {
+    shadow('main', { key: BOT_PANEL, children: {
+      'bot.team': { kind: 'single', scope: 'root' },
+      'bot.conversation': { kind: 'single', scope: 'session-maybe' },
+    } }, BotWorkbench)
+    shadow('bot.team', { inject: face }, BotTeam)
+    shadow('bot.conversation', { inject: face }, BotConversation)
+    shadow('sidebar.panellist', { id: BOT_PANEL, order: 30, label: () => 'DS Bot' }, BotPanelIcon)
+    ctx.effect(() => {
+      let selected = false
+      let restoreSidebar = false
+      const sync = () => {
+        if (openingInPanel) return
+        const next = ctx.layout.panelInfo.getSnapshot().activePanelId === BOT_PANEL
+        if (next === selected) return
+        selected = next
+        writePanelStorage(STORAGE.panel, selected ? BOT_PANEL : '')
+        if (selected) {
+          restoreSidebar = window.innerWidth >= DSH_NARROW && dshCollapsed() !== true
+          ctx.layout.selectPanel(BOT_PANEL, { collapseSidebar: true })
+        } else if (restoreSidebar && window.innerWidth >= DSH_NARROW && dshCollapsed() === true) {
+          ctx.layout.toggleSidebar()
+        }
+        applySurface(selected ? 'bot' : 'agent')
+      }
+      const off = ctx.layout.panelInfo.subscribe(sync)
+      if (ctx.layout.panelInfo.getSnapshot().activePanelId === null && readPanelStorage(STORAGE.panel) === BOT_PANEL) {
+        ctx.layout.selectPanel(BOT_PANEL)
+      }
+      sync()
+      return off
+    }, 'ds-bot: panel navigation')
+  } else {
+    ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, 'return'), 'ds-bot: return styles')
+    shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: face }, BotReturn)
+  }
 
   ctx.effect(() => {
     let stopped = false
@@ -1348,6 +1402,7 @@ export function apply(ctx) {
     let verifyTimer = 0
     let verifyAttempts = 0
     const verifySidebar = () => {
+      if (embedded) return
       if (!groupsFor(surface.getSnapshot()).shell) return
       let landed = false
       let declared = true

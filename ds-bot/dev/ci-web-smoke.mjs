@@ -120,6 +120,7 @@ if (process.argv[2] === '--host') {
     }))
     assert(bodies.some(body => body.includes(built)), 'The Web profile did not serve the built DS Bot client')
     console.log('Source Web served the built DS Bot client and authenticated Bot state')
+    if (process.argv.includes('--check-navigation')) await checkNavigation(entry)
   } catch (error) {
     console.error(output.replace(/([?&](?:token|key)=)[A-Za-z0-9_-]+/giu, '$1[redacted]'))
     throw error
@@ -135,5 +136,68 @@ if (process.argv[2] === '--host') {
     if (ready) assert.deepEqual(ended, { code: 0, signal: null })
     assert.equal(dirname(realpathSync.native(home)), temp)
     rmSync(home, { recursive: true, maxRetries: 8, retryDelay: 50 })
+  }
+}
+
+async function checkNavigation(entry) {
+  const { chromium } = await import('playwright-core')
+  const browser = await chromium.launch(process.env.BROWSER_EXECUTABLE_PATH
+    ? { executablePath: process.env.BROWSER_EXECUTABLE_PATH }
+    : { channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+    const origin = new URL(entry).origin
+    await page.route('**/*', route => (new URL(route.request().url()).origin === origin ? route.continue() : route.abort()))
+    await page.addInitScript(() => localStorage.setItem('ds-bot:surface', 'bot'))
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(entry, { waitUntil: 'domcontentloaded' })
+    const workbench = page.locator('.bt-workbench')
+    const nav = page.getByRole('button', { name: 'DS Bot', exact: true })
+    const sidebarToggle = page.locator('[data-sidebar-toggle]')
+    const back = workbench.getByRole('button', { name: /back to DSH|返回 DSH/i })
+    await nav.waitFor()
+    await dismissTestNotices(page)
+    await workbench.waitFor({ state: 'hidden' })
+    await nav.click()
+    await workbench.waitFor()
+    await page.locator('[data-sidebar-collapsed]').first().waitFor()
+    await workbench.getByRole('region', { name: /Bot list|Bot 列表/i }).waitFor()
+    await dismissTestNotices(page)
+    await sidebarToggle.click()
+    await page.locator('[data-sidebar-collapsed]').first().waitFor({ state: 'detached' })
+    await workbench.waitFor()
+    await back.click()
+    await workbench.waitFor({ state: 'hidden' })
+    assert.equal(await nav.getAttribute('aria-current'), null)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await nav.waitFor()
+    await workbench.waitFor({ state: 'hidden' })
+    assert.equal(await page.evaluate(() => localStorage.getItem('ds-bot:panel')), '')
+    await page.evaluate(() => localStorage.setItem('ds-bot:panel', 'ds-bot'))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await workbench.waitFor()
+    await page.locator('[data-sidebar-collapsed]').first().waitFor()
+    assert.deepEqual(errors, [])
+    console.log('Native sidebar opens and leaves the DS Bot panel, with manual expansion and refresh restore')
+  } finally {
+    await browser.close()
+  }
+}
+
+async function dismissTestNotices(page) {
+  const preview = page.getByRole('dialog', { name: 'Preview Notice' })
+  const privacy = page.getByRole('dialog', { name: 'Help improve DS Bot' })
+  // This fresh test profile has no prior acknowledgement. Decline all telemetry.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const notice = await Promise.any([preview, privacy].map(async dialog => {
+      await dialog.waitFor({ timeout: 1800 })
+      return dialog
+    })).catch(() => null)
+    if (!notice) return
+    const stopPreview = await preview.isVisible()
+    const dialog = stopPreview ? preview : privacy
+    await dialog.getByRole('button', { name: stopPreview ? 'Continue' : 'Turn all off', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
   }
 }

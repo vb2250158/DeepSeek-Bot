@@ -68,6 +68,7 @@ export function buildPluginShortcutCommands({ roster, ui, surface, actions, main
   const commands = []
   for (const def of shortcutsForHost('plugin')) {
     if (!def.plugin?.id) continue
+    if (def.id === 'switch-surface' && typeof actions.setSurface !== 'function') continue
     if (def.requiresInbox && typeof actions.openInbox !== 'function') continue
     if (def.requiresBrowser && typeof actions.openBrowser !== 'function') continue
     const resolve = Number.isInteger(def.slot) ? resolveSlot(def.slot) : resolvers[def.id]
