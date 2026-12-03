@@ -19,6 +19,7 @@ export const PROBE_FORCE_KILL_AFTER_MS = 1_000
 const DEFAULT_FORCE_KILL_AFTER_MS = 5_000
 const MAX_PROBE_OUTPUT_BYTES = 1024 * 1024
 const POST_KILL_CLOSE_MS = 250
+const WINDOWS_TREE_KILL_TIMEOUT_MS = 3_000
 
 function isFile(path) {
   try { return statSync(path).isFile() } catch { return false }
@@ -106,8 +107,8 @@ function isChildAlive(child) {
   return child !== undefined && child.exitCode == null && child.signalCode == null
 }
 
-function killWindowsTree(child, spawnKiller = spawn) {
-  if (!isChildAlive(child)) return
+function killWindowsTree(child, { spawnKiller = spawn, unref = false } = {}) {
+  if (!isChildAlive(child)) return Promise.resolve()
   const pid = child.pid
   const fallback = () => {
     if (isChildAlive(child)) {
@@ -116,33 +117,39 @@ function killWindowsTree(child, spawnKiller = spawn) {
   }
   if (!Number.isSafeInteger(pid) || pid <= 0) {
     fallback()
-    return
+    return Promise.resolve()
   }
   try {
     // On Windows, child.kill('SIGTERM') immediately calls TerminateProcess on the
     // parent only and orphans descendants. Run taskkill /T /F first and only fall
     // back to child.kill() if taskkill itself fails while the parent is still alive.
     const killer = spawnKiller('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-    let fellBack = false
-    const onFail = () => {
-      if (fellBack) return
-      fellBack = true
-      fallback()
-    }
-    killer?.once?.('error', onFail)
-    killer?.once?.('close', (code) => { if (code !== 0) onFail() })
-    killer?.unref?.()
+    return new Promise(resolve => {
+      let settled = false
+      const finish = failed => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (failed) fallback()
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        try { killer.kill() } catch { /* taskkill may have exited already */ }
+        finish(true)
+      }, WINDOWS_TREE_KILL_TIMEOUT_MS)
+      timer.unref?.()
+      killer.once('error', () => finish(true))
+      killer.once('close', code => finish(code !== 0))
+      if (unref) killer.unref?.()
+    })
   } catch {
     fallback()
+    return Promise.resolve()
   }
 }
 
-function signalChild(child, signal, { processGroup = false, platform = process.platform, spawnKiller = spawn } = {}) {
+function signalChild(child, signal, { processGroup = false } = {}) {
   if (!isChildAlive(child)) return
-  if (platform === 'win32') {
-    killWindowsTree(child, spawnKiller)
-    return
-  }
   const pid = child.pid
   // Negative PID targets the detached child's process group so grandchildren holding
   // stdout/stderr pipes die together; guard pid > 1 to never signal pgid 0 or -1.
@@ -203,6 +210,7 @@ export function runProbeCommand(file, args, {
     let timeoutTimer
     let forceKillTimer
     let postKillTimer
+    let windowsTreeTermination
 
     const cleanup = () => {
       clearTimeout(timeoutTimer)
@@ -241,8 +249,11 @@ export function runProbeCommand(file, args, {
       killing = true
       clearTimeout(timeoutTimer)
       if (process.platform === 'win32') {
-        signalChild(child, 'SIGKILL', { processGroup: false })
-        schedulePostKillClose('SIGKILL')
+        // The 250 ms pipe-close fallback starts after taskkill finishes, not while it is still stopping the tree.
+        windowsTreeTermination = killWindowsTree(child)
+        void windowsTreeTermination.then(() => {
+          if (!settled) schedulePostKillClose('SIGKILL')
+        })
         return
       }
       signalChild(child, 'SIGTERM', { processGroup })
@@ -284,7 +295,10 @@ export function runProbeCommand(file, args, {
     })
 
     child.once('error', spawnError => finish({ spawnError }))
-    child.once('close', (code, sig) => finish({ code, sig }))
+    child.once('close', (code, sig) => {
+      if (windowsTreeTermination === undefined) finish({ code, sig })
+      else void windowsTreeTermination.then(() => finish({ code, sig }))
+    })
 
     timeoutTimer = setTimeout(() => {
       if (killing || settled) return
@@ -432,10 +446,10 @@ export function launchOf(executable, args, { platform = process.platform, readFi
 export function terminateChild(child, { forceKillAfterMs = DEFAULT_FORCE_KILL_AFTER_MS, processGroup = false, platform = process.platform, spawnKiller = spawn } = {}) {
   if (!isChildAlive(child) || !Number.isSafeInteger(child.pid) || child.pid <= 0) return
   if (platform === 'win32') {
-    killWindowsTree(child, spawnKiller)
+    void killWindowsTree(child, { spawnKiller, unref: true })
     return
   }
-  signalChild(child, 'SIGTERM', { processGroup, platform, spawnKiller })
+  signalChild(child, 'SIGTERM', { processGroup })
   if (!isChildAlive(child)) return
   const clear = () => {
     clearTimeout(timer)
@@ -445,7 +459,7 @@ export function terminateChild(child, { forceKillAfterMs = DEFAULT_FORCE_KILL_AF
   }
   const timer = setTimeout(() => {
     clear()
-    if (isChildAlive(child)) signalChild(child, 'SIGKILL', { processGroup, platform, spawnKiller })
+    if (isChildAlive(child)) signalChild(child, 'SIGKILL', { processGroup })
   }, Math.max(0, forceKillAfterMs))
   timer.unref?.()
   if (typeof child.once === 'function') {

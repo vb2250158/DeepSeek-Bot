@@ -181,6 +181,34 @@ test('runProbeCommand force-kills SIGTERM-ignoring child and grandchild processe
   assert.doesNotMatch(overflow.stdout, /TRAILING_MARKER/, 'smaller chunks arriving after overflow must not be appended')
 })
 
+test('a cancelled Windows probe finishes after its owned process tree exits', { skip: process.platform !== 'win32' }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dsb-win32-probe-tree-'))
+  const pidFile = join(root, 'pids.json')
+  const launcher = makeNodeScript(root, 'launcher.mjs', `
+    import { spawn } from 'node:child_process'
+    import { writeFileSync } from 'node:fs'
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
+    child.once('spawn', () => writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ launcher: process.pid, worker: child.pid })))
+  `)
+  const controller = new AbortController()
+  const probe = runProbeCommand(process.execPath, [launcher], { timeoutMs: 5_000, signal: controller.signal })
+  t.after(async () => {
+    controller.abort()
+    await probe
+    rmSync(root, { recursive: true, force: true })
+  })
+  const pids = JSON.parse(await waitForFile(pidFile, 4_000))
+  assert.equal(isPidAlive(pids.launcher), true)
+  assert.equal(isPidAlive(pids.worker), true)
+
+  controller.abort()
+  const result = await probe
+  assert.equal(result.aborted, true)
+  assert.equal(result.timedOut, false)
+  assert.throws(() => process.kill(pids.launcher, 0), { code: 'ESRCH' })
+  assert.throws(() => process.kill(pids.worker, 0), { code: 'ESRCH' })
+})
+
 test('probeVersion, probeSignIn fallback, and terminateChild force-kill SIGTERM-ignoring processes', { skip: process.platform === 'win32' }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'dsb-probe-kill-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

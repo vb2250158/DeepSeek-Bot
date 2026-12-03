@@ -4,7 +4,7 @@
 
 English | [中文](README.zh.md) · [Docs](docs/README.md) · [Vision](docs/vision.md) · [Known issues](docs/known-issues.md) · [Contributing](CONTRIBUTING.md)
 
-![version](https://img.shields.io/badge/version-v0.4.6--rabi.2-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.3-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
+![version](https://img.shields.io/badge/version-v0.4.6--rabi.3-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.3-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
 
 This fork integrates upstream 0.3.10 (0.3.10-rabi.1) with shared management for public Bots, Rabi assistant presets and deferred client loading. Private Bots require approval before native Bot tools publish their content to the team. Deleted private Bots retain protected folders, memory and chats until you release them in Settings. Rabi-bound Bots keep memory and learned skills under Rabi ownership; project AGENTS.md proposals remain available. Office directory inputs reject internal links, and PNG decoding bounds allocation and rejects truncated image data.
 
