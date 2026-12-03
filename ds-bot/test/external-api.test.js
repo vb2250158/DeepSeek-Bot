@@ -1630,6 +1630,10 @@ test('a group run only tracks replies after its own message has arrived', { time
   assert.equal(afterAdmission.status, 'completed')
   assert.equal(afterAdmission.output.text, 'Chief: First reply')
   await secondAdmitted.promise
+  h.rt.publishFeed('room', { roomId: 'r1' })
+  const beforeSecondReply = await getRun(second.runId)
+  assert.equal(beforeSecondReply.status, 'running')
+  assert.equal(beforeSecondReply.output.text, '')
   replies.get('Second request')('Second reply')
   assert.equal((await getRun(second.runId)).output.text, 'Chief: Second reply')
 })

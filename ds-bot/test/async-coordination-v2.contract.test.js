@@ -691,7 +691,7 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
     }
   })
 
-  it('Scenario 4: group 3-way protocol (visible / invite / call) and strict zero-echo — body @mentions trigger 0 wakes while explicit delegation settles and wakes caller exactly once', async () => {
+  it('Scenario 4: group 3-way protocol (visible / invite / call) and strict zero-echo — body @mentions trigger 0 wakes while explicit delegation settles and wakes caller exactly once', async (t) => {
     const home = makeHome('s4')
     const bots = {
       botA: { id: 'botA', name: 'Alice', color: '#111' },
@@ -1239,6 +1239,17 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
 
           // --- 4f-2: Split-when-speaking (bounded `throughSeq` consumption) ---
           const bobDeliverPrompts2 = []
+          const afterFirstResultDelivery = new Map()
+          const markDelivered = rt.markWorkDeliveredPairs
+          t.mock.method(rt, 'markWorkDeliveredPairs', (workId, throughSeq, ...args) => {
+            const result = markDelivered(workId, throughSeq, ...args)
+            const callback = afterFirstResultDelivery.get(workId)
+            if (throughSeq === 1 && callback !== undefined) {
+              afterFirstResultDelivery.delete(workId)
+              callback()
+            }
+            return result
+          })
           let bobCalls2 = 0
           let bobWork2Id
           let unreadAfterGen1Deliver = -1
@@ -1276,8 +1287,8 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
                 )
                 // After `rt.deliver` returns, `roomTurn` sets `room.seen.botB = seenAt` and invokes
                 // `onDelivered()` -> `consumeParentResults(bobWork2Id, 1)`.
-                // Advance `room.seen.botB = room.seq` in `setImmediate` so Gen 2 MUST get Dave via `owed` (`slot.finished`)!
-                setImmediate(() => {
+                // Advance `room.seen.botB = room.seq` after delivery so Gen 2 MUST get Dave via `owed` (`slot.finished`)!
+                afterFirstResultDelivery.set(bobWork2Id, () => {
                   room.seen.botB = room.seq
                   unreadAfterGen1Deliver = rt.coordDb.listInbox(bobWork2Id, { unreadOnly: true }).filter(m => m.kind === 'result').length
                   apiMetaDoneAfterGen1Deliver = [...(rt.coordDb.getWork(bobWork2Id)?.apiMeta?.done ?? [])]
@@ -1355,7 +1366,7 @@ describe('Wave 3 real-runtime end-to-end coordination contracts (Scenarios 2–8
                   { role: 'room', roomId: room.id, askedBy: 'botB', work: nestedDaveFail.children[0].work.workId, exchangeId: 'ex-s4-4f-dfail' },
                   { code: 'MODEL_ERR', message: 'Dave crashed in Gen 2' },
                 )
-                setImmediate(() => {
+                afterFirstResultDelivery.set(bobWork3Id, () => {
                   unreadAfterGen1Fail = rt.coordDb.listInbox(bobWork3Id, { unreadOnly: true }).filter(m => m.kind === 'result')
                   apiMetaAfterGen1Fail = { ...(rt.coordDb.getWork(bobWork3Id)?.apiMeta ?? {}) }
                   waiter.resolve('Bob Gen 1 synthesis (Carol only)')

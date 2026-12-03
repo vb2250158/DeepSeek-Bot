@@ -3753,16 +3753,18 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
     for (let i = 0; i < n; i += 1) parts.push('for K in 1; do :; done')
     return parts.join('; ')
   }
-  const t1000Start = performance.now()
-  assert.equal((await run('bash', { command: buildOverflowLoopsCmd(1000) })).ran, true)
-  const t1000 = performance.now() - t1000Start
-  const t2000Start = performance.now()
-  assert.equal((await run('bash', { command: buildOverflowLoopsCmd(2000) })).ran, true)
-  const t2000 = performance.now() - t2000Start
-  const t4000Start = performance.now()
-  assert.equal((await run('bash', { command: buildOverflowLoopsCmd(4000) })).ran, true)
-  const t4000 = performance.now() - t4000Start
-  assert.ok(t4000 < 500, `expected O(N) 4000 overflowedVars + 4000 loops under 500ms, took ${t4000.toFixed(1)}ms (1000=${t1000.toFixed(1)}ms, 2000=${t2000.toFixed(1)}ms)`)
+  const measureOverflowLoopCpu = async (count) => {
+    const command = buildOverflowLoopsCmd(count)
+    const start = process.threadCpuUsage()
+    assert.equal((await run('bash', { command })).ran, true)
+    const { user, system } = process.threadCpuUsage(start)
+    return (user + system) / 1000
+  }
+  const t1000 = await measureOverflowLoopCpu(1000)
+  const t2000 = await measureOverflowLoopCpu(2000)
+  const t4000 = await measureOverflowLoopCpu(4000)
+  assert.ok(t4000 < 500, 'expected 4000 overflowed vars and loops under 500 CPU ms: '
+    + [t1000, t2000, t4000].map(time => time.toFixed(1)).join(', ') + ' ms for 1000, 2000 and 4000')
   // Overflowed vars + loop widening still preserve security semantics for tracked & newly overflowed vars.
   const overflowWithWidening = `PART=; ${Array.from({ length: 80 }, (_, i) => `OVW_${i}=1`).join('; ')}; for N in 1 2; do PART+=x; NEW_OV=1; done; cat "$PART/secret"`
   assert.equal((await run('bash', { command: overflowWithWidening })).ran, false)

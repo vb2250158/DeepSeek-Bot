@@ -613,8 +613,9 @@ export function createRunCoordinator(rt, auth) {
         if (event === 'room' && data?.roomId) {
           tryPendingGroupLaunches(data.roomId)
           for (const tracker of activeGroupTrackers(data.roomId)) {
-            tracker.roomHeardActivity = true
+            const replies = tracker.run.output.messages.length
             syncRoomLines(tracker)
+            tracker.roomHeardActivity ||= tracker.run.output.messages.length > replies
             scheduleGroupSettleCheck(tracker)
           }
         }
