@@ -332,3 +332,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 | 2026-10-23 | 思考过程与上下文行 | 思考过程默认关闭（可在外观中开启）；Bot 对话隐藏 DSH 上下文杂项行，动作行作为唯一进行中提示（#465） |
 | 2026-11-06 | 设置 → 连接器页 | 两列分类卡片网格；未连接图标置灰，首次连接成功时褪色转彩、图标轻弹并掠过淡光，打开页面时已连接行不动 |
 | 2026-11-22 | 设置总控台与浮层防线 | 设置改用 Overview 概览 + ⌘K 搜索 + 分类一页滚动锚点 + 外观实时预览（#2028）；全部浮层接入 `OverlayBoundary` 并启用 `react/rules-of-hooks` lint 门禁（#2027） |
+
+### Preserving the maintained Web experience
+
+For sync and upstream merges, review the changes to the maintained appearance and navigation by behavior. On the fixed Web composition, use saved conversations to confirm Rabi persona images decode in the roster, Overview, details and chat, and fall back when unavailable. Check user bubble colors and corners in the blue theme, consecutive message grouping, pinned previews, and the round trip between Chat and Conversation in the same session. Compare the Overview schedule count against both DSH tasks and Rabi rules, including disabled rules and unavailable sources. Use the bundle actually served by the target Web instance to record acceptance.

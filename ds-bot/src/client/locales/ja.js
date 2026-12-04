@@ -1,6 +1,7 @@
 // Japanese (ja) localization for DS Bot client and DSH settings namespaces.
 
 export const JA = {
+  '{count} enabled': '{count} 件有効',
   'Bot chat': 'Bot とのチャット',
   "No chat reply. Select the avatar to see the run record.": "チャットに返信はありません。アバターを選ぶと実行履歴を見られます。",
   "Several tasks have this name.": "同じ名前のタスクが複数あります。",

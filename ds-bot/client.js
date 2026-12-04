@@ -49,6 +49,7 @@ var ZH, HOST_ERRORS, HOST_ZH;
 var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
+      "{count} enabled": "已启用 {count} 条",
       "Bot chat": "聊天",
       "No chat reply. Select the avatar to see the run record.": "本轮未在聊天中发言。点头像查看执行记录。",
       "Task: {name}": "任务：{name}",
@@ -3708,6 +3709,7 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      "{count} enabled": "{count} 件有効",
       "Bot chat": "Bot とのチャット",
       "No chat reply. Select the avatar to see the run record.": "チャットに返信はありません。アバターを選ぶと実行履歴を見られます。",
       "Several tasks have this name.": "同じ名前のタスクが複数あります。",
@@ -7821,6 +7823,7 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "{count} enabled": "{count}개 활성화됨",
       "Bot chat": "Bot 대화",
       "No chat reply. Select the avatar to see the run record.": "채팅 답변이 없습니다. 아바타를 선택하면 실행 기록을 볼 수 있습니다.",
       "Several tasks have this name.": "이름이 같은 작업이 여러 개 있습니다.",
@@ -11979,6 +11982,7 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "{count} enabled": "{count} activas",
       "Bot chat": "Chat con el Bot",
       "No chat reply. Select the avatar to see the run record.": "No hay respuesta en el chat. Selecciona el avatar para ver el historial.",
       "Several tasks have this name.": "Hay varias tareas con este nombre.",
@@ -16137,6 +16141,7 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "{count} enabled": "{count} actives",
       "Bot chat": "Discussion avec le Bot",
       "No chat reply. Select the avatar to see the run record.": "Aucune réponse dans le chat. Sélectionnez l’avatar pour voir l’historique.",
       "Several tasks have this name.": "Plusieurs tâches portent ce nom.",
@@ -20250,6 +20255,7 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "{count} enabled": "{count} aktiviert",
       "Bot chat": "Bot-Chat",
       "No chat reply. Select the avatar to see the run record.": "Keine Chatantwort. Wähle den Avatar aus, um den Ausführungsverlauf zu sehen.",
       "Several tasks have this name.": "Mehrere Aufgaben haben diesen Namen.",
@@ -73442,6 +73448,49 @@ function Tile({ icon: Icon, title, onOpen, value, unit, children, extra = null }
   );
 }
 var uniq = (list) => [...new Set(list.filter(Boolean))];
+function useRabiScheduleCounts(store, bots) {
+  const botIds = JSON.stringify(store ? bots.map((bot) => bot.id) : []);
+  const scopes = (0, import_react80.useMemo)(() => JSON.parse(botIds).map((botId) => ({ botId, roleId: "", resource: "schedules" })), [botIds]);
+  const subscribe = (0, import_react80.useCallback)((listener) => {
+    const releases = scopes.map((scope) => store.subscribe(scope, listener));
+    return () => {
+      for (const release of releases) release();
+    };
+  }, [store, scopes]);
+  const snapshot = (0, import_react80.useCallback)(() => {
+    let total = 0;
+    let enabled = 0;
+    let complete = true;
+    for (const scope of scopes) {
+      const { value, error } = store.snapshot(scope);
+      if (!value || error || value.warnings?.length || value.nextCursor) {
+        complete = false;
+        continue;
+      }
+      total += value.items.length;
+      enabled += value.items.filter((task) => task.enabled === true).length;
+    }
+    return JSON.stringify({ total: complete ? total : null, enabled: complete ? enabled : null });
+  }, [store, scopes]);
+  (0, import_react80.useEffect)(() => {
+    let mounted2 = true;
+    async function readPages(scope) {
+      await store.visit(scope);
+      const cursors = /* @__PURE__ */ new Set();
+      let cursor = store.snapshot(scope).value?.nextCursor;
+      while (mounted2 && cursor && !cursors.has(cursor)) {
+        cursors.add(cursor);
+        await store.more(scope);
+        cursor = store.snapshot(scope).value?.nextCursor;
+      }
+    }
+    for (const scope of scopes) void readPages(scope);
+    return () => {
+      mounted2 = false;
+    };
+  }, [store, scopes]);
+  return JSON.parse((0, import_react80.useSyncExternalStore)(subscribe, snapshot));
+}
 function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate }) {
   const navigate = onNavigate ?? actions.openSettings;
   const week = useWeek(actions, !narrow);
@@ -73461,7 +73510,10 @@ function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate 
   const connected = mail.length + apps.length + im.length + (phoneOnline ? 1 : 0);
   const capabilities = roster.capabilities ?? [];
   const secrets = roster.secrets ?? [];
-  const tasks = (schedules?.tasks ?? []).filter((task) => task.status === "active");
+  const allTasks = schedules?.tasks ?? [];
+  const tasks = allTasks.filter((task) => task.status === "active");
+  const rabiTasks = useRabiScheduleCounts(actions.rabiWorkspace, roster.bots ?? []);
+  const enabledTasks = schedules === null || rabiTasks.enabled === null ? null : tasks.length + rabiTasks.enabled;
   const soonest = [...tasks].sort((a, b2) => Date.parse(a.scheduledAt) - Date.parse(b2.scheduledAt))[0];
   const themes = themesOf(prefs);
   const theme = themes[prefs.theme] ?? themes.deepseek;
@@ -73507,7 +73559,14 @@ function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate 
     }, week ? t("Today {count}", { count: compact(week.days.at(-1) ?? 0) }) : null),
     (0, import_react80.createElement)(
       Tile,
-      { icon: icons.schedules, title: t("Scheduled tasks"), onOpen: () => navigate("schedules"), value: tasks.length, unit: t("active") },
+      {
+        icon: icons.schedules,
+        title: t("Scheduled tasks"),
+        onOpen: () => navigate("schedules"),
+        value: schedules === null || rabiTasks.total === null ? "–" : allTasks.length + rabiTasks.total,
+        unit: enabledTasks === null ? null : t("{count} enabled", { count: enabledTasks })
+      },
+      actions.rabiWorkspace ? (0, import_react80.createElement)(Chip, null, "Rabi " + (rabiTasks.total ?? "–")) : null,
       soonest ? (0, import_react80.createElement)("span", { className: "bt-ov-meta" }, nextText(soonest)) : null
     ),
     (0, import_react80.createElement)(Tile, {

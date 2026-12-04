@@ -1,6 +1,7 @@
 // German (de) localization for DS Bot client and DSH settings namespaces.
 
 export const DE = {
+  '{count} enabled': '{count} aktiviert',
   'Bot chat': 'Bot-Chat',
   "No chat reply. Select the avatar to see the run record.": "Keine Chatantwort. Wähle den Avatar aus, um den Ausführungsverlauf zu sehen.",
   "Several tasks have this name.": "Mehrere Aufgaben haben diesen Namen.",

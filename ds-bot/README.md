@@ -310,6 +310,6 @@ Persisted Rabi assistant replies with matching local tool metadata and result te
 
 After the current Session's history is cleared, older Bot parts can still be opened through the chat's earlier messages.
 
-Bot avatars follow the linked Rabi persona. When its photo is unavailable, the avatar shows the Bot character. Bot chats that follow DSH's blue dark theme use blue user bubbles. The Chat tab returns from the native DSH conversation to the same Bot chat.
+Bot avatars follow the linked Rabi persona. When its photo is unavailable, the avatar shows the Bot character. Bot chats that follow DSH's blue dark theme use blue user bubbles. The Chat tab returns from the native DSH conversation to the same Bot chat. The Overview counts DSH tasks and Rabi rules, and shows the enabled total when both sources are complete.
 
 DS Bot shows Rabi schedules assigned to the selected Bot in its details panel and in Team → Scheduled tasks, even when the Bot has no active Session. Edits and pause controls update the original rule in its owning Rabi role. DSH continues to run its own schedules, including schedules for group chats.

@@ -1,4 +1,4 @@
-import { createElement as h, useEffect, useState } from 'react'
+import { createElement as h, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { BotAvatar } from './mark.js'
 import { ChevronRightIcon, PlusIcon, SearchIcon } from './icons.js'
 import { KeyIcon } from './secret-card.js'
@@ -134,6 +134,47 @@ function Tile({ icon: Icon, title, onOpen, value, unit, children, extra = null }
 
 const uniq = list => [...new Set(list.filter(Boolean))]
 
+function useRabiScheduleCounts(store, bots) {
+  const botIds = JSON.stringify(store ? bots.map(bot => bot.id) : [])
+  const scopes = useMemo(() => JSON.parse(botIds).map(botId => ({ botId, roleId: '', resource: 'schedules' })), [botIds])
+  const subscribe = useCallback(listener => {
+    const releases = scopes.map(scope => store.subscribe(scope, listener))
+    return () => { for (const release of releases) release() }
+  }, [store, scopes])
+  const snapshot = useCallback(() => {
+    let total = 0
+    let enabled = 0
+    let complete = true
+    for (const scope of scopes) {
+      const { value, error } = store.snapshot(scope)
+      if (!value || error || value.warnings?.length || value.nextCursor) {
+        complete = false
+        continue
+      }
+      total += value.items.length
+      enabled += value.items.filter(task => task.enabled === true).length
+    }
+    return JSON.stringify({ total: complete ? total : null, enabled: complete ? enabled : null })
+  }, [store, scopes])
+  useEffect(() => {
+    let mounted = true
+    async function readPages(scope) {
+      await store.visit(scope)
+      const cursors = new Set()
+      let cursor = store.snapshot(scope).value?.nextCursor
+      while (mounted && cursor && !cursors.has(cursor)) {
+        cursors.add(cursor)
+        await store.more(scope)
+        cursor = store.snapshot(scope).value?.nextCursor
+      }
+    }
+    for (const scope of scopes) void readPages(scope)
+    return () => { mounted = false }
+  }, [store, scopes])
+  return JSON.parse(useSyncExternalStore(subscribe, snapshot))
+}
+
+
 function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate }) {
   const navigate = onNavigate ?? actions.openSettings
   const week = useWeek(actions, !narrow)
@@ -156,7 +197,10 @@ function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate 
   const capabilities = roster.capabilities ?? []
   const secrets = roster.secrets ?? []
 
-  const tasks = (schedules?.tasks ?? []).filter(task => task.status === 'active')
+  const allTasks = schedules?.tasks ?? []
+  const tasks = allTasks.filter(task => task.status === 'active')
+  const rabiTasks = useRabiScheduleCounts(actions.rabiWorkspace, roster.bots ?? [])
+  const enabledTasks = schedules === null || rabiTasks.enabled === null ? null : tasks.length + rabiTasks.enabled
   const soonest = [...tasks].sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0]
 
   const themes = themesOf(prefs)
@@ -187,7 +231,10 @@ function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate 
         key: at, className: 'bt-ov-bar', 'data-today': at === week.days.length - 1 || undefined, style: { height: `${Math.max(8, Math.round((day / peak) * 100))}%` },
       }))) : null,
     }, week ? t('Today {count}', { count: compact(week.days.at(-1) ?? 0) }) : null),
-    h(Tile, { icon: icons.schedules, title: t('Scheduled tasks'), onOpen: () => navigate('schedules'), value: tasks.length, unit: t('active') },
+    h(Tile, { icon: icons.schedules, title: t('Scheduled tasks'), onOpen: () => navigate('schedules'),
+      value: schedules === null || rabiTasks.total === null ? '–' : allTasks.length + rabiTasks.total,
+      unit: enabledTasks === null ? null : t('{count} enabled', { count: enabledTasks }) },
+      actions.rabiWorkspace ? h(Chip, null, 'Rabi ' + (rabiTasks.total ?? '–')) : null,
       soonest ? h('span', { className: 'bt-ov-meta' }, nextText(soonest)) : null),
     h(Tile, {
       icon: icons.appearance, title: t('Appearance'), onOpen: () => navigate('appearance'),

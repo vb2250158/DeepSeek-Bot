@@ -25,6 +25,8 @@ The Bot team:
 4. **`client.js` is generated.** Change `ds-bot/src/client/`, then run `npm run build` and commit both files. Never edit `client.js` by hand.
 5. **Do not touch the user's own DSH data.** The desktop app keeps its data in its own `DSH_HOME`; its import only reads `~/.dsh` and never writes there. The test bench keeps its data in `.dsh-test-<name>/`. Never point a test at `~/.dsh`, at the desktop app's data or at a DSH that the user runs.
 
+For upstream merges and cross-machine sync, run the [maintained Web checks](docs/design/ui-standard.md#preserving-the-maintained-web-experience) against the fixed candidate and the adopted Web runtime.
+
 ## Commands
 
 Use the current Windows source Web target in [docs/dev/testing.md](docs/dev/testing.md): Node `24.22.3`, npm `11.12.1`, pnpm `11.28.5`, Core `e9170af7d34f60d1ece64201afd28ad7c743c2e9` / `0.2.3-alpha.3`. Set `DSH_HARNESS` to that independent Core source checkout. Prepare only the existing native Host, Host/Client library and Web build steps listed there; do not install older npm Core versions for compatibility or build SDK executables and desktop/mobile packages.
