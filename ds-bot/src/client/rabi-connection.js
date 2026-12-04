@@ -11,10 +11,15 @@ export function RabiConnectionPage({ roster, actions }) {
   const installRequest = useRef(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [batch, setBatch] = useState(null)
   const lifetime = useRef(null)
   const disconnected = useCallback(value => { setStatus(value); setTab('connection') }, [])
   const [checking, setChecking] = useState(false)
+  const refresh = useCallback(async signal => {
+    const value = await actions.rabiConnection('rabi-connect', {}, signal)
+    if (!signal.aborted) setStatus(value)
+  }, [actions])
   useEffect(() => {
     const controller = new AbortController()
     lifetime.current = controller
@@ -35,20 +40,20 @@ export function RabiConnectionPage({ roster, actions }) {
     void connect()
     window.addEventListener('focus', connect)
     return () => { controller.abort(); window.removeEventListener('focus', connect); lifetime.current = null }
-  }, [actions])
-  const refresh = async signal => {
-    const value = await actions.rabiConnection('rabi-connect', {}, signal)
-    if (!signal.aborted) setStatus(value)
-  }
+  }, [actions, refresh])
   const run = async (key, action) => {
     const signal = lifetime.current?.signal
     if (!signal || signal.aborted || busy) return
-    setBusy(key); setError('')
+    setBusy(key); setError(''); setNotice('')
     try { await action(signal) }
     catch (failure) {
       if (!signal.aborted) {
         if (failure.code === 'bot/rabi-setup-model') setError(t('Choose a model for the Bot before requesting Rabi setup'))
         else if (failure.code === 'bot/rabi-setup-main') setError(t('Create a Bot before requesting Rabi setup'))
+        else if (failure.code === 'bot/rabi-primary') {
+          await refresh(signal).catch(() => {})
+          if (!signal.aborted) setError(t('The persona is linked. Check its primary Agent in Rabi, or try setting it again.'))
+        }
         else {
           const current = await actions.rabiConnection('rabi-connection-status', {}, signal).catch(() => ({ state: 'unavailable', connected: false, personas: [] }))
           if (!signal.aborted) { setStatus(current); setError(t('The operation did not complete. Reconnect to verify its result.')) }
@@ -64,6 +69,11 @@ export function RabiConnectionPage({ roster, actions }) {
     const receipt = await actions.rabiConnection('rabi-install-request', { botId: roster.mainBotId, requestId: installRequest.current, locale: language() }, signal)
     if (receipt.delivered && !signal.aborted) { actions.closeSettings(); actions.openSession(receipt.botId) }
   })
+  const assignPrimary = async (persona, signal) => {
+    await actions.rabiConnection('rabi-persona-import', { roleId: persona.id }, signal)
+    await refresh(signal)
+    if (!signal.aborted) setNotice(t('Rabi primary Agent set for {name}', { name: persona.name }))
+  }
   return h('div', { className: 'bt-set-page' },
     h('div', { className: 'bt-tabs bt-rabi-tabs', role: 'tablist', 'aria-label': t('Rabi settings') },
       h('button', { type: 'button', className: 'bt-tab', role: 'tab', 'aria-selected': tab === 'connection', onClick: () => setTab('connection') }, t('Connect')),
@@ -88,6 +98,7 @@ export function RabiConnectionPage({ roster, actions }) {
     status.connectionIssue ? h('p', { className: 'bt-set-hint' }, t('Could not read Rabi personas. Retry the connection.')) : null,
     status.available && status.hooksReady === false ? h('p', { className: 'bt-set-hint' }, t('Update dsh-rabiroute-agent and enable Rabi Agent Hooks before binding a Bot')) : null,
     error ? h('p', { className: 'bt-error', role: 'alert' }, error) : null,
+    notice ? h('p', { className: 'bt-set-hint', role: 'status' }, notice) : null,
     status.connected ? h('div', { className: 'bt-set-section' },
       h('div', { className: 'bt-set-row' },
         h('span', { className: 'bt-set-hint' }, t('Persona, memory, plans and skills come from Rabi.')),
@@ -105,8 +116,12 @@ export function RabiConnectionPage({ roster, actions }) {
           persona.botId ? h('span', { className: 'bt-set-hint' }, persona.linked ? t('Linked to {name}', { name: persona.botName }) : t('Not linked · {name}', { name: persona.botName })) : null),
         h('div', { className: 'bt-rabi-actions' },
           persona.botId ? h(Button, { disabled: Boolean(busy), onClick: () => actions.openSession(persona.botId) }, t('Open Bot')) : null,
+          persona.linked ? h(Button, { disabled: Boolean(busy) || status.hooksReady !== true, onClick: () => void run(persona.id, signal => assignPrimary(persona, signal)) }, t('Set as Rabi primary Agent')) : null,
           h(Switch, { on: persona.linked === true, label: t('Connect {name} automatically', { name: persona.name }), disabled: Boolean(busy) || status.hooksReady !== true, onChange: on => void run(persona.id, async signal => {
-            await actions.rabiConnection(on ? 'rabi-persona-import' : 'rabi-persona-unlink', on ? { roleId: persona.id } : { botId: persona.botId }, signal)
-            await refresh(signal)
+            if (on) await assignPrimary(persona, signal)
+            else {
+              await actions.rabiConnection('rabi-persona-unlink', { botId: persona.botId }, signal)
+              await refresh(signal)
+            }
           }) })))))) : null))
 }

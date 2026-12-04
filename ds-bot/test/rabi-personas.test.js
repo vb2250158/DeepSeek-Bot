@@ -28,7 +28,10 @@ function fixture({ home, state = { bots: {}, rooms: {} }, installed = true, conf
     requests.push(input.arguments)
     input.signal.throwIfAborted()
     const { path, method } = input.arguments
-    if (path.startsWith('/api/agent/providers/dsh/ds-bot-destination?')) return { isError: false, value: { ok: true, body: JSON.stringify({ data: { target: { kind: 'ds_bot', agentAdapter: 'dsh', agentTargetId: 'local:dsh', dshBaseUrl: 'http://127.0.0.1:6328', botScopeId: 'scope', botId: 'bot', botName: 'Bot' } } }) } }
+    if (path.startsWith('/api/agent/providers/dsh/ds-bot-destination?')) {
+      const { searchParams } = new URL(path, 'http://fixture')
+      return { isError: false, value: { ok: true, body: JSON.stringify({ data: { target: { kind: 'ds_bot', agentAdapter: 'dsh', agentTargetId: 'local:dsh', dshBaseUrl: 'http://127.0.0.1:6328', botScopeId: 'scope', botId: searchParams.get('botId'), botName: 'Bot' } } }) } }
+    }
     if (path.startsWith('/api/automation/ds-bot-rules?')) {
       const items = []
       for (const [key, response] of responses) {
@@ -43,6 +46,15 @@ function fixture({ home, state = { bots: {}, rooms: {} }, installed = true, conf
     let body
     if (path === '/api/personas') body = { code: 0, personas }
     else if (path === '/api/codex-hook/sessions') body = { code: 0, data: { sessions: [...bindings].map(([sessionId, roleId]) => ({ sessionId, roleId })) } }
+    else if (path === '/gateways?summary=1') body = { code: 0, routeCatalog: { contentHash: 'a'.repeat(64) } }
+    else if (path.endsWith('/ds-bot-primary')) {
+      const roleId = decodeURIComponent(path.split('/').at(-2))
+      const { target } = JSON.parse(input.arguments.bodyJson)
+      const headers = JSON.parse(input.arguments.requestHeadersJson)
+      assert.equal(bindings.get(target.botId), roleId)
+      assert.equal(headers['if-match'], `"${'a'.repeat(64)}"`)
+      body = { code: 0, data: { roleId, routeId: roleId }, receipt: { state: 'committed', operationId: headers['idempotency-key'] } }
+    }
     else if (path.endsWith('/persona-document')) return { isError: false, value: { ok: true, statusCode: 200, body: JSON.stringify({ text: document }) } }
     else {
       const sessionId = decodeURIComponent(path.split('/').at(-1))
@@ -153,8 +165,32 @@ test('concurrent import saves one Bot before binding and leaves model choice to 
   assert.equal(f.created[0].pickModel, true)
   assert.equal(f.saves[0].bots['bot-1'].rabiPersona.roleId, 'fixture')
   assert.equal(f.requests.filter(req => req.method === 'PUT').length, 1)
+  assert.equal(f.requests.filter(req => req.path.endsWith('/ds-bot-primary')).length, 1)
   assert.equal(f.rt.state.bots['bot-1'].instructions, '')
   assert.equal((await f.call('rabi-personas-list')).personas[0].linked, true)
+})
+
+test('an existing linked Bot can explicitly become primary without changing a bulk refresh', async () => {
+  const f = fixture({ state: { bots: { bot: { id: 'bot', name: 'Fixture', rabiPersona: { roleId: 'fixture' } } }, rooms: {} }, bindings: new Map([['bot', 'fixture']]) })
+  await f.call('rabi-personas-list')
+  await f.call('rabi-personas-import-all')
+  assert.equal(f.requests.filter(req => req.path.endsWith('/ds-bot-primary')).length, 0)
+  await f.call('rabi-persona-import', { roleId: 'fixture' })
+  assert.equal(f.requests.filter(req => req.path.endsWith('/ds-bot-primary')).length, 1)
+  assert.equal(f.created.length, 0)
+})
+
+test('an uncertain primary change is reconciled with the same operation before any new write', async () => {
+  const f = fixture()
+  f.fail(req => req.path.endsWith('/ds-bot-primary') || req.path.startsWith('/gateways/mutations/'))
+  await assert.rejects(f.call('rabi-persona-import', { roleId: 'fixture' }), { code: 'bot/rabi-primary' })
+  const originals = f.requests.filter(req => req.path.endsWith('/ds-bot-primary'))
+  assert.equal(originals.length, 1)
+  const operationId = JSON.parse(originals[0].requestHeadersJson)['idempotency-key']
+  f.responses.set(`/gateways/mutations/${operationId}`, { receipt: { state: 'committed', operationId } })
+  f.fail(undefined)
+  assert.equal((await f.call('rabi-persona-import', { roleId: 'fixture' })).botId, 'bot-1')
+  assert.equal(f.requests.filter(req => req.path.endsWith('/ds-bot-primary')).length, 1)
 })
 
 test('uncertain binding is not replayed; another import resumes the same saved Bot', async () => {

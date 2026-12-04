@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { rabiDailyTimes } from '../shared/rabi-daily-times.js'
 import { rabiClient, rabiRefuse as refuse, rabiSegment as segment } from './rabi-client.js'
 import { splitRef } from './text.js'
@@ -22,6 +23,8 @@ export function install(rt) {
   const roleOf = bot => bot?.rabiPersona && bot.rabiPersona.enabled !== false ? bot.rabiPersona.roleId : undefined
   rt.rabiRoleOf = roleOf
   const pending = new Map()
+  const primaryChanges = new Map()
+  const primaryOperations = new Map()
   const rebuilding = new Map()
   const signalOf = signal => signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal
   const pathOf = id => `/api/codex-hook/sessions/${segment(id)}`
@@ -33,10 +36,11 @@ export function install(rt) {
   }
   const bind = async (id, roleId, signal) => {
     const current = await binding(id, signal)
-    if (current?.roleId === roleId) return
+    if (current?.roleId === roleId) return false
     if (current) refuse('This session is linked to another Rabi persona. Check its binding in Rabi first.')
     await client.json(pathOf(id), 'PUT', { roleId }, signal)
     if ((await binding(id, signal))?.roleId !== roleId) refuse('Rabi persona binding was not confirmed. Check the original Bot before retrying.')
+    return true
   }
   const catalog = async signal => {
     const result = await client.json('/api/personas', 'GET', undefined, signal)
@@ -95,10 +99,10 @@ export function install(rt) {
       bot.rabiPersona.enabled = true
       await rt.save()
     }
-    await bind(bot.id, roleId, signal)
+    const linkedNow = await bind(bot.id, roleId, signal)
     const currentId = bot.sessionId ?? bot.id
     if (currentId !== bot.id) await bind(currentId, roleId, signal)
-    return { botId: bot.id, roleId, linked: true }
+    return { botId: bot.id, linkedNow }
   }
   const importOnce = async (roleId, signal, selected) => {
     if (pending.has(roleId)) return pending.get(roleId)
@@ -127,6 +131,49 @@ export function install(rt) {
     const target = response.data?.target
     if (target?.kind !== 'ds_bot' || target.agentAdapter !== 'dsh' || target.botScopeId !== identity.botScopeId || target.botId !== botId || typeof target.agentTargetId !== 'string' || !target.agentTargetId) refuse('Configure this DS Bot destination in Rabi, then retry. Its DSH owner could not be confirmed.', 'bot/rabi-destination-unavailable')
     return target
+  }
+  const reconcilePrimary = async (roleId, operationId, signal) => {
+    const { receipt } = await client.json(`/gateways/mutations/${operationId}`, 'GET', undefined, signal)
+    if (receipt?.operationId !== operationId || !['committed', 'not_committed'].includes(receipt.state))
+      refuse('Rabi primary Agent result is still pending.', 'bot/rabi-uncertain')
+    primaryOperations.delete(roleId)
+    return receipt.state === 'committed'
+  }
+  const setPrimary = async (roleId, botId, signal) => {
+    const previous = primaryOperations.get(roleId)
+    if (previous && await reconcilePrimary(roleId, previous, signal)) return
+    const [target, { routeCatalog }] = await Promise.all([
+      selfScheduleTarget(botId, signal),
+      client.json('/gateways?summary=1', 'GET', undefined, signal),
+    ])
+    const hash = routeCatalog?.contentHash
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) refuse('Rabi did not return a Route configuration revision.')
+    const operationId = `ds-bot-primary-${randomUUID()}`
+    primaryOperations.set(roleId, operationId)
+    try {
+      const { data, receipt } = await client.json(`/api/rabi/roles/${segment(roleId)}/ds-bot-primary`, 'POST', { target }, signal,
+        { 'idempotency-key': operationId, 'if-match': `"${hash}"` })
+      if (data?.roleId !== roleId || !data?.routeId || receipt?.operationId !== operationId || receipt.state !== 'committed')
+        refuse('Rabi primary Agent result was not confirmed.', 'bot/rabi-uncertain')
+      primaryOperations.delete(roleId)
+    } catch (error) {
+      if (!await reconcilePrimary(roleId, operationId, signal).catch(() => false)) throw error
+    }
+  }
+  const finishLink = async (roleId, signal, selected) => {
+    const { botId, linkedNow } = await importOnce(roleId, signal, selected)
+    if (!selected || linkedNow || primaryOperations.has(roleId)) {
+      let change = primaryChanges.get(roleId)
+      if (!change) {
+        change = setPrimary(roleId, botId, signal).finally(() => primaryChanges.delete(roleId))
+        primaryChanges.set(roleId, change)
+      }
+      try { await change } catch (error) {
+        signal.throwIfAborted()
+        refuse(`The persona is linked, but its Rabi primary Agent could not be confirmed. ${error.message}`, 'bot/rabi-primary')
+      }
+    }
+    return { botId, roleId, linked: true }
   }
   const connectionOf = target => JSON.stringify([target?.dshBaseUrl ?? null, target?.instanceBinding?.ownerDeviceId ?? null, target?.instanceBinding?.instanceId ?? null, target?.instanceBinding?.agentId ?? null])
   const sameTarget = (actual, target) => actual?.kind === 'ds_bot' && actual.agentAdapter === 'dsh' && actual.agentTargetId === target.agentTargetId && actual.botScopeId === target.botScopeId && actual.botId === target.botId && connectionOf(actual) === connectionOf(target)
@@ -289,7 +336,7 @@ export function install(rt) {
     }
     if (endpoint === 'rabi-persona-import') {
       segment(body.roleId)
-      return importOnce(body.roleId, signal)
+      return finishLink(body.roleId, signal)
     }
     if (endpoint === 'rabi-persona-rebuild') {
       const bot = rt.botOf(body.botId)
@@ -304,7 +351,7 @@ export function install(rt) {
       const results = []
       for (const persona of personas) {
         signal.throwIfAborted()
-        try { results.push({ ...await importOnce(persona.id, signal, persona), name: persona.name, ok: true }) }
+        try { results.push({ ...await finishLink(persona.id, signal, persona), name: persona.name, ok: true }) }
         catch (error) {
           signal.throwIfAborted()
           results.push({ roleId: persona.id, name: persona.name, ok: false, error: error.message })

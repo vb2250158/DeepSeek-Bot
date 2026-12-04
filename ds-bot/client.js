@@ -131,6 +131,9 @@ var init_zh = __esm({
       "Binding could not be confirmed. Refresh to check its state.": "绑定结果待确认，请刷新后核对。",
       "No personas in Rabi.": "Rabi 中还没有人格",
       "Linked to {name}": "已关联：{name}",
+      "Set as Rabi primary Agent": "设为 Rabi 主控 Agent",
+      "Rabi primary Agent set for {name}": "已设置 {name} 的 Rabi 主控 Agent",
+      "The persona is linked. Check its primary Agent in Rabi, or try setting it again.": "人格已关联。请在 Rabi 检查主控 Agent，或再次点「设为 Rabi 主控 Agent」。",
       "Not linked · {name}": "未关联 · {name}",
       "Open Bot": "打开 Bot",
       "Connect {name} automatically": "自动连接{name}",
@@ -60089,6 +60092,7 @@ function RabiConnectionPage({ roster, actions }) {
   const installRequest = (0, import_react54.useRef)(null);
   const [busy, setBusy] = (0, import_react54.useState)("");
   const [error, setError] = (0, import_react54.useState)("");
+  const [notice, setNotice] = (0, import_react54.useState)("");
   const [batch, setBatch] = (0, import_react54.useState)(null);
   const lifetime = (0, import_react54.useRef)(null);
   const disconnected = (0, import_react54.useCallback)((value) => {
@@ -60096,6 +60100,10 @@ function RabiConnectionPage({ roster, actions }) {
     setTab("connection");
   }, []);
   const [checking, setChecking] = (0, import_react54.useState)(false);
+  const refresh = (0, import_react54.useCallback)(async (signal) => {
+    const value = await actions.rabiConnection("rabi-connect", {}, signal);
+    if (!signal.aborted) setStatus(value);
+  }, [actions]);
   (0, import_react54.useEffect)(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -60126,23 +60134,24 @@ function RabiConnectionPage({ roster, actions }) {
       window.removeEventListener("focus", connect);
       lifetime.current = null;
     };
-  }, [actions]);
-  const refresh = async (signal) => {
-    const value = await actions.rabiConnection("rabi-connect", {}, signal);
-    if (!signal.aborted) setStatus(value);
-  };
+  }, [actions, refresh]);
   const run2 = async (key, action) => {
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || busy) return;
     setBusy(key);
     setError("");
+    setNotice("");
     try {
       await action(signal);
     } catch (failure) {
       if (!signal.aborted) {
         if (failure.code === "bot/rabi-setup-model") setError(t("Choose a model for the Bot before requesting Rabi setup"));
         else if (failure.code === "bot/rabi-setup-main") setError(t("Create a Bot before requesting Rabi setup"));
-        else {
+        else if (failure.code === "bot/rabi-primary") {
+          await refresh(signal).catch(() => {
+          });
+          if (!signal.aborted) setError(t("The persona is linked. Check its primary Agent in Rabi, or try setting it again."));
+        } else {
           const current2 = await actions.rabiConnection("rabi-connection-status", {}, signal).catch(() => ({ state: "unavailable", connected: false, personas: [] }));
           if (!signal.aborted) {
             setStatus(current2);
@@ -60164,6 +60173,11 @@ function RabiConnectionPage({ roster, actions }) {
       actions.openSession(receipt.botId);
     }
   });
+  const assignPrimary = async (persona, signal) => {
+    await actions.rabiConnection("rabi-persona-import", { roleId: persona.id }, signal);
+    await refresh(signal);
+    if (!signal.aborted) setNotice(t("Rabi primary Agent set for {name}", { name: persona.name }));
+  };
   return (0, import_react54.createElement)(
     "div",
     { className: "bt-set-page" },
@@ -60210,6 +60224,7 @@ function RabiConnectionPage({ roster, actions }) {
       status.connectionIssue ? (0, import_react54.createElement)("p", { className: "bt-set-hint" }, t("Could not read Rabi personas. Retry the connection.")) : null,
       status.available && status.hooksReady === false ? (0, import_react54.createElement)("p", { className: "bt-set-hint" }, t("Update dsh-rabiroute-agent and enable Rabi Agent Hooks before binding a Bot")) : null,
       error ? (0, import_react54.createElement)("p", { className: "bt-error", role: "alert" }, error) : null,
+      notice ? (0, import_react54.createElement)("p", { className: "bt-set-hint", role: "status" }, notice) : null,
       status.connected ? (0, import_react54.createElement)(
         "div",
         { className: "bt-set-section" },
@@ -60243,9 +60258,13 @@ function RabiConnectionPage({ roster, actions }) {
             "div",
             { className: "bt-rabi-actions" },
             persona.botId ? (0, import_react54.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(busy), onClick: () => actions.openSession(persona.botId) }, t("Open Bot")) : null,
+            persona.linked ? (0, import_react54.createElement)(import_dsh_client_ui_primitives.Button, { disabled: Boolean(busy) || status.hooksReady !== true, onClick: () => void run2(persona.id, (signal) => assignPrimary(persona, signal)) }, t("Set as Rabi primary Agent")) : null,
             (0, import_react54.createElement)(Switch2, { on: persona.linked === true, label: t("Connect {name} automatically", { name: persona.name }), disabled: Boolean(busy) || status.hooksReady !== true, onChange: (on) => void run2(persona.id, async (signal) => {
-              await actions.rabiConnection(on ? "rabi-persona-import" : "rabi-persona-unlink", on ? { roleId: persona.id } : { botId: persona.botId }, signal);
-              await refresh(signal);
+              if (on) await assignPrimary(persona, signal);
+              else {
+                await actions.rabiConnection("rabi-persona-unlink", { botId: persona.botId }, signal);
+                await refresh(signal);
+              }
             }) })
           )
         )))
