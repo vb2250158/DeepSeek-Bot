@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { createRabiWorkspaceStore } from '../src/client/rabi-workspace-store.js'
 
 const repoRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 
@@ -74,6 +75,7 @@ function makeStatefulReact() {
       return val
     },
     useCallback(fn) { return fn },
+    useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot() },
     useId() { return 'bt-id' },
     createContext(v) { return { Provider: ({ children }) => children, _v: v } },
     useContext(c) { return c?._v },
@@ -1173,7 +1175,16 @@ test('Overview fixes a missing API key in place, marks the Bots it stops, and su
     }
     const keys = []
     const now = '2026-11-21 10'
+    const rabiReads = []
+    const rabiWorkspace = createRabiWorkspaceStore(async ({ botId, roleId, cursor }) => {
+      rabiReads.push([botId, cursor])
+      if (botId === 'writer') return { roleId, total: 0, items: [] }
+      return cursor
+        ? { roleId, total: 4, items: [{ id: 'paused', enabled: false }] }
+        : { roleId, total: 4, items: [{ id: 'enabled', enabled: true }], nextCursor: 'second-page' }
+    })
     const actions = {
+      rabiWorkspace,
       openSettings() {},
       closeSettings() {},
       setPrefs: () => Promise.resolve(),
@@ -1212,12 +1223,14 @@ test('Overview fixes a missing API key in place, marks the Bots it stops, and su
     const dotted = faces.filter(face => findAll(face, n => n.props?.className === 'bt-ov-face-dot').length > 0).map(face => textOf(findAll(face, n => n.props?.className === 'bt-ov-bot-name')[0]))
     assert.deepEqual(dotted, ['Writer'])
 
-    // Models counts what can run now; usage sums seven days; one scheduled task is active.
+    // Models counts what can run now; usage sums seven days; the overview counts actionable rows across both sources.
     const tiles = findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-ov-tile')
     const value = at => textOf(findAll(tiles[at], n => n.props?.className === 'bt-ov-value')[0])
     assert.equal(value(0), '1models')
     assert.equal(value(3), '3.5Ktokens')
-    assert.equal(value(4), '1active')
+    assert.equal(value(4), '32 enabled')
+    assert.match(textOf(tiles[4]), /Rabi 2/)
+    assert.ok(rabiReads.some(([bot, cursor]) => bot === 'chief' && cursor === 'second-page'))
 
     // Bot models' offer lists only the Bots that would move, and none shows when none would.
     const offerOf = ref => {
@@ -1230,6 +1243,7 @@ test('Overview fixes a missing API key in place, marks the Bots it stops, and su
     harness.unmount()
     const none = harness.render(harness.React.createElement(SettingsDialog, { page: 'bot-models', id: 'deepseek/deepseek-chat', roster: { ...allOn, byId: Object.fromEntries(allOn.bots.map(bot => [bot.id, bot])) }, actions, useUpdate: sel => sel({}) }))
     assert.equal(findAll(none, n => n.props?.className === 'bt-set-row bt-bm-offer').length, 0)
+    rabiWorkspace.dispose()
     harness.unmount()
   })
 })

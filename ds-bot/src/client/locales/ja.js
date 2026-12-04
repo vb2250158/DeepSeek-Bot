@@ -1,6 +1,9 @@
 // Japanese (ja) localization for DS Bot client and DSH settings namespaces.
 
 export const JA = {
+  'The persona is linked. Check its primary Agent in Rabi, or try setting it again.': 'ペルソナは連携済みです。Rabi でメインエージェントを確認するか、もう一度設定してください。',
+  'Rabi primary Agent set for {name}': '{name} の Rabi メインエージェントを設定しました',
+  'Set as Rabi primary Agent': 'Rabi のメインエージェントに設定',
   '{count} enabled': '{count} 件有効',
   'Bot chat': 'Bot とのチャット',
   "No chat reply. Select the avatar to see the run record.": "チャットに返信はありません。アバターを選ぶと実行履歴を見られます。",

@@ -1,6 +1,9 @@
 // Korean (ko) localization for DS Bot client and DSH settings namespaces.
 
 export const KO = {
+  'The persona is linked. Check its primary Agent in Rabi, or try setting it again.': '페르소나가 연결되었습니다. Rabi에서 기본 에이전트를 확인하거나 다시 설정하세요.',
+  'Rabi primary Agent set for {name}': '{name}의 Rabi 기본 에이전트를 설정했습니다',
+  'Set as Rabi primary Agent': 'Rabi 기본 에이전트로 설정',
   '{count} enabled': '{count}개 활성화됨',
   'Bot chat': 'Bot 대화',
   "No chat reply. Select the avatar to see the run record.": "채팅 답변이 없습니다. 아바타를 선택하면 실행 기록을 볼 수 있습니다.",

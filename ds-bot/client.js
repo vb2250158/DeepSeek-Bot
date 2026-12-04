@@ -3712,6 +3712,9 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      "The persona is linked. Check its primary Agent in Rabi, or try setting it again.": "ペルソナは連携済みです。Rabi でメインエージェントを確認するか、もう一度設定してください。",
+      "Rabi primary Agent set for {name}": "{name} の Rabi メインエージェントを設定しました",
+      "Set as Rabi primary Agent": "Rabi のメインエージェントに設定",
       "{count} enabled": "{count} 件有効",
       "Bot chat": "Bot とのチャット",
       "No chat reply. Select the avatar to see the run record.": "チャットに返信はありません。アバターを選ぶと実行履歴を見られます。",
@@ -7826,6 +7829,9 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "The persona is linked. Check its primary Agent in Rabi, or try setting it again.": "페르소나가 연결되었습니다. Rabi에서 기본 에이전트를 확인하거나 다시 설정하세요.",
+      "Rabi primary Agent set for {name}": "{name}의 Rabi 기본 에이전트를 설정했습니다",
+      "Set as Rabi primary Agent": "Rabi 기본 에이전트로 설정",
       "{count} enabled": "{count}개 활성화됨",
       "Bot chat": "Bot 대화",
       "No chat reply. Select the avatar to see the run record.": "채팅 답변이 없습니다. 아바타를 선택하면 실행 기록을 볼 수 있습니다.",
@@ -11985,6 +11991,9 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "The persona is linked. Check its primary Agent in Rabi, or try setting it again.": "La persona está vinculada. Comprueba su agente principal en Rabi o vuelve a configurarlo.",
+      "Rabi primary Agent set for {name}": "Agente principal de Rabi configurado para {name}",
+      "Set as Rabi primary Agent": "Establecer como agente principal de Rabi",
       "{count} enabled": "{count} activas",
       "Bot chat": "Chat con el Bot",
       "No chat reply. Select the avatar to see the run record.": "No hay respuesta en el chat. Selecciona el avatar para ver el historial.",
@@ -16144,6 +16153,9 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "The persona is linked. Check its primary Agent in Rabi, or try setting it again.": "Le personnage est associé. Vérifiez son agent principal dans Rabi ou essayez de le définir à nouveau.",
+      "Rabi primary Agent set for {name}": "Agent principal Rabi défini pour {name}",
+      "Set as Rabi primary Agent": "Définir comme agent principal de Rabi",
       "{count} enabled": "{count} actives",
       "Bot chat": "Discussion avec le Bot",
       "No chat reply. Select the avatar to see the run record.": "Aucune réponse dans le chat. Sélectionnez l’avatar pour voir l’historique.",
@@ -20258,6 +20270,9 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "The persona is linked. Check its primary Agent in Rabi, or try setting it again.": "Die Persona ist verknüpft. Prüfe ihren primären Agenten in Rabi oder versuche erneut, ihn festzulegen.",
+      "Rabi primary Agent set for {name}": "Primärer Rabi-Agent für {name} festgelegt",
+      "Set as Rabi primary Agent": "Als primären Rabi-Agenten festlegen",
       "{count} enabled": "{count} aktiviert",
       "Bot chat": "Bot-Chat",
       "No chat reply. Select the avatar to see the run record.": "Keine Chatantwort. Wähle den Avatar aus, um den Ausführungsverlauf zu sehen.",

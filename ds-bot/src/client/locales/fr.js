@@ -1,6 +1,9 @@
 // French (fr) localization for DS Bot client and DSH settings namespaces.
 
 export const FR = {
+  'The persona is linked. Check its primary Agent in Rabi, or try setting it again.': 'Le personnage est associé. Vérifiez son agent principal dans Rabi ou essayez de le définir à nouveau.',
+  'Rabi primary Agent set for {name}': 'Agent principal Rabi défini pour {name}',
+  'Set as Rabi primary Agent': 'Définir comme agent principal de Rabi',
   '{count} enabled': '{count} actives',
   'Bot chat': 'Discussion avec le Bot',
   "No chat reply. Select the avatar to see the run record.": "Aucune réponse dans le chat. Sélectionnez l’avatar pour voir l’historique.",
