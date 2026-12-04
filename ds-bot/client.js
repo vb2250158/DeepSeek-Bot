@@ -49,6 +49,7 @@ var ZH, HOST_ERRORS, HOST_ZH;
 var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
+      "Bot chat": "聊天",
       "No chat reply. Select the avatar to see the run record.": "本轮未在聊天中发言。点头像查看执行记录。",
       "Task: {name}": "任务：{name}",
       "Task settings": "任务设置",
@@ -3707,6 +3708,7 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      "Bot chat": "Bot とのチャット",
       "No chat reply. Select the avatar to see the run record.": "チャットに返信はありません。アバターを選ぶと実行履歴を見られます。",
       "Several tasks have this name.": "同じ名前のタスクが複数あります。",
       "This task is no longer available.": "このタスクは利用できなくなりました。",
@@ -7819,6 +7821,7 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "Bot chat": "Bot 대화",
       "No chat reply. Select the avatar to see the run record.": "채팅 답변이 없습니다. 아바타를 선택하면 실행 기록을 볼 수 있습니다.",
       "Several tasks have this name.": "이름이 같은 작업이 여러 개 있습니다.",
       "This task is no longer available.": "이 작업은 더 이상 이용할 수 없습니다.",
@@ -11976,6 +11979,7 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "Bot chat": "Chat con el Bot",
       "No chat reply. Select the avatar to see the run record.": "No hay respuesta en el chat. Selecciona el avatar para ver el historial.",
       "Several tasks have this name.": "Hay varias tareas con este nombre.",
       "This task is no longer available.": "Esta tarea ya no está disponible.",
@@ -16133,6 +16137,7 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "Bot chat": "Discussion avec le Bot",
       "No chat reply. Select the avatar to see the run record.": "Aucune réponse dans le chat. Sélectionnez l’avatar pour voir l’historique.",
       "Several tasks have this name.": "Plusieurs tâches portent ce nom.",
       "This task is no longer available.": "Cette tâche n’est plus disponible.",
@@ -20245,6 +20250,7 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "Bot chat": "Bot-Chat",
       "No chat reply. Select the avatar to see the run record.": "Keine Chatantwort. Wähle den Avatar aus, um den Ausführungsverlauf zu sehen.",
       "Several tasks have this name.": "Mehrere Aufgaben haben diesen Namen.",
       "This task is no longer available.": "Diese Aufgabe ist nicht mehr verfügbar.",
@@ -25285,7 +25291,7 @@ function lookOf(bot) {
   const stored = resolveShape(avatar.shape);
   return {
     shape: hasShape(stored) ? stored : bot?.id ? defaultShape(String(bot.id)) : FALLBACK_SHAPE,
-    image: avatar.image,
+    image: bot?.rabiPersona?.roleId && bot.rabiPersona.enabled !== false ? "api/ds-bot-rabi-avatar?roleId=" + encodeURIComponent(bot.rabiPersona.roleId) : avatar.image,
     color: colorOf(bot)
   };
 }
@@ -31166,7 +31172,7 @@ function useLive(ref, { look, image, size, state, live, gaze, pokeable, seed }) 
   }, [look.color, size, live, state, gaze]);
 }
 var sameLook = (a, b2) => a === b2 || a?.shape === b2?.shape && a?.color === b2?.color && a?.image === b2?.image;
-var sameBotLook = (a, b2) => a === b2 || a?.id === b2?.id && a?.color === b2?.color && a?.avatar?.shape === b2?.avatar?.shape && a?.avatar?.color === b2?.avatar?.color && a?.avatar?.image === b2?.avatar?.image;
+var sameBotLook = (a, b2) => a === b2 || a?.id === b2?.id && a?.color === b2?.color && a?.avatar?.shape === b2?.avatar?.shape && a?.avatar?.color === b2?.avatar?.color && a?.avatar?.image === b2?.avatar?.image && a?.rabiPersona?.roleId === b2?.rabiPersona?.roleId && a?.rabiPersona?.enabled === b2?.rabiPersona?.enabled;
 var BotMark = memo(function BotMark2({ bot, look: given, size = 36, state = "idle", live = false, gaze = false, pokeable = false, label }) {
   const look = given ?? lookOf(bot);
   const ref = (0, import_react.useRef)(null);
@@ -38285,7 +38291,7 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 .bt-earlier-top:empty{display:none}
 .bt-earlier-top .bt-soft{height:28px;font-size:12px;padding:0 12px}
 .bt-urow{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin:6px 0}
-.bt-ububble{max-width:calc(var(--bt-msg-w) * 100%);background:var(--bt-user);color:var(--bt-user-ink);border-radius:12px;padding:7px 12px;font-size:var(--bt-content-fs,14px);line-height:calc(var(--bt-content-fs,14px) + 10px);box-sizing:border-box;overflow-wrap:anywhere;text-wrap:pretty;text-autospace:normal}
+.bt-ububble{max-width:calc(var(--bt-msg-w) * 100%);background:var(--bt-user);color:var(--bt-user-ink);border-radius:var(--bt-user-radius,12px);padding:7px 12px;font-size:var(--bt-content-fs,14px);line-height:calc(var(--bt-content-fs,14px) + 10px);box-sizing:border-box;overflow-wrap:anywhere;text-wrap:pretty;text-autospace:normal}
 .bt-ububble .bt-md,.bt-ububble a{color:inherit!important}
 .bt-ububble p{margin:0;line-height:inherit}
 .bt-uimages{display:block;font-size:12px;opacity:.7}
@@ -38447,7 +38453,7 @@ html:not([data-windows-titlebar]) [class*="_footArea"],:not([class*="_collapsed"
 `;
 var DSH_CONVERSATION_CSS = `
 /* Owned Bot transcript rows retain their shared avatar column across seams. */
-.bt-chat-column{--bt-avatar-col:46px;--bt-seam-radius:6px;--bt-seam-gap:4px}
+.bt-chat-column{--bt-user-radius:18px;--bt-avatar-col:46px;--bt-seam-radius:6px;--bt-seam-gap:4px}
 .bt-chat-column .bt-speaker-reply{min-width:0;padding-inline-start:var(--bt-avatar-col)}
 .bt-chat-column .bt-group-name.bt-speaker{position:relative;display:block;min-height:18px;margin:0 0 4px;font-size:12px;line-height:18px;font-weight:500;color:var(--bt-ink-2)}
 .bt-chat-column .bt-group-name.bt-speaker>.bt-lead{position:absolute;inset-inline-start:calc(-1 * var(--bt-avatar-col));top:0;margin:0}
@@ -38554,7 +38560,7 @@ body[data-bt-goal="2"] [class*="_scroll"]:has(> [class*="_column"]){padding-top:
 body[data-bt-room] [data-composer-card]:has(button[class*="_primary"]:disabled) .bt-mic:not([aria-pressed=true]){background:var(--bt-accent);color:var(--bt-accent-ink)}
 div:has(> nav [class*="_marks"]){display:none!important}
 .bt-uhost [class*="_userStack"]{max-width:100%}
-[class*="_userRow"] [class*="_bubble"],.bt-uhost [class*="_bubble"],[data-chat-flow-kind=question-reply] [class*="_bubble"],[data-chat-flow-kind=command-input] [class*="_bubble"]{background:var(--bt-user)!important;background-image:linear-gradient(var(--bt-user),var(--bt-user))!important;color:var(--bt-user-ink)!important;border-radius:12px!important;padding:7px 12px!important;font-size:var(--dsh-content-font-size,14px)!important;line-height:calc(var(--dsh-content-font-size,14px) + 8px)!important}
+[class*="_userRow"] [class*="_bubble"],.bt-uhost [class*="_bubble"],[data-chat-flow-kind=question-reply] [class*="_bubble"],[data-chat-flow-kind=command-input] [class*="_bubble"]{background:var(--bt-user)!important;background-image:linear-gradient(var(--bt-user),var(--bt-user))!important;color:var(--bt-user-ink)!important;border-radius:var(--bt-user-radius,12px)!important;padding:7px 12px!important;font-size:var(--dsh-content-font-size,14px)!important;line-height:calc(var(--dsh-content-font-size,14px) + 8px)!important}
 [class*="_userRow"] [class*="_bubble"] [class*="_markdown"],[class*="_userRow"] [class*="_bubble"] a,.bt-uhost [class*="_bubble"] a{color:inherit}
 [class*="_userRow"] [class*="_actions"]{display:none!important}
 [data-chat-flow-kind=user] [class*="_userRow"]{flex-direction:row-reverse;align-items:center;justify-content:flex-start}
@@ -38599,6 +38605,10 @@ html body,html body[data-ds-dark-theme]{
   --bt-line-2:var(--dsw-alias-border-l2);
   --bt-hover:var(--dsw-alias-interactive-bg-hover);
   --bt-active:var(--dsw-alias-interactive-bg-active);
+}
+html.dsh-private-theme-blue body[data-ds-dark-theme] .bt-chat-column{
+  --bt-user:var(--dsw-alias-brand-primary);
+  --bt-user-ink:var(--dsw-static-neutral-bluish-1000);
 }
 `;
 function dshThemeCss(theme) {
@@ -54871,7 +54881,7 @@ function UserMessageCell({ node, sessionId, useRoster, actions, renderMessageIma
 var USER_MESSAGE_CSS = `
 .bt-umsg{display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-start;gap:4px}
 .bt-ustack{min-width:0;max-width:calc(var(--bt-msg-w) * 100%);display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.bt-ubody{max-width:100%;box-sizing:border-box;background:var(--bt-user);color:var(--bt-user-ink);border-radius:12px;padding:7px 12px;font-size:var(--bt-content-fs,14px);line-height:calc(var(--bt-content-fs,14px) + 10px);white-space:pre-wrap;word-break:break-word;text-wrap:pretty;text-autospace:normal}
+.bt-ubody{max-width:100%;box-sizing:border-box;background:var(--bt-user);color:var(--bt-user-ink);border-radius:var(--bt-user-radius,12px);padding:7px 12px;font-size:var(--bt-content-fs,14px);line-height:calc(var(--bt-content-fs,14px) + 10px);white-space:pre-wrap;word-break:break-word;text-wrap:pretty;text-autospace:normal}
 .bt-ubody a{color:inherit}
 /* The host's content stack sits in DS Bot's: the width follows --bt-msg-w (the user's
    message width) through .bt-ustack, not the host's own cap. The fold control goes
@@ -58951,9 +58961,9 @@ function mainMarkOf(id) {
 }
 function mainAvatarPlace(roster) {
   const main = roster?.byId?.[roster.mainBotId];
-  if (main === void 0 || main.avatar?.image || typeof document === "undefined") return void 0;
+  if (main === void 0 || typeof document === "undefined") return void 0;
   const look = lookOf(main);
-  if (look.shape !== MAIN_LOOK.shape || look.color !== MAIN_LOOK.color) return void 0;
+  if (look.image || look.shape !== MAIN_LOOK.shape || look.color !== MAIN_LOOK.color) return void 0;
   const mark2 = mainMarkOf(main.id);
   if (!mark2 || mark2.checkVisibility?.({ visibilityProperty: true }) === false) return void 0;
   const box = restingBox(mark2);
@@ -82814,6 +82824,73 @@ var BOT_PANEL = "ds-bot";
 function BotPanelIcon({ size = 18 }) {
   return (0, import_react100.createElement)(import_dsh_client_ui_primitives.FishLogo, { size });
 }
+function BotChatLauncher({ actions }) {
+  return (0, import_react100.createElement)("button", {
+    type: "button",
+    className: "bt-chat-tab",
+    "data-bot-chat-launcher": "",
+    onClick: () => actions.selectPanel(BOT_PANEL)
+  }, t("Bot chat"));
+}
+var emptyViews = (select) => select([]);
+var noEntryActions = (select) => select(false);
+var noIcon = () => null;
+function BotChatTabs(props) {
+  return props.selectView ? (0, import_react100.createElement)(ConversationTabs, props) : null;
+}
+function ConversationTabs({ actions, useStore, useConversationViews = emptyViews, useEntryPins = emptyViews, useEntryActions = noEntryActions, selectView }) {
+  const views = useConversationViews((value) => value);
+  const unpinned = useEntryPins((value) => value);
+  const hasMenu = useEntryActions((value) => value);
+  const row = (0, import_react100.useRef)(null);
+  const request2 = useStore((value) => value.viewRequest);
+  const previousRequest = (0, import_react100.useRef)(request2);
+  const [limit, setLimit] = (0, import_react100.useState)(1);
+  (0, import_react100.useEffect)(() => {
+    if (request2 && request2 !== previousRequest.current && request2.view !== "chat") actions.selectPanel(null);
+    previousRequest.current = request2;
+  }, [request2, actions]);
+  (0, import_react100.useLayoutEffect)(() => {
+    const element = row.current;
+    const measure = () => setLimit(Math.max(1, Math.floor((element.clientWidth - 110) / 120)));
+    measure();
+    const observer2 = new ResizeObserver(measure);
+    observer2.observe(element);
+    return () => observer2.disconnect();
+  }, []);
+  const preferred = [
+    ...views.filter((view) => view.id === "chat"),
+    ...views.filter((view) => view.id !== "chat" && !unpinned.includes(view.id))
+  ];
+  const visible = hasMenu ? preferred.slice(0, limit) : preferred;
+  const hidden = hasMenu ? views.filter((view) => !visible.includes(view)) : [];
+  const open = (id) => {
+    selectView(id);
+    actions.selectPanel(null);
+  };
+  return (0, import_react100.createElement)(
+    "div",
+    { className: "bt-chat-tabs", ref: row },
+    (0, import_react100.createElement)(
+      "div",
+      { className: "bt-chat-tab-list", role: "tablist", "aria-label": t("Bot chat") },
+      (0, import_react100.createElement)("button", { type: "button", role: "tab", className: "bt-chat-tab", "aria-selected": true }, t("Bot chat")),
+      visible.map((view) => (0, import_react100.createElement)("button", {
+        key: view.id,
+        type: "button",
+        role: "tab",
+        className: "bt-chat-tab",
+        "aria-selected": false,
+        onClick: () => open(view.id)
+      }, view.label))
+    ),
+    (0, import_react100.createElement)(PanelMenu, {
+      items: hidden.map((view) => ({ key: view.id, icon: noIcon, label: view.label, onPick: () => open(view.id) })),
+      className: "bt-chat-tab bt-chat-tab-more",
+      "aria-label": t("More")
+    })
+  );
+}
 function BotWorkbench({ renderSlot }) {
   return (0, import_react100.createElement)(
     "div",
@@ -82835,7 +82912,7 @@ function BotTeam(props) {
 var chatViews = ({ renderSlot }) => renderSlot("conversation.session", { view: "chat" });
 var chatSlots = { views: chatViews };
 function BotConversation(props) {
-  const { sessionId, renderFactorySlot, useRoster, useUi } = props;
+  const { sessionId, renderFactorySlot, renderSlot, useRoster, useUi } = props;
   const roster = useRoster((value) => value);
   const panel = useUi((value) => value.details);
   const [width, onChange] = useColumnWidth("details");
@@ -82846,6 +82923,7 @@ function BotConversation(props) {
     (0, import_react100.createElement)(
       "section",
       { className: "bt-chat-column", "aria-label": t("Message") },
+      owner ? renderSlot("bot.conversation.tabs", {}) : null,
       renderFactorySlot(
         "conversation.content",
         { variant: "embedded", phase: "active", hero: false, ...owner ? { busyEnterOverride: "steer" } : {} },
@@ -82860,6 +82938,20 @@ function BotConversation(props) {
     ) : null
   );
 }
+var BOT_CHAT_TABS_CSS = `
+.bt-chat-tab{position:relative;box-sizing:border-box;min-height:35px;margin:-10px -10px 0;padding:10px 10px 9px;border:0;background:transparent;font:500 13px/16px var(--dsw-font-family,inherit);color:var(--dsw-alias-label-tertiary);white-space:nowrap;cursor:pointer}
+.bt-chat-tab:is(:hover,:focus-visible){color:var(--dsw-alias-label-primary)}
+.bt-chat-tab[aria-selected=true]{color:var(--dsw-alias-state-business-primary)}
+.bt-chat-tab[aria-selected=true]::after{content:'';position:absolute;inset:auto 10px -1px;height:2px;border-radius:999px;background:currentColor}
+[data-conversation-header-leading] [data-bot-chat-launcher]{margin:0 8px 0 0;padding:5px 8px;min-height:30px}
+header:has([data-bot-chat-launcher]):has([data-conversation-tabs]) [data-conversation-header-leading]{grid-row:2;align-self:start;margin:10px 24px 0 8px}
+header:has([data-conversation-tabs]) [data-conversation-header-leading] [data-bot-chat-launcher]{margin:-10px -10px 0;padding:10px 10px 9px;min-height:35px}
+header:has(> [data-conversation-header-leading] [data-bot-chat-launcher]) :has(> [data-conversation-tabs]){grid-row:2;grid-column:2}
+header:has([data-bot-chat-launcher]):has([data-conversation-tabs]) :has(> [data-conversation-header-corner]){grid-row:1;grid-column:1/-1}
+.bt-chat-tabs{display:flex;flex:none;align-items:flex-start;gap:20px;min-width:0;padding:12px 28px 0;border-bottom:.5px solid var(--dsw-alias-border-l3)}
+.bt-chat-tab-list{display:flex;flex-wrap:wrap;gap:12px 32px;min-width:0;min-height:25px}
+.bt-chat-tab-more{display:grid;place-items:center}
+`;
 var WORKBENCH_CSS = `
 ${GROUP_LIBRARY_CSS}
 .bt-workbench,.bt-workbench-conversation{display:flex;position:relative;height:100%;min-width:0;min-height:0;overflow:hidden}
@@ -84519,19 +84611,23 @@ function headerNavigation(entries2, face) {
     }
   };
 }
-function installHeaderNavigation(slots, face, component, priority) {
-  const name = "conversation.session.header";
+var HEADER_SLOT = "conversation.session.header";
+function installHeaderNavigation(slots, face, component, priority, name = HEADER_SLOT) {
   let source;
   let dispose;
   const refresh = () => {
-    const entries2 = slots.entries(name).filter((entry) => entry.component !== component);
-    const next = navigationEntry(entries2);
+    const entries2 = slots.entries(HEADER_SLOT).filter((entry) => entry.component !== component);
+    const next = name === HEADER_SLOT ? navigationEntry(entries2) : entries2.find((entry) => entry.children?.["conversation.session.header.views.actions"]);
     if (dispose && source === next) return;
     dispose?.();
     source = next;
-    dispose = slots.register({ name, priority: freePriority(entries2, { priority }), ...headerNavigation(entries2, face) }, component);
+    dispose = slots.register({
+      name,
+      priority: freePriority(name === HEADER_SLOT ? entries2 : slots.entries(name), { priority }),
+      ...headerNavigation(next ? [next] : [], face)
+    }, component);
   };
-  const unsubscribe = slots.subscribe(name, refresh);
+  const unsubscribe = slots.subscribe(HEADER_SLOT, refresh);
   try {
     refresh();
   } catch (error) {
@@ -90094,7 +90190,7 @@ ${rules.join("\n")}` : rules.join("\n");
   const SHELL_SHEETS = [
     [SHELL_CSS, "shell"],
     [embedded ? DSH_EMBEDDED_SHELL_CSS : DSH_SHELL_CSS, "dsh-shell"],
-    ...embedded ? [[WORKBENCH_CSS, "workbench"]] : [],
+    ...embedded ? [[WORKBENCH_CSS, "workbench"], [BOT_CHAT_TABS_CSS, "chat-tabs"]] : [],
     [SIDEBAR_CSS, "sidebar"],
     [INBOX_CSS, "inbox"],
     [SECRET_CSS + CONNECTOR_CSS + CONNECTORS_PAGE_CSS + PROVIDERS_CSS, "secrets"],
@@ -90265,7 +90361,9 @@ ${rules.join("\n")}` : rules.join("\n");
       "bot.conversation": { kind: "single", scope: "session-maybe" }
     } }, BotWorkbench);
     shadow("bot.team", { inject: face }, BotTeam);
-    shadow("bot.conversation", { inject: face }, BotConversation);
+    shadow("bot.conversation", { inject: face, children: { "bot.conversation.tabs": { kind: "single", scope: "session" } } }, BotConversation);
+    ctx.slots.inject("bot.conversation.tabs", () => installHeaderNavigation(ctx.slots, face, BotChatTabs, BOT_PRIORITY, "bot.conversation.tabs"));
+    shadow("conversation.header.leading", { inject: face }, BotChatLauncher);
     shadow("sidebar.panellist", { id: BOT_PANEL, order: 30, label: () => "DS Bot" }, BotPanelIcon);
     ctx.effect(() => {
       let selected = false;

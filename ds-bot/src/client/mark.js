@@ -128,6 +128,8 @@ const sameBotLook = (a, b) => a === b || (
   && a?.avatar?.shape === b?.avatar?.shape
   && a?.avatar?.color === b?.avatar?.color
   && a?.avatar?.image === b?.avatar?.image
+  && a?.rabiPersona?.roleId === b?.rabiPersona?.roleId
+  && a?.rabiPersona?.enabled === b?.rabiPersona?.enabled
 )
 
 // A mark moves for its state. `live` marks (sidebar, header, details) also come alive at

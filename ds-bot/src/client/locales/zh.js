@@ -1,6 +1,7 @@
 // Simplified Chinese (zh) localization for DS Bot client and host messages.
 
 export const ZH = {
+  'Bot chat': '聊天',
   "No chat reply. Select the avatar to see the run record.": "本轮未在聊天中发言。点头像查看执行记录。",
   "Task: {name}": "任务：{name}",
   "Task settings": "任务设置",

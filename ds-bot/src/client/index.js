@@ -33,7 +33,7 @@ import { lookOf } from './mark.js'
 import { TeamSidebar, YouAvatar, AccountLauncher, FooterAccount, BrandMark, BrandName, BotReturn, SIDEBAR_CSS, RETURN_CSS, holdShellShortcuts, openHarnessSettings } from './sidebar.js'
 import { installSettingsShell, SETTINGS_SHELL_CSS } from './settings-shell.js'
 import { frameLayout, DSH_NARROW } from './frame-layout.js'
-import { BOT_PANEL, BotConversation, BotPanelIcon, BotTeam, BotWorkbench, WORKBENCH_CSS } from './workbench.js'
+import { BOT_PANEL, BotConversation, BotPanelIcon, BotTeam, BotWorkbench, BotChatLauncher, BotChatTabs, BOT_CHAT_TABS_CSS, WORKBENCH_CSS } from './workbench.js'
 import { dshCollapsed, installFrameWatch } from './frame-watch.js'
 import { HeaderPill } from './header.js'
 import { watchAgentTerminals } from './agent-terminals.js'
@@ -1132,7 +1132,7 @@ export function apply(ctx) {
   const SHELL_SHEETS = [
     [SHELL_CSS, 'shell'],
     [embedded ? DSH_EMBEDDED_SHELL_CSS : DSH_SHELL_CSS, 'dsh-shell'],
-    ...(embedded ? [[WORKBENCH_CSS, 'workbench']] : []),
+    ...(embedded ? [[WORKBENCH_CSS, 'workbench'], [BOT_CHAT_TABS_CSS, 'chat-tabs']] : []),
     [SIDEBAR_CSS, 'sidebar'],
     [INBOX_CSS, 'inbox'],
     [SECRET_CSS + CONNECTOR_CSS + CONNECTORS_PAGE_CSS + PROVIDERS_CSS, 'secrets'],
@@ -1297,7 +1297,9 @@ export function apply(ctx) {
       'bot.conversation': { kind: 'single', scope: 'session-maybe' },
     } }, BotWorkbench)
     shadow('bot.team', { inject: face }, BotTeam)
-    shadow('bot.conversation', { inject: face }, BotConversation)
+    shadow('bot.conversation', { inject: face, children: { 'bot.conversation.tabs': { kind: 'single', scope: 'session' } } }, BotConversation)
+    ctx.slots.inject('bot.conversation.tabs', () => installHeaderNavigation(ctx.slots, face, BotChatTabs, BOT_PRIORITY, 'bot.conversation.tabs'))
+    shadow('conversation.header.leading', { inject: face }, BotChatLauncher)
     shadow('sidebar.panellist', { id: BOT_PANEL, order: 30, label: () => 'DS Bot' }, BotPanelIcon)
     ctx.effect(() => {
       let selected = false

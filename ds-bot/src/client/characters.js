@@ -102,7 +102,9 @@ export function lookOf(bot) {
   const stored = resolveShape(avatar.shape)
   return {
     shape: hasShape(stored) ? stored : bot?.id ? defaultShape(String(bot.id)) : FALLBACK_SHAPE,
-    image: avatar.image,
+    image: bot?.rabiPersona?.roleId && bot.rabiPersona.enabled !== false
+      ? 'api/ds-bot-rabi-avatar?roleId=' + encodeURIComponent(bot.rabiPersona.roleId)
+      : avatar.image,
     color: colorOf(bot),
   }
 }

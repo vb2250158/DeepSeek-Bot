@@ -1499,9 +1499,9 @@ function mainMarkOf(id) {
 // Only the default look: a photo or another character would not match the start window's whale.
 function mainAvatarPlace(roster) {
   const main = roster?.byId?.[roster.mainBotId]
-  if (main === undefined || main.avatar?.image || typeof document === 'undefined') return undefined
+  if (main === undefined || typeof document === 'undefined') return undefined
   const look = lookOf(main)
-  if (look.shape !== MAIN_LOOK.shape || look.color !== MAIN_LOOK.color) return undefined
+  if (look.image || look.shape !== MAIN_LOOK.shape || look.color !== MAIN_LOOK.color) return undefined
   const mark = mainMarkOf(main.id)
   // Not the opacity: the column fades in as it first draws, which is when this is measured.
   if (!mark || mark.checkVisibility?.({ visibilityProperty: true }) === false) return undefined

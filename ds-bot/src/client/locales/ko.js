@@ -1,6 +1,7 @@
 // Korean (ko) localization for DS Bot client and DSH settings namespaces.
 
 export const KO = {
+  'Bot chat': 'Bot 대화',
   "No chat reply. Select the avatar to see the run record.": "채팅 답변이 없습니다. 아바타를 선택하면 실행 기록을 볼 수 있습니다.",
   "Several tasks have this name.": "이름이 같은 작업이 여러 개 있습니다.",
   "This task is no longer available.": "이 작업은 더 이상 이용할 수 없습니다.",

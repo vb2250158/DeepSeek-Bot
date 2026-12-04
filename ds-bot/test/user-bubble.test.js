@@ -177,6 +177,15 @@ test('the surface wins over the host bubble rule that reads the skin variable', 
   assert.equal(declared(body, 'color'), 'var(--bt-user-ink)!important')
 })
 
+test('Bot chat restores the blue host user bubble and rounded corners across renderers', () => {
+  assert.match(bundle, /html\.dsh-private-theme-blue body\[data-ds-dark-theme\] \.bt-chat-column\{\s*--bt-user:var\(--dsw-alias-brand-primary\);\s*--bt-user-ink:var\(--dsw-static-neutral-bluish-1000\);/)
+  assert.ok(contrast('#3b82f6', '#0f1115') >= 4.5)
+  assert.match(bundle, /\.bt-chat-column\{--bt-user-radius:18px;/)
+  for (const selector of ['.bt-ububble', '.bt-ubody', '[class*="_userRow"] [class*="_bubble"]']) {
+    assert.match(declared(ruleFor(selector).body, 'border-radius'), /^var\(--bt-user-radius,12px\)(?:!important)?$/, selector)
+  }
+})
+
 // The wallpaper engine's glass (body[data-we-glass-page][data-we-thinking-glass]
 // [class*="_bubble"]) sets only background-color, with !important and a higher
 // specificity than the rule above. The text kept the user ink on a surface that was

@@ -15,7 +15,9 @@ const module = { exports: {} }
 // A test can queue the values the next useState calls return, and read what was set.
 const states = []
 const sets = []
+const comparisons = new Map()
 const react = {
+  memo: (component, compare) => { comparisons.set(component, compare); return component },
   createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx },
   useContext: ctx => ctx.value,
   useMemo: make => make(),
@@ -42,6 +44,26 @@ const advance = (ms) => {
 runInNewContext(bundle.outputFiles[0].text, { module, exports: module.exports, require: name => (name === 'react' ? react : {}), ...timers })
 const { botPendingOf, botState, dmMarkState, lastTurnFailed, latestTurnOf, BotAvatar, BotMark, RoomAvatar } = module.exports
 
+test('shared Bot marks follow the linked Rabi role and keep the ordinary appearance when unlinked', () => {
+  const image = 'data:image/png;base64,iVBORw0KGgo='
+  const bot = { id: 'current-session', avatar: { image }, rabiPersona: { roleId: 'fixture role' } }
+  const mark = subject => BotMark({ bot: subject }).children[0]
+  const url = 'api/ds-bot-rabi-avatar?roleId=fixture%20role'
+  assert.equal(mark(bot).props.src, url)
+  assert.equal(mark({ ...bot, rabiPersona: { ...bot.rabiPersona, enabled: false } }).props.src, image)
+  assert.equal(mark({ ...bot, rabiPersona: undefined }).props.src, image)
+  const moved = { ...bot, rabiPersona: { roleId: 'other-role' } }
+  assert.equal(mark(moved).props.src, 'api/ds-bot-rabi-avatar?roleId=other-role')
+  assert.equal(comparisons.get(BotMark)({ bot }, { bot: moved }), false)
+  assert.equal(comparisons.get(BotAvatar)({ bot }, { bot: moved }), false)
+  const room = { id: 'group', members: ['member'] }
+  const group = member => ({ room, roster: { byId: { member } } })
+  assert.equal(comparisons.get(RoomAvatar)(group(bot), group(moved)), false)
+  states.push(url)
+  assert.equal(mark(bot).type, 'svg')
+  states.push(url)
+  assert.equal(mark(moved).type, 'img')
+})
 test('a group photo replaces its collage at all sizes and a broken photo falls back', () => {
   const image = 'data:image/png;base64,iVBORw0KGgo='
   const room = { id: 'r', members: ['b', 'c'], avatar: { image } }

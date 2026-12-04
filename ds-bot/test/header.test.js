@@ -335,3 +335,33 @@ test('a group chat header mounts the approval bar in the top island and answers 
   const taskCards = findAll(withBackground, node => node.props?.className === 'bt-task-focus-card')
   assert.ok(taskCards.every(card => !JSON.stringify(card).includes('ap-front')), 'the foreground request is not duplicated in the task deck')
 })
+
+test('Bot chat tabs use the native view store while the Bot header is installed', () => {
+  const headerSlot = 'conversation.session.header'
+  const tabsSlot = 'bot.conversation.tabs'
+  const native = {
+    options: { priority: 0 },
+    component() {},
+    children: { 'conversation.session.header.views.actions': {} },
+    store: { view: 'chat' },
+    inject: () => ({ selectView() {} }),
+  }
+  const header = { options: { priority: -100 }, component: HeaderPill, store: {}, inject: () => ({}) }
+  const tabs = []
+  const stop = installHeaderNavigation({
+    entries: name => name === headerSlot ? [header, native] : tabs,
+    subscribe(name) {
+      assert.equal(name, headerSlot)
+      return () => {}
+    },
+    register(options) {
+      assert.equal(options.name, tabsSlot)
+      tabs.push(options)
+      return () => { tabs.pop() }
+    },
+  }, () => ({ actions: {} }), () => null, -100, tabsSlot)
+  assert.equal(tabs[0].store, native.store)
+  assert.equal(typeof tabs[0].inject().selectView, 'function')
+  stop()
+  assert.equal(tabs.length, 0)
+})

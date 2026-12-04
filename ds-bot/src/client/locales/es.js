@@ -1,6 +1,7 @@
 // Spanish (es) localization for DS Bot client and DSH settings namespaces.
 
 export const ES = {
+  'Bot chat': 'Chat con el Bot',
   "No chat reply. Select the avatar to see the run record.": "No hay respuesta en el chat. Selecciona el avatar para ver el historial.",
   "Several tasks have this name.": "Hay varias tareas con este nombre.",
   "This task is no longer available.": "Esta tarea ya no está disponible.",

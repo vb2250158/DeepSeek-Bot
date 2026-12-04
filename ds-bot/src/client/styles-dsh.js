@@ -73,7 +73,7 @@ html:not([data-windows-titlebar]) [class*="_footArea"],:not([class*="_collapsed"
 // user bubble, toBottomSlot, composer dock) when DS Bot runs inside DSH.
 export const DSH_CONVERSATION_CSS = `
 /* Owned Bot transcript rows retain their shared avatar column across seams. */
-.bt-chat-column{--bt-avatar-col:46px;--bt-seam-radius:6px;--bt-seam-gap:4px}
+.bt-chat-column{--bt-user-radius:18px;--bt-avatar-col:46px;--bt-seam-radius:6px;--bt-seam-gap:4px}
 .bt-chat-column .bt-speaker-reply{min-width:0;padding-inline-start:var(--bt-avatar-col)}
 .bt-chat-column .bt-group-name.bt-speaker{position:relative;display:block;min-height:18px;margin:0 0 4px;font-size:12px;line-height:18px;font-weight:500;color:var(--bt-ink-2)}
 .bt-chat-column .bt-group-name.bt-speaker>.bt-lead{position:absolute;inset-inline-start:calc(-1 * var(--bt-avatar-col));top:0;margin:0}
@@ -180,7 +180,7 @@ body[data-bt-goal="2"] [class*="_scroll"]:has(> [class*="_column"]){padding-top:
 body[data-bt-room] [data-composer-card]:has(button[class*="_primary"]:disabled) .bt-mic:not([aria-pressed=true]){background:var(--bt-accent);color:var(--bt-accent-ink)}
 div:has(> nav [class*="_marks"]){display:none!important}
 .bt-uhost [class*="_userStack"]{max-width:100%}
-[class*="_userRow"] [class*="_bubble"],.bt-uhost [class*="_bubble"],[data-chat-flow-kind=question-reply] [class*="_bubble"],[data-chat-flow-kind=command-input] [class*="_bubble"]{background:var(--bt-user)!important;background-image:linear-gradient(var(--bt-user),var(--bt-user))!important;color:var(--bt-user-ink)!important;border-radius:12px!important;padding:7px 12px!important;font-size:var(--dsh-content-font-size,14px)!important;line-height:calc(var(--dsh-content-font-size,14px) + 8px)!important}
+[class*="_userRow"] [class*="_bubble"],.bt-uhost [class*="_bubble"],[data-chat-flow-kind=question-reply] [class*="_bubble"],[data-chat-flow-kind=command-input] [class*="_bubble"]{background:var(--bt-user)!important;background-image:linear-gradient(var(--bt-user),var(--bt-user))!important;color:var(--bt-user-ink)!important;border-radius:var(--bt-user-radius,12px)!important;padding:7px 12px!important;font-size:var(--dsh-content-font-size,14px)!important;line-height:calc(var(--dsh-content-font-size,14px) + 8px)!important}
 [class*="_userRow"] [class*="_bubble"] [class*="_markdown"],[class*="_userRow"] [class*="_bubble"] a,.bt-uhost [class*="_bubble"] a{color:inherit}
 [class*="_userRow"] [class*="_actions"]{display:none!important}
 [data-chat-flow-kind=user] [class*="_userRow"]{flex-direction:row-reverse;align-items:center;justify-content:flex-start}
@@ -227,6 +227,10 @@ html body,html body[data-ds-dark-theme]{
   --bt-line-2:var(--dsw-alias-border-l2);
   --bt-hover:var(--dsw-alias-interactive-bg-hover);
   --bt-active:var(--dsw-alias-interactive-bg-active);
+}
+html.dsh-private-theme-blue body[data-ds-dark-theme] .bt-chat-column{
+  --bt-user:var(--dsw-alias-brand-primary);
+  --bt-user-ink:var(--dsw-static-neutral-bluish-1000);
 }
 `
 
