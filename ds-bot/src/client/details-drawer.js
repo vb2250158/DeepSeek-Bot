@@ -10,7 +10,7 @@ import { BotSettingsForm, InlineText } from './bot-settings.js'
 import { GroupSettingsForm, GroupTodos, ROOM_MODES, roomSubtitle, shownMode } from './group-settings.js'
 import { GroupLibrary } from './group-library.js'
 import { Button } from './dsh-primitives.js'
-import { ModelMenu, modelOf } from './model-menu.js'
+import { DetailsModelMenu, ModelMenu, modelOf } from './model-menu.js'
 import { WorkingFolders } from './folder-menu.js'
 import { MemoryRow } from './memory-panel.js'
 import { RabiWorkspace } from './rabi-workspace.js'
@@ -413,7 +413,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, co
       room && activeTab === 'members' ? h(GroupMembers, { room, roster, actions, useWork, useComputer, run }) : null,
       bot && activeTab === 'computer' ? h(ComputerView, { bot, actions, hooks: { useComputer } }) : null,
       bot && compact && activeTab === 'details' ? [
-        h('div', { key: 'model', className: 'bt-drawer-current-model', 'aria-label': t('Model') }, h(ModelMenu, { bot, roster, actions, run, wide: true })),
+        h('div', { key: 'model', className: 'bt-drawer-current-model', 'aria-label': t('Model') }, h(DetailsModelMenu, { bot, roster, actions, run })),
         h(RunStats, { key: 'stats', bot, part, running, actions }),
         h(ScheduleSummary, { key: 'routines', bot, actions, roster }),
         h(BotConnectors, { key: 'connectors', bot, roster, actions, run }),

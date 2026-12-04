@@ -47948,6 +47948,55 @@ var modelMenuLabel = (bot) => t("Model for {name}", { name: bot.name });
 function ModelMenu(props) {
   return props.inline ? (0, import_react30.createElement)(InlineModelMenu, props) : (0, import_react30.createElement)(PopupModelMenu, props);
 }
+var noPicker = () => null;
+var noPickerSubscription = () => () => {
+};
+function DetailsModelMenu({ bot, roster, actions, run: run2 }) {
+  const source = actions.modelPicker;
+  const CatalogPicker = (0, import_react30.useSyncExternalStore)(source?.subscribe ?? noPickerSubscription, source?.getSnapshot ?? noPicker);
+  const label = t("Model: {model}", { model: "" }).trim();
+  if (CatalogPicker) return (0, import_react30.createElement)(SharedDetailsModelMenu, { CatalogPicker, bot, roster, actions, run: run2, label });
+  return (0, import_react30.createElement)(
+    import_react30.Fragment,
+    null,
+    (0, import_react30.createElement)("span", { "aria-hidden": true }, label),
+    (0, import_react30.createElement)(ModelMenu, { bot, roster, actions, run: run2, wide: true, disabled: roster.readOnly })
+  );
+}
+function SharedDetailsModelMenu({ CatalogPicker, bot, roster, actions, run: run2, label }) {
+  const picker = useModelPicker({ bot, roster, actions, withEfforts: true });
+  const provider = routeOf(picker.current);
+  const current2 = picker.current ? {
+    provider,
+    model: picker.current.slice(provider.length + 1),
+    reasoningEffort: picker.picked
+  } : null;
+  const groups = (0, import_react30.useMemo)(() => groupModels(picker.models).map(([name, list]) => ({
+    id: routeOf(list[0].ref),
+    name,
+    models: list.map((model) => ({
+      id: model.ref.slice(model.ref.indexOf("/") + 1),
+      name: nameOf(model),
+      description: model.needsKey ? t("Needs an API key") : model.ref === roster.defaultModel ? t("Default") : void 0,
+      reasoning: model.ref === picker.current ? picker.reasoning ?? void 0 : model.reasoning
+    }))
+  })), [picker.models, picker.current, picker.reasoning, roster.defaultModel]);
+  return (0, import_react30.createElement)(CatalogPicker, {
+    groups,
+    current: current2,
+    label,
+    showEffort: true,
+    locked: Boolean(roster.readOnly),
+    status: picker.reading ? "loading" : "ready",
+    load: picker.opened,
+    manage: picker.manage ? { label: t("Models and providers…"), open: picker.manage } : void 0,
+    select: (selection) => {
+      const model = `${selection.provider}/${selection.model}`;
+      const patch = model === picker.current ? { effort: selection.reasoningEffort ?? null } : { model };
+      return run2(actions.updateBot(bot.id, patch));
+    }
+  });
+}
 function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact: compact2 = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, fallbackModel, unsetLabel, portalRef }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(wide ? 260 : 240, align);
   const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel });
@@ -69318,7 +69367,7 @@ var MODEL_MATCHERS = [
   ["seed", /(?<![a-z0-9])bytedance|(?<![a-z])seed[-_\s]?\d/i],
   ["xiaomi", /(?<![a-z0-9])(?:xiaomi|mimo(?:\d|(?![a-z])))|小米/i],
   ["stepfun", /(?<![a-z0-9])stepfun|阶跃|(^|[/:\s_-])step-[\d.]/i],
-  ["hunyuan", /(?<![a-z0-9])hunyuan|混元/i],
+  ["hunyuan", /(?<![a-z0-9])(?:hunyuan|hy[-_. ]?4(?![a-z0-9]))|混元/i],
   ["yi", /(?<![a-z0-9])(?:01[\s_-]?ai|lingyi)|零一万物|(^|[/:_\s-])yi-(?:\d|(?:large|medium|spark|lightning|vision|coder|vl)\b)/i],
   ["cohere", /(?<![a-z0-9])cohere(?![a-z0-9])|(?<![a-z0-9])command[-\s]?[ra](?:\d|(?![a-z]))/i],
   ["devin", /(?<![a-z0-9])(?:devin|cognition)(?![a-z0-9])|(^|[/:\s_-])swe-[\d.]/i],
@@ -82727,7 +82776,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, compact: 
       room2 && activeTab === "members" ? (0, import_react98.createElement)(GroupMembers, { room: room2, roster, actions, useWork, useComputer, run: run2 }) : null,
       bot && activeTab === "computer" ? (0, import_react98.createElement)(ComputerView, { bot, actions, hooks: { useComputer } }) : null,
       bot && compact2 && activeTab === "details" ? [
-        (0, import_react98.createElement)("div", { key: "model", className: "bt-drawer-current-model", "aria-label": t("Model") }, (0, import_react98.createElement)(ModelMenu, { bot, roster, actions, run: run2, wide: true })),
+        (0, import_react98.createElement)("div", { key: "model", className: "bt-drawer-current-model", "aria-label": t("Model") }, (0, import_react98.createElement)(DetailsModelMenu, { bot, roster, actions, run: run2 })),
         (0, import_react98.createElement)(RunStats, { key: "stats", bot, part, running, actions }),
         (0, import_react98.createElement)(ScheduleSummary, { key: "routines", bot, actions, roster }),
         (0, import_react98.createElement)(BotConnectors, { key: "connectors", bot, roster, actions, run: run2 })
@@ -89285,6 +89334,7 @@ function watchBotCompletions({ roster, sessions, statuses, unread, ui, onReconci
 // src/client/index.js
 var inject = ["sessions", "uiWorkspace", "uiConversation", "uiSession", "slots", "theme", "layout"];
 var WINDOWS = globalThis.navigator?.userAgentData?.platform === "Windows" || /^Win/u.test(globalThis.navigator?.platform ?? "");
+var ModelPickerBrand = (props) => ProviderLogo({ ...props, prefer: props.model === void 0 ? "provider" : "model" });
 function apply(ctx) {
   ctx.effect(() => ctx.uiConversation.events.register(scheduledReplyDefinition), "ds-bot: scheduled assistant replies");
   ctx.effect(() => ctx.uiConversation.events.register(assistantNativeReplyDefinition), "ds-bot: native assistant replies");
@@ -89311,6 +89361,19 @@ function apply(ctx) {
   }, "ds-bot: interface copy lifecycle");
   const sessionStatus = createSessionStatusSource(ctx);
   ctx.effect(() => () => sessionStatus.dispose(), "ds-bot: session status");
+  const modelPicker = createSource(null);
+  ctx.inject(["modelPickers"], (scope) => {
+    scope.effect(() => {
+      const service2 = scope.modelPickers;
+      if (typeof service2.registerBrand !== "function") return;
+      const release = service2.registerBrand(ModelPickerBrand);
+      modelPicker.set(() => service2.CatalogPicker);
+      return () => {
+        modelPicker.set(() => null);
+        release();
+      };
+    }, "ds-bot: shared model picker");
+  });
   const embedded = !globalThis.dsBotApp;
   const store = createTeamStore({ surfaceExtra: { plain: false, ...embedded ? { mode: "agent" } : {} } });
   const {
@@ -89807,6 +89870,7 @@ ${rules.join("\n")}` : rules.join("\n");
     ...nav.actions,
     ...updateCtrl.actions,
     ...browserCtrl.actions,
+    modelPicker,
     rabiWorkspace,
     rabiComputers: (endpoint, payload, signal) => call(endpoint, payload, signal),
     rabiConnection: (endpoint, payload, signal) => {

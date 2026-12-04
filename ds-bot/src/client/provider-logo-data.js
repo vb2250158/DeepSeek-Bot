@@ -21,7 +21,7 @@ const MODEL_MATCHERS = [
   ['seed', /(?<![a-z0-9])bytedance|(?<![a-z])seed[-_\s]?\d/i],
   ['xiaomi', /(?<![a-z0-9])(?:xiaomi|mimo(?:\d|(?![a-z])))|小米/i],
   ['stepfun', /(?<![a-z0-9])stepfun|阶跃|(^|[/:\s_-])step-[\d.]/i],
-  ['hunyuan', /(?<![a-z0-9])hunyuan|混元/i],
+  ['hunyuan', /(?<![a-z0-9])(?:hunyuan|hy[-_. ]?4(?![a-z0-9]))|混元/i],
   ['yi', /(?<![a-z0-9])(?:01[\s_-]?ai|lingyi)|零一万物|(^|[/:_\s-])yi-(?:\d|(?:large|medium|spark|lightning|vision|coder|vl)\b)/i],
   ['cohere', /(?<![a-z0-9])cohere(?![a-z0-9])|(?<![a-z0-9])command[-\s]?[ra](?:\d|(?![a-z]))/i],
   ['devin', /(?<![a-z0-9])(?:devin|cognition)(?![a-z0-9])|(^|[/:\s_-])swe-[\d.]/i],

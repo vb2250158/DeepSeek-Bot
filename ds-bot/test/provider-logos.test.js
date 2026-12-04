@@ -77,6 +77,7 @@ test('matchProviderId distinguishes provider-first (Providers page) vs model-fir
   assert.equal(matchProviderId({ provider: 'local-antigravity', model: 'default', prefer: 'model' }), 'antigravity')
   assert.equal(matchProviderId({ provider: 'local-cursor-cli', model: 'composer-1', prefer: 'model' }), 'cursor')
   assert.equal(matchProviderId({ provider: 'custom', model: 'hunyuan-turbos', prefer: 'model' }), 'hunyuan')
+  assert.equal(matchProviderId({ provider: 'local-workbuddy', model: 'hy4-flash', prefer: 'model' }), 'hunyuan')
   assert.equal(matchProviderId({ provider: 'custom', model: 'step-3.5-flash', prefer: 'model' }), 'stepfun')
   assert.equal(matchProviderId({ provider: 'custom', model: 'mimo-v2-flash', prefer: 'model' }), 'xiaomi')
   assert.equal(matchProviderId({ provider: 'custom', model: 'yi-lightning', prefer: 'model' }), 'yi')

@@ -205,6 +205,8 @@ In the standalone desktop app, you can use your ChatGPT plan for bot models with
 
 ## Features
 
+In DSH Web, Bot details use the shared two-column model picker when the Codex Model Selector plugin is available. The field shows the current model and reasoning effort. Browse providers in the left column and their models, with brand marks, in the right column.
+
 ### Browser remote (preview)
 
 Use the phone app's interface in a browser without installing it. On the computer, open **Settings → Connect → Phone**, enable phone access, show a pairing code, then choose **Open in a browser** or **Copy browser link**. You can also paste the pairing link into the web app. The browser pairs as another device over the existing end-to-end encrypted link; remove it from the computer's paired-device list to revoke access.

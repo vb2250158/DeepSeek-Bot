@@ -60,6 +60,7 @@ import { SECRET_CSS, SecretDock } from './secret-card.js'
 import { ConnectorDock, MailDock, CONNECTOR_CSS } from './connectors.js'
 import { CONNECTORS_PAGE_CSS } from './connectors-page.js'
 import { PROVIDERS_CSS } from './providers-page.js'
+import { ProviderLogo } from './provider-logos.js'
 import { LearningDock, LearningTurnTail, PendingLearning, LEARNING_CSS } from './learning-card.js'
 import { MODEL_CSS, ModelChoiceDock, DeepSeekSignIn } from './model-menu.js'
 import { AGENT_PRESET_CSS } from './agent-preset-menu.js'
@@ -114,6 +115,8 @@ export const inject = ['sessions', 'uiWorkspace', 'uiConversation', 'uiSession',
 
 const WINDOWS = globalThis.navigator?.userAgentData?.platform === 'Windows' || /^Win/u.test(globalThis.navigator?.platform ?? '')
 
+const ModelPickerBrand = props => ProviderLogo({ ...props, prefer: props.model === undefined ? 'provider' : 'model' })
+
 export function apply(ctx) {
   ctx.effect(() => ctx.uiConversation.events.register(scheduledReplyDefinition), 'ds-bot: scheduled assistant replies')
   ctx.effect(() => ctx.uiConversation.events.register(assistantNativeReplyDefinition), 'ds-bot: native assistant replies')
@@ -143,6 +146,16 @@ export function apply(ctx) {
   }, 'ds-bot: interface copy lifecycle')
   const sessionStatus = createSessionStatusSource(ctx)
   ctx.effect(() => () => sessionStatus.dispose(), 'ds-bot: session status')
+  const modelPicker = createSource(null)
+  ctx.inject(['modelPickers'], (scope) => {
+    scope.effect(() => {
+      const service = scope.modelPickers
+      if (typeof service.registerBrand !== 'function') return
+      const release = service.registerBrand(ModelPickerBrand)
+      modelPicker.set(() => service.CatalogPicker)
+      return () => { modelPicker.set(() => null); release() }
+    }, 'ds-bot: shared model picker')
+  })
   // Bot mode paints the whole team surface; Agent mode withdraws every slot and
   // style so the shell's own interface returns. `plain` stays false until a Bot-mode
   // view hosts a plain session, which drops only the conversation replacements.
@@ -663,6 +676,7 @@ export function apply(ctx) {
     ...nav.actions,
     ...updateCtrl.actions,
     ...browserCtrl.actions,
+    modelPicker,
     rabiWorkspace,
     rabiComputers: (endpoint, payload, signal) => call(endpoint, payload, signal),
     rabiConnection: (endpoint, payload, signal) => {

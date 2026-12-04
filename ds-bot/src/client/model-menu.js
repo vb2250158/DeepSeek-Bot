@@ -1,4 +1,4 @@
-import { createElement as h, Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { currentPart } from './text.js'
 import { CheckIcon, SlidersIcon } from './icons.js'
@@ -582,6 +582,46 @@ const modelMenuLabel = bot => t('Model for {name}', { name: bot.name })
 // `withEfforts: false` keeps the Thinking level out, for a pick that has no level of its own.
 export function ModelMenu(props) {
   return props.inline ? h(InlineModelMenu, props) : h(PopupModelMenu, props)
+}
+
+const noPicker = () => null
+const noPickerSubscription = () => () => {}
+
+export function DetailsModelMenu({ bot, roster, actions, run }) {
+  const source = actions.modelPicker
+  const CatalogPicker = useSyncExternalStore(source?.subscribe ?? noPickerSubscription, source?.getSnapshot ?? noPicker)
+  const label = t('Model: {model}', { model: '' }).trim()
+  if (CatalogPicker) return h(SharedDetailsModelMenu, { CatalogPicker, bot, roster, actions, run, label })
+  return h(Fragment, null,
+    h('span', { 'aria-hidden': true }, label),
+    h(ModelMenu, { bot, roster, actions, run, wide: true, disabled: roster.readOnly }))
+}
+
+function SharedDetailsModelMenu({ CatalogPicker, bot, roster, actions, run, label }) {
+  const picker = useModelPicker({ bot, roster, actions, withEfforts: true })
+  const provider = routeOf(picker.current)
+  const current = picker.current ? {
+    provider, model: picker.current.slice(provider.length + 1), reasoningEffort: picker.picked,
+  } : null
+  const groups = useMemo(() => groupModels(picker.models).map(([name, list]) => ({
+    id: routeOf(list[0].ref), name,
+    models: list.map(model => ({
+      id: model.ref.slice(model.ref.indexOf('/') + 1),
+      name: nameOf(model),
+      description: model.needsKey ? t('Needs an API key') : model.ref === roster.defaultModel ? t('Default') : undefined,
+      reasoning: model.ref === picker.current ? picker.reasoning ?? undefined : model.reasoning,
+    })),
+  })), [picker.models, picker.current, picker.reasoning, roster.defaultModel])
+  return h(CatalogPicker, {
+    groups, current, label, showEffort: true, locked: Boolean(roster.readOnly),
+    status: picker.reading ? 'loading' : 'ready', load: picker.opened,
+    manage: picker.manage ? { label: t('Models and providers…'), open: picker.manage } : undefined,
+    select: selection => {
+      const model = `${selection.provider}/${selection.model}`
+      const patch = model === picker.current ? { effort: selection.reasoningEffort ?? null } : { model }
+      return run(actions.updateBot(bot.id, patch))
+    },
+  })
 }
 
 // A Thinking section at the foot of the menu lists the levels of the shown model when it has them.
