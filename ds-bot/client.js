@@ -87,6 +87,7 @@ var init_zh = __esm({
       "This operation needs confirmation. Retry the original request.": "正在核对这次操作，请重试原请求",
       "Current rule in Rabi. Review before saving your edits.": "Rabi 当前规则如下，请核对后再保存修改",
       "Some Rabi schedules could not be read. Check them in Rabi.": "部分 Rabi 定时任务读取失败，请在 Rabi 检查",
+      "Managed in Rabi": "在 Rabi 中管理",
       "No DSH tasks yet.": "暂无 DSH 本地任务。",
       "User": "用户",
       "View run history": "查看本轮执行记录",
@@ -41650,6 +41651,17 @@ function RabiScheduleRow({ task, bot, actions, onView, onEdit, summary, readOnly
     else status = t(requested ? "Resuming task…" : "Pausing task…");
   } else if (toggleFailed) status = t(error.enabled ? "Could not resume task" : "Could not pause task");
   else status = nextText(task);
+  if (task.inheritedPrimary) return (0, import_react14.createElement)(
+    "div",
+    { className: summary ? "bt-task-line" : "bt-set-row bt-task bt-rabi-task-row" },
+    (0, import_react14.createElement)(ClockIcon),
+    (0, import_react14.createElement)(
+      "div",
+      { className: "bt-rabi-task-main" },
+      (0, import_react14.createElement)("span", { className: "bt-task-title" }, task.title),
+      (0, import_react14.createElement)("span", { className: "bt-set-hint" }, timingText(task), " · ", status, " · ", t("Managed in Rabi"))
+    )
+  );
   return (0, import_react14.createElement)(
     "div",
     { className: "bt-rabi-task" },

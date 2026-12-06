@@ -37,7 +37,7 @@ function fixture({ home, state = { bots: {}, rooms: {} }, installed = true, conf
       for (const [key, response] of responses) {
         if (!key.endsWith('/configuration')) continue
         const roleId = response.data?.roleId
-        for (const rule of response.data?.config?.automationRules ?? []) if (rule?.trigger?.type === 'schedule') items.push({ id: Buffer.from(JSON.stringify([roleId, rule.id])).toString('base64url'), sourceRoleId: roleId, rawRuleId: rule.id, rule })
+        for (const rule of response.data?.config?.automationRules ?? []) if (rule?.trigger?.type === 'schedule' && rule.action?.target?.kind === 'ds_bot') items.push({ id: Buffer.from(JSON.stringify([roleId, rule.id])).toString('base64url'), sourceRoleId: roleId, rawRuleId: rule.id, rule })
       }
       return { isError: false, value: { ok: true, body: JSON.stringify({ data: { botScopeId: 'scope', botId: 'bot', revision: 'catalog', items, warnings: [], nextCursor: null } }) } }
     }
@@ -125,6 +125,41 @@ test('missing or mismatched Rabi schedule configuration is an error instead of a
     f.responses.set('/api/roles/fixture/configuration', { data })
     await assert.rejects(f.call('rabi-schedule-read', { botId: 'bot', sourceRoleId: 'fixture' }), /invalid automation list/)
   }
+})
+
+test('a linked Bot can read schedules routed through its own primary recipient without remapping them', async () => {
+  const f = fixture({ state: { bots: { bot: { id: 'bot', rabiPersona: { roleId: 'fixture' } } }, rooms: {} }, bindings: new Map([['bot', 'fixture']]) })
+  const target = { kind: 'ds_bot', agentAdapter: 'dsh', agentTargetId: 'local:dsh', dshBaseUrl: 'http://127.0.0.1:6328', botScopeId: 'scope', botId: 'bot' }
+  const rule = { id: 'daily-primary', trigger: { type: 'schedule', schedule: { type: 'daily_time', timeOfDay: '09:00' } },
+    action: { type: 'deliver_agent', target: { kind: 'recipient', recipientId: 'primary' } } }
+  const config = { roleId: 'fixture', routes: [{ id: 'own-route', primaryScheduleBot: target },
+    { id: 'other-route', primaryScheduleBot: { ...target, botId: 'another-bot' } }],
+  config: { automationRules: [rule, { ...rule, id: 'other', sourceRouteIds: ['other-route'] }] } }
+  f.responses.set('/api/roles/fixture/configuration', { data: config })
+  const view = await f.call('rabi-bot-view', { botId: 'bot', resource: 'schedules' })
+  assert.deepEqual(view.items.map(item => [item.rawRuleId, item.editable, item.inheritedPrimary]), [['daily-primary', false, true]])
+  assert.equal(view.total, 1)
+  const detail = await f.call('rabi-schedule-read', { botId: 'bot', sourceRoleId: 'fixture', id: rule.id })
+  assert.equal(detail.items[0].inheritedPrimary, true)
+  assert.deepEqual(rule.action.target, { kind: 'recipient', recipientId: 'primary' })
+  assert.ok(f.requests.every(request => request.method === 'GET'))
+})
+
+test('a projected Rabi avatar is read from its prepared DSH attachment', async () => {
+  const f = fixture({ state: { bots: { bot: { id: 'bot', rabiPersona: { roleId: 'fixture' } } }, rooms: {} } })
+  const attachment = { attachmentId: 'avatar-image', mediaType: 'image/png', bytes: 12, width: 1, height: 1 }
+  const execute = f.ctx.tools.execute
+  f.ctx.tools.execute = async input => input.arguments.path.endsWith('/avatar')
+    ? { isError: false, value: { ok: true, body: '{"contentType":"image/png"}', media: [{ type: 'image', status: 'prepared', attachment }] } }
+    : execute(input)
+  const get = f.ctx.get
+  f.ctx.get = name => name === 'attachments' ? { readImage: async ref => {
+    assert.equal(ref, attachment)
+    return { ref, data: Buffer.from('avatar-bytes') }
+  } } : get(name)
+  const avatar = await f.rt.rabiAvatar('bot')
+  assert.equal(avatar.contentType, 'image/png')
+  assert.equal(avatar.bytes.toString(), 'avatar-bytes')
 })
 
 test('persona catalog returns only names and verified Bot links', async () => {

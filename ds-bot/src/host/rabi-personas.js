@@ -62,7 +62,14 @@ export function install(rt) {
   // Bot table. Both the avatar route and the bound Bot resolve to the same
   // persona id, so both display paths share the role image cache.
   const roleAvatar = async (roleId, signal) => {
-    const image = await client.json(`/api/roles/${segment(roleId)}/avatar`, 'GET', undefined, signal)
+    const receipt = await client.request(`/api/roles/${segment(roleId)}/avatar`, 'GET', undefined, signal)
+    const image = JSON.parse(receipt.body)
+    const prepared = receipt.media?.find(item => item.type === 'image' && item.status === 'prepared' && item.attachment)
+    if (!image?.contentBase64 && prepared) {
+      const stored = await ctx.get?.('attachments')?.readImage(prepared.attachment, signal)
+      if (stored) return rabiAvatarImage({ contentType: stored.ref.mediaType, contentBase64: Buffer.from(stored.data).toString('base64') })
+    }
+    if (!image?.contentBase64) rt.warn('ds-bot: cannot display the Rabi avatar: %s', receipt.media?.[0]?.reason ?? receipt.mediaErrors?.[0]?.code ?? 'image attachment unavailable')
     return rabiAvatarImage(image)
   }
   const avatars = createRabiAvatarCache({ home: rt.home, fetchImage: roleAvatar, signal: shutdown.signal, warn: rt.warn })
@@ -178,17 +185,25 @@ export function install(rt) {
   const connectionOf = target => JSON.stringify([target?.dshBaseUrl ?? null, target?.instanceBinding?.ownerDeviceId ?? null, target?.instanceBinding?.instanceId ?? null, target?.instanceBinding?.agentId ?? null])
   const sameTarget = (actual, target) => actual?.kind === 'ds_bot' && actual.agentAdapter === 'dsh' && actual.agentTargetId === target.agentTargetId && actual.botScopeId === target.botScopeId && actual.botId === target.botId && connectionOf(actual) === connectionOf(target)
   const scheduleId = (roleId, rawRuleId) => Buffer.from(JSON.stringify([roleId, rawRuleId])).toString('base64url')
-  const scheduleView = (roleId, data, target) => {
+  const scheduleView = (roleId, data, target, includePrimary = false) => {
     const items = [], warnings = [], ids = new Set()
+    const primaryRoutes = includePrimary && !data.archivedAt
+      ? (data.routes ?? []).filter(route => sameTarget(route.primaryScheduleBot, target))
+      : []
     for (const [index, rule] of data.config.automationRules.entries()) {
-      if (rule?.trigger?.type !== 'schedule' || !sameTarget(rule.action?.target, target)) continue
+      if (rule?.trigger?.type !== 'schedule') continue
+      const assigned = rule.action?.target
+      const inherited = rule.action?.type === 'deliver_agent' && assigned?.kind === 'recipient' && assigned.recipientId === 'primary'
+        && primaryRoutes.some(route => !rule.sourceRouteIds?.length || rule.sourceRouteIds.includes(route.id))
+      if (!inherited && !sameTarget(assigned, target)) continue
       const schedule = rule.trigger.schedule
       if (typeof rule.id !== 'string' || !rule.id || ids.has(rule.id) || !validSchedule(schedule)) { warnings.push(index); continue }
       ids.add(rule.id)
       const enabled = rule.enabled !== false && schedule.enabled !== false
       items.push({ id: scheduleId(roleId, rule.id), rawRuleId: rule.id, sourceRoleId: roleId, sourceRevision: data.revision, source: 'rabi', title: typeof rule.name === 'string' && rule.name ? rule.name : rule.id,
         status: enabled ? 'active' : 'paused', enabled, kind: 'rabi', actionType: rule.action?.type,
-        message: typeof rule.action?.message === 'string' ? rule.action.message : '', template: typeof rule.action?.template === 'string' ? rule.action.template : '', editable: ['deliver_agent', 'run_script'].includes(rule.action?.type),
+        message: typeof rule.action?.message === 'string' ? rule.action.message : '', template: typeof rule.action?.template === 'string' ? rule.action.template : '',
+        editable: !inherited && ['deliver_agent', 'run_script'].includes(rule.action?.type), ...(inherited ? { inheritedPrimary: true } : {}),
         schedule: { type: schedule.type, intervalSeconds: schedule.intervalSeconds, timeOfDay: schedule.timeOfDay,
           ...(schedule.type === 'daily_time' && Object.hasOwn(schedule, 'timeOfDays') ? { timeOfDays: rabiDailyTimes(schedule) } : {}),
           onceAt: schedule.onceAt, windowStartTime: schedule.windowStartTime, windowEndTime: schedule.windowEndTime } })
@@ -206,14 +221,33 @@ export function install(rt) {
       const view = scheduleView(entry.sourceRoleId, { config: { automationRules: [entry.rule] } }, target)
       items.push(...view.items); warnings.push(...view.warnings)
     }
-    return { roleId: '', target, revision: data.revision, items, warnings, nextCursor: data.nextCursor ?? null, total: data.total }
+    const roleId = roleOf(rt.botOf(body.botId))
+    let inherited = []
+    if (roleId) {
+      try {
+        if ((await binding(body.botId, signal))?.roleId === roleId) {
+          const config = await configuration(roleId, `/api/roles/${segment(roleId)}`, signal)
+          const rules = config.config.automationRules.filter(rule => rule?.action?.target?.kind === 'recipient')
+          const view = scheduleView(roleId, { ...config, config: { automationRules: rules } }, target, true)
+          inherited = view.items
+          warnings.push(...view.warnings)
+        }
+      } catch {
+        signal.throwIfAborted()
+        warnings.push({ roleId, code: 'RABI_PRIMARY_SCHEDULES_UNAVAILABLE' })
+      }
+    }
+    if (!body.cursor) items.push(...inherited)
+    return { roleId: '', target, revision: data.revision, items, warnings, nextCursor: data.nextCursor ?? null,
+      total: (data.total ?? data.items.length) + inherited.length }
   }
   const readSchedule = async (body, signal) => {
     const target = await selfScheduleTarget(body.botId, signal)
     if (!body.sourceRoleId) return { roleId: '', target, roles: await catalog(signal) }
     segment(body.sourceRoleId)
     const data = await configuration(body.sourceRoleId, `/api/roles/${segment(body.sourceRoleId)}`, signal)
-    const view = scheduleView(body.sourceRoleId, data, target)
+    const includePrimary = roleOf(rt.botOf(body.botId)) === body.sourceRoleId && (await binding(body.botId, signal))?.roleId === body.sourceRoleId
+    const view = scheduleView(body.sourceRoleId, data, target, includePrimary)
     if (body.id !== undefined && !view.items.some(item => item.rawRuleId === body.id)) refuse('This rule does not deliver to this DS Bot', 'bot/rabi-binding-conflict')
     return view
   }

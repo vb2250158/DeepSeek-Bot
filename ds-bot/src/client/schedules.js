@@ -467,6 +467,10 @@ export function RabiScheduleRow({ task, bot, actions, onView, onEdit, summary, r
     else status = t(requested ? 'Resuming task…' : 'Pausing task…')
   } else if (toggleFailed) status = t(error.enabled ? 'Could not resume task' : 'Could not pause task')
   else status = nextText(task)
+  if (task.inheritedPrimary) return h('div', { className: summary ? 'bt-task-line' : 'bt-set-row bt-task bt-rabi-task-row' },
+    h(ClockIcon), h('div', { className: 'bt-rabi-task-main' },
+      h('span', { className: 'bt-task-title' }, task.title),
+      h('span', { className: 'bt-set-hint' }, timingText(task), ' · ', status, ' · ', t('Managed in Rabi'))))
   return h('div', { className: 'bt-rabi-task' },
     h('div', { className: summary ? 'bt-task-line' : 'bt-set-row bt-task bt-rabi-task-row' },
       h(ClockIcon),
