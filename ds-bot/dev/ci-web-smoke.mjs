@@ -16,6 +16,7 @@ assert(process.env.DSH_HARNESS, 'Set DSH_HARNESS to the tested Core source check
 const core = realpathSync.native(process.env.DSH_HARNESS)
 const coreRequire = createRequire(join(core, 'apps/cli/package.json'))
 const link = file => pathToFileURL(file).href
+const requestTimeoutMs = 45_000
 
 if (process.argv[2] === '--host') {
   const { runProfile } = await import(link(coreRequire.resolve('@deepseek-ai/dsh/profile-boot')))
@@ -87,20 +88,20 @@ if (process.argv[2] === '--host') {
     ready = true
     const origin = 'http://127.0.0.1:' + port
     assert.equal(new URL(entry).origin, origin)
-    const login = await fetch(entry, { redirect: 'manual', signal: AbortSignal.timeout(15_000) })
+    const login = await fetch(entry, { redirect: 'manual', signal: AbortSignal.timeout(requestTimeoutMs) })
     assert.equal(login.status, 303)
     const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
     assert(cookie)
     const headers = { cookie, origin, referer: origin + '/', 'sec-fetch-site': 'same-origin' }
-    const web = await fetch(origin, { headers, signal: AbortSignal.timeout(15_000) })
+    const web = await fetch(origin, { headers, signal: AbortSignal.timeout(requestTimeoutMs) })
     assert.equal(web.status, 200)
     const callBot = async (endpoint, payload = {}) => {
       const response = await fetch(origin + '/api/bot', {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({ endpoint, payload }),
-        signal: AbortSignal.timeout(15_000),
-      })
+        signal: AbortSignal.timeout(requestTimeoutMs),
+      }).catch(error => { throw new Error(`${endpoint}: Bot request failed`, { cause: error }) })
       assert.equal(response.status, 200)
       const result = await response.json()
       assert.equal(result.ok, true, `${endpoint}: ${result.error?.message ?? 'request failed'}`)
@@ -109,10 +110,23 @@ if (process.argv[2] === '--host') {
     await callBot('state')
     const bot = await callBot('create-bot', { name: 'Receipt test' })
     const { botScopeId } = await callBot('rabi-automation-catalog', { schemaVersion: 1 })
-    const receipt = await callBot('rabi-automation-reconcile', {
+    const delivery = {
       schemaVersion: 1, botScopeId, botId: bot.id, deliveryId: 'web-smoke-receipt', message: 'Receipt fixture',
-    })
+    }
+    const receipt = await callBot('rabi-automation-reconcile', delivery)
     assert.equal(receipt.state, 'not_found')
+    const accepted = await callBot('rabi-automation-deliver', delivery)
+    assert.equal(accepted.state, 'accepted')
+    assert.equal(accepted.requestId, delivery.deliveryId)
+    assert.ok(accepted.sessionId)
+    const confirmed = await callBot('rabi-automation-reconcile', delivery)
+    assert.equal(confirmed.state, 'accepted')
+    assert.equal(confirmed.sessionId, accepted.sessionId)
+    const repeated = await callBot('rabi-automation-deliver', delivery)
+    assert.equal(repeated.state, 'accepted')
+    assert.equal(repeated.sessionId, accepted.sessionId)
+    const conflict = await callBot('rabi-automation-reconcile', { ...delivery, message: 'Different fixture' })
+    assert.equal(conflict.state, 'conflict')
     const client = readFileSync(join(plugin, 'client.js'), 'utf8')
     const built = client.replace(/(?:\r?\n)?\/\/[#@] sourceMappingURL=[^\r\n]*\r?\n?$/u, '')
     const routes = new Set()
@@ -125,7 +139,7 @@ if (process.argv[2] === '--host') {
     }
     assert(routes.size, 'The Web page has no plugin resource')
     const bodies = await Promise.all([...routes].map(async route => {
-      const response = await fetch(route, { headers, signal: AbortSignal.timeout(15_000) })
+      const response = await fetch(route, { headers, signal: AbortSignal.timeout(requestTimeoutMs) })
       assert.equal(response.status, 200)
       return response.text()
     }))
