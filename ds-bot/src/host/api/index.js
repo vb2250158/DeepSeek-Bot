@@ -41,6 +41,7 @@ export function install(rt) {
   let boundPort = null
   let lastError = null
   let startedAt = null
+  let disposed = false
   let lifecycle = Promise.resolve()
 
   function removeOwnEndpointFile() {
@@ -157,7 +158,7 @@ export function install(rt) {
       nextServer.once('listening', onListening)
       nextServer.listen(port, host)
     })
-    if (rt.readOnly?.() !== undefined) {
+    if (disposed || rt.readOnly?.() !== undefined) {
       await new Promise((resolve) => {
         try {
           nextServer.closeAllConnections?.()
@@ -180,7 +181,9 @@ export function install(rt) {
   }
 
   function reconcile() {
+    if (disposed) return lifecycle
     lifecycle = lifecycle.then(async () => {
+      if (disposed) return
       const cfg = auth.reloadConfig()
       const readOnly = rt.readOnly?.() !== undefined
       if (!cfg.enabled || readOnly) {
@@ -273,8 +276,11 @@ export function install(rt) {
   ctx.effect(() => {
     void rt.load().then(() => reconcile(), () => {})
     return async () => {
+      disposed = true
       process.removeListener('exit', onProcessExit)
       runs.dispose()
+      // An admitted bind settles before closing the published listener.
+      await lifecycle
       // Stop accepting/serving first so closing SSE streams emit their final
       // audit entries, then drain upload temp-file cleanup and pending
       // audit/usage writes before the host tears down.

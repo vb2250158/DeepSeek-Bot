@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -8,6 +9,9 @@ import { createRuntime } from '../index.js'
 import { RelayTransport, RpcClient, SecureTransport, deviceIdFor, generateKeyPair, parsePairingUri, randomToken } from '../link.js'
 import { startRelayServer } from '../../link/server/server.ts'
 import { fakeAttachments, fakeContext } from './fake-ctx.js'
+
+// This budget covers fixture startup, state I/O, and listener teardown on Windows.
+const GROUP_RUN_FIXTURE_TIMEOUT_MS = 30_000
 
 function createHarness(initialState, { onPrompt, onUpload } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-extapi-'))
@@ -213,6 +217,36 @@ function createHarness(initialState, { onPrompt, onUpload } = {}) {
 
   return { home, ctx, rt, prompted, uploads, emitSessionEvent, emitStream, triggerApproval, agents, ensureSession, stop }
 }
+
+test('disposing the API waits for an in-progress bind to close', { timeout: 10_000 }, async t => {
+  const h = createHarness()
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const listen = Server.prototype.listen
+  let ownedServer
+  let startup
+  t.after(async () => {
+    release.resolve()
+    await startup?.catch(() => {})
+    if (ownedServer?.listening) await new Promise(resolve => ownedServer.close(resolve))
+    await h.stop()
+  })
+  await h.rt.load()
+  t.mock.method(Server.prototype, 'listen', function (...args) {
+    ownedServer = this
+    entered.resolve()
+    void release.promise.then(() => listen.apply(this, args))
+    return this
+  })
+  startup = h.rt.apiEndpoint('api-set', { enabled: true, port: 0 })
+  await entered.promise
+  const disposal = h.ctx.dispose()
+  release.resolve()
+  await Promise.all([startup, disposal])
+  await h.rt.apiReconcile()
+  assert.equal(ownedServer.listening, false)
+  assert.equal(h.rt.apiView().status, 'off')
+})
 
 test('REST avatar mutations return validation errors as 400 and retain internal failures as 500', async t => {
   const h = createHarness()
@@ -2345,7 +2379,7 @@ test('a late error of a historical member Session never fails the active group r
   assert.equal((h.rt.roomInbox.get('r1') ?? []).length, 0)
 })
 
-test('a group run relayed through run_code\'s programmatic dispatch is not failed by the orchestrator error after it', { timeout: 10_000 }, async (t) => {
+test('a group run relayed through run_code\'s programmatic dispatch is not failed by the orchestrator error after it', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async (t) => {
   // Regression for the PTC relay blind spot: when the orchestrator relays inside
   // `run_code` (programmatic tool calling), the session log carries
   // `tool/ptc-dispatch-start` / `tool/ptc-dispatch` for `group_relay` — never a direct
@@ -2354,6 +2388,7 @@ test('a group run relayed through run_code\'s programmatic dispatch is not faile
   // member work falsely failed the Run pre-relay. The run must treat the PTC dispatch
   // — and independently, the consumed inbox post and the live round — as proof the
   // prompt already reached the pipeline, and settle with the round's replies.
+  const relayFinished = Promise.withResolvers()
   const h = createHarness(undefined, {
     async onPrompt({ sessionId, rt, emitSessionEvent, nextSeq }) {
       const room = rt.roomOf(sessionId)
@@ -2373,6 +2408,7 @@ test('a group run relayed through run_code\'s programmatic dispatch is not faile
         type: 'turn/end', seq: nextSeq(), time: Date.now(),
         data: { turn: 1, reason: { kind: 'error', error: { code: 'SERVER', message: 'run_code blew up after relaying' } } },
       })
+      relayFinished.resolve()
     },
   })
   t.after(h.stop)
@@ -2396,11 +2432,11 @@ test('a group run relayed through run_code\'s programmatic dispatch is not faile
   })
   assert.equal(firstRes.status, 202)
   const first = await firstRes.json()
+  await relayFinished.promise
   // The PTC relay consumed the prompt: the inbox is empty and the round is open —
   // but the orchestrator turn ended in error. Before the fix the Run already read
   // `failed` here; now it must keep tracking the round.
   assert.equal((h.rt.roomInbox.get('r1') ?? []).length, 0, 'the relay drained the prompt')
-  await delay(80)
   const mid = await getRun(first.runId)
   assert.notEqual(mid.status, 'failed', JSON.stringify(mid))
   assert.ok(mid.status === 'running' || mid.status === 'completed', JSON.stringify(mid))
@@ -2415,12 +2451,12 @@ test('a group run relayed through run_code\'s programmatic dispatch is not faile
   assert.ok(settled.output.text.length > 0, 'the round\'s replies are the Run\'s output')
 })
 
-test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail new run, and failed PTC/direct group_relay fails run even on normal turn/end', { timeout: 10_000 }, async (t) => {
+test('group runs attribute errors to the admitted part and relay attempt', async (t) => {
   // 1a. P1-1 (same-ms pre-admission): Enable the API listener BEFORE the old part's
   //     turn/start and pin Date.now so both the old turn/start and prompt admission
   //     share the exact same millisecond. Monotonic event sequencing + successor check
   //     must keep the old turn out of the new run's error attribution.
-  {
+  await t.test('ignores a historical turn started before admission in the same millisecond', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
     const origDateNow = Date.now
     const sameMs = origDateNow()
     let pinClock = false
@@ -2468,15 +2504,15 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
       await delay(15)
     }
     assert.equal(settled.status, 'completed', JSON.stringify(settled))
-  }
+  })
 
   // 1b. R3 P1-1 (post-admission independent turn on historical orchestrator part):
   //     A historical part already in `room.parts` BEFORE admission starts an independent
   //     turn AFTER `admittedSeq` and errors while the current orchestrator turn is still
   //     live. Because `r1-old-part` is NOT a successor of `r1`, the Run must NOT fail and
   //     its prompt must stay in `roomInbox` until `r1` relays it.
-  {
-    let finishCurrentTurn
+  await t.test('ignores a historical part error that arrives after admission', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
+    const promptArrived = Promise.withResolvers()
     let relayFinished = false
     let inboxCountBeforeRelay = -1
     const h = createHarness(undefined, {
@@ -2489,14 +2525,14 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
           type: 'turn/end', seq: nextSeq(), time: Date.now(),
           data: { turn: 10, reason: { kind: 'error', error: { code: 'SERVER', message: 'unrelated historical part error' } } },
         })
-        finishCurrentTurn = async () => {
+        promptArrived.resolve(async () => {
           inboxCountBeforeRelay = (rt.roomInbox.get('r1') ?? []).length
           const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
           const agent = h.agents.get(sessionId) ?? (h.ensureSession(sessionId), h.agents.get(sessionId))
           await relay.execute({ roundId: 'round-hist-post' }, { agent, callId: 'c_hist_post', concludeTurn: () => {} })
           relayFinished = true
           emitSessionEvent(sessionId, { type: 'turn/end', seq: nextSeq(), time: Date.now(), data: { turn: 1, reason: { kind: 'completed' } } })
-        }
+        })
       },
     })
     t.after(h.stop)
@@ -2513,7 +2549,7 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     })
     assert.equal(res.status, 202)
     const { runId } = await res.json()
-    await delay(40)
+    const finishCurrentTurn = await promptArrived.promise
     const mid = await fetch(`${view.baseUrl}/v1/runs/${runId}`, { headers }).then(r => r.json())
     assert.equal(mid.status, 'running', JSON.stringify(mid))
     await finishCurrentTurn()
@@ -2526,12 +2562,12 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     }
     assert.equal(relayFinished, true)
     assert.equal(settled.status, 'completed', JSON.stringify(settled))
-  }
+  })
 
   // 2a. R2 P1-2: A failed PTC `group_relay` dispatch (start + error result, inbox post still
   //     unconsumed) followed by an orchestrator turn error MUST fail the run with the error
   //     and withdraw the orphaned inbox post — never report false `completed`.
-  {
+  await t.test('withdraws the prompt when a PTC relay and its turn fail', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
     const h = createHarness(undefined, {
       async onPrompt({ sessionId, rt, emitSessionEvent, nextSeq }) {
         const room = rt.roomOf(sessionId)
@@ -2563,12 +2599,12 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     assert.equal(settled.status, 'failed', JSON.stringify(settled))
     assert.match(String(settled.error?.message ?? ''), /orchestrator failed after failed ptc relay/)
     assert.equal((h.rt.roomInbox.get('r1') ?? []).length, 0, 'orphaned prompt must be withdrawn')
-  }
+  })
 
   // 2b. R3 P1-2: A failed PTC `group_relay` dispatch followed by a NORMAL `turn/end`
   //     (no turn error, prompt still unconsumed in inbox) MUST settle as `failed` with
   //     the relay error — never report false `completed` with empty output.
-  {
+  await t.test('fails the API run when its PTC relay fails despite normal turn end', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
     const h = createHarness(undefined, {
       async onPrompt({ sessionId, rt, emitSessionEvent, nextSeq }) {
         const room = rt.roomOf(sessionId)
@@ -2600,14 +2636,14 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     assert.equal(settled.status, 'failed', JSON.stringify(settled))
     assert.match(String(settled.error?.message ?? ''), /relay refused by policy/)
     assert.equal((h.rt.roomInbox.get('r1') ?? []).length, 0, 'undelivered prompt must be withdrawn on failure')
-  }
+  })
 
   // 3. R4/R5/R6 P1-1: Consecutive part switches (`r1` -> `r1-part2` -> `r1-part3`) while the
   //    intermediate part `r1-part2` still has a live turn. `syncScopedTools()` triggered by
   //    saving the rotation must KEEP `group_relay` registered on `r1-part2`'s real tool
   //    registry until `turn/end`, so dispatching `group_relay` through the registry succeeds
   //    (no `UNKNOWN_TOOL`), drains `roomInbox`, and logs the delivered prompt.
-  {
+  await t.test('retains correct run ownership across successive part switches', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
     let finishIntermediateTurn
     let inboxBeforeIntermediateRelay = -1
     let relayResultJson
@@ -2697,12 +2733,12 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     }
     assert.equal(settled.status, 'completed', JSON.stringify(settled))
     assert.ok(h.rt.roomOf('r1').log.some(line => line.who === 'User' && String(line.text ?? '').includes('Consecutive switch test')), 'delivered prompt must appear in room.log')
-  }
+  })
 
   // 3b. R5 P1-1: If `group_relay` returns a JSON `{ "error": "..." }` payload without
   //     setting `isError: true` and leaves the prompt unconsumed in `rt.roomInbox`,
   //     normal `turn/end(completed)` MUST still settle as `failed` with that error.
-  {
+  await t.test('fails the run on a JSON error returned by relay', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
     const h = createHarness(undefined, {
       async onPrompt({ sessionId, rt, emitSessionEvent, nextSeq }) {
         const room = rt.roomOf(sessionId)
@@ -2733,12 +2769,12 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     assert.equal(settled.status, 'failed', JSON.stringify(settled))
     assert.match(String(settled.error?.message ?? ''), /Not a group chat/)
     assert.equal((h.rt.roomInbox.get('r1') ?? []).length, 0)
-  }
+  })
 
   // 4. R4 P1-2: Outer `run_code` fails BEFORE issuing any `group_relay` sub-call, leaving
   //    only an outer failing `tool/result` followed by normal `turn/end(completed)`.
   //    Must settle as `failed` with the run_code error and withdraw the undelivered prompt.
-  {
+  await t.test('fails the run when run_code exits before relay', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
     const h = createHarness(undefined, {
       async onPrompt({ sessionId, rt, emitSessionEvent, nextSeq }) {
         const room = rt.roomOf(sessionId)
@@ -2772,12 +2808,12 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     assert.equal(settled.status, 'failed', JSON.stringify(settled))
     assert.match(String(settled.error?.message ?? ''), /ReferenceError in program before relay/)
     assert.equal((h.rt.roomInbox.get('r1') ?? []).length, 0)
-  }
+  })
 
   // 5. R4 P2: Direct `group_relay` failure preserves SDK `error.reason` (matched via
   //    `message.source.callId`), AND a same-turn retry that succeeds clears `relayFailure`
   //    and settles `completed`.
-  {
+  await t.test('reports a direct relay error and accepts a successful same-turn retry', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async t => {
     const h = createHarness(undefined, {
       async onPrompt({ sessionId, text, rt, emitSessionEvent, nextSeq }) {
         const room = rt.roomOf(sessionId)
@@ -2829,7 +2865,7 @@ test('R2/R3 P1-1 & P1-2: historical-part pre/post-admission errors never fail ne
     })
     const retriedRun = await poll((await retryRes.json()).runId)
     assert.equal(retriedRun.status, 'completed', JSON.stringify(retriedRun))
-  }
+  })
 })
 
 test('a stored run.error carrying host paths is sanitized on the REST and MCP wire end to end', async (t) => {
