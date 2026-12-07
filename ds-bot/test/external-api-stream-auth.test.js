@@ -434,14 +434,17 @@ test('a token reload cannot hold a read handle across synchronous revocation', a
 
 test('in-flight waitForRun aborts immediately on token revoke, scope shrink, privacy flip, or client disconnect', async t => {
   const { bots, auth, counter, runs, routes, openai, mcp, sessionListeners } = longWaitHarness(t)
+  const waitForSubscription = () => t.waitFor(
+    () => assert.equal(counter.live(), 1, 'waitForRun subscribed to onTokenChange'),
+    { interval: 5, timeout: 5_000 },
+  )
 
   // 1. REST sendToBot(wait: 30) interrupted immediately by token revocation.
   const tok1 = auth.createToken({ name: 'RestWait', scopes: ['read', 'message'], targetScope: 'all_public' })
   const p1 = (await auth.authenticate({ headers: { host: 'localhost', authorization: `Bearer ${tok1.token}` }, socket: { remoteAddress: 'local' } })).token
-  const restStart = performance.now()
   const restWait = routes.service.sendToBot(p1, 'b1', { text: 'long task', wait: 30 })
-  await new Promise(resolve => setTimeout(resolve, 20))
-  assert.equal(counter.live(), 1, 'waitForRun subscribed to onTokenChange')
+  await waitForSubscription()
+  const restStart = performance.now()
   auth.revokeToken(tok1.meta.keyId)
   await assert.rejects(() => restWait, error => error.status === 401 && error.code === 'api/unauthorized')
   assert.ok(performance.now() - restStart < 2_000, 'revocation wakes waitForRun immediately instead of waiting 30s')
@@ -462,7 +465,7 @@ test('in-flight waitForRun aborts immediately on token revoke, scope shrink, pri
     end(v) { if (v) oaiBody += v; this.writableEnded = true },
   })
   const oaiWait = openai.handleOpenAi(oaiReq, oaiRes, new URL('http://localhost/compat/openai/v1/chat/completions'), p2, {})
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await waitForSubscription()
   auth.updateToken(tok2.meta.keyId, { scopes: ['read'] })
   await assert.rejects(() => oaiWait, error => error.status === 403 && error.code === 'api/token-changed')
   assert.equal(oaiBody, '', 'no run output returned to revoked/shrunk OpenAI caller')
@@ -488,7 +491,7 @@ test('in-flight waitForRun aborts immediately on token revoke, scope shrink, pri
     end(v) { if (v) mcpBody += v; this.writableEnded = true },
   })
   const mcpWait = mcp.handleMcp(mcpReq, mcpRes, new URL('http://localhost/mcp'), p3, {})
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await waitForSubscription()
   auth.revokeToken(tok3.meta.keyId)
   await mcpWait
   const mcpJson = JSON.parse(mcpBody)
@@ -501,8 +504,7 @@ test('in-flight waitForRun aborts immediately on token revoke, scope shrink, pri
   const p4 = (await auth.authenticate({ headers: { host: 'localhost', authorization: `Bearer ${tok4.token}` }, socket: { remoteAddress: 'local' } })).token
   const ac = new AbortController()
   const abortedWait = routes.service.sendToBot(p4, 'b1', { text: 'abort me', wait: 30 }, { signal: ac.signal })
-  await new Promise(resolve => setTimeout(resolve, 20))
-  assert.equal(counter.live(), 1)
+  await waitForSubscription()
   ac.abort()
   await assert.rejects(() => abortedWait, error => error.code === 'api/client-closed')
   assert.equal(counter.live(), 0, 'aborting client cleans up token listener')
@@ -512,7 +514,7 @@ test('in-flight waitForRun aborts immediately on token revoke, scope shrink, pri
   const p5 = (await auth.authenticate({ headers: { host: 'localhost', authorization: `Bearer ${tok5.token}` }, socket: { remoteAddress: 'local' } })).token
   const started = await runs.startBotRun({ principal: p5, bot: bots.b1, text: 'secret later', mode: 'chat' })
   const privWait = runs.waitForRun(started.run.runId, 5, { principal: p5 })
-  await new Promise(resolve => setTimeout(resolve, 10))
+  await waitForSubscription()
   bots.b1.private = true
   // Complete the run via session events.
   const session = { id: 'b1' }

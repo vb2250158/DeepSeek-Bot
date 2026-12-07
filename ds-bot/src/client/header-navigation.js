@@ -17,28 +17,74 @@ export function headerNavigation(entries, face) {
 }
 
 const HEADER_SLOT = 'conversation.session.header'
+const DEFAULT_WINDOW_MS = 1000
+const DEFAULT_MAX_REGISTRATIONS = 10
 
-export function installHeaderNavigation(slots, face, component, priority, name = HEADER_SLOT) {
+export function installHeaderNavigation(slots, face, component, priority, options = {}) {
+  const {
+    name = HEADER_SLOT,
+    windowMs = DEFAULT_WINDOW_MS,
+  maxRegistrations = DEFAULT_MAX_REGISTRATIONS,
+  now = () => Date.now(),
+  warn = message => console.warn(message),
+  } = typeof options === 'string' ? { name: options } : options
   let source
   let dispose
+  let disposed = false
+  let refreshing = false
+  let pending = false
+  let tripped = false
+  const timestamps = []
+
   const refresh = () => {
-    const entries = slots.entries(HEADER_SLOT).filter(entry => entry.component !== component)
-    // The workbench needs the native tab and pin sources, even while the Bot pill occupies the header.
-    const next = name === HEADER_SLOT
-      ? navigationEntry(entries)
-      : entries.find(entry => entry.children?.['conversation.session.header.views.actions'])
-    if (dispose && source === next) return
-    dispose?.()
-    source = next
-    dispose = slots.register({
-      name,
-      priority: freePriority(name === HEADER_SLOT ? entries : slots.entries(name), { priority }),
-      ...headerNavigation(next ? [next] : [], face),
-    }, component)
+    if (disposed || tripped) return
+    if (refreshing) { pending = true; return }
+    refreshing = true
+    try {
+      for (;;) {
+        pending = false
+        if (disposed || tripped) return
+        const entries = slots.entries(HEADER_SLOT).filter(entry => entry.component !== component)
+        const next = name === HEADER_SLOT
+          ? navigationEntry(entries)
+          : entries.find(entry => entry.children?.['conversation.session.header.views.actions'])
+        if (dispose && source === next) return
+        if (dispose) {
+          const t = now()
+          while (timestamps.length > 0 && t - timestamps[0] >= windowMs) timestamps.shift()
+          if (timestamps.length >= maxRegistrations) {
+            tripped = true
+            warn(`ds-bot: header navigation slot "${name}" exceeded ${maxRegistrations} re-registrations in ${windowMs}ms; circuit breaker tripped`)
+            return
+          }
+          timestamps.push(t)
+        }
+        const previous = dispose
+        dispose = undefined
+        source = next
+        previous?.()
+        dispose = slots.register({ name, priority: freePriority(name === HEADER_SLOT ? entries : slots.entries(name), { priority }), ...headerNavigation(next ? [next] : [], face) }, component)
+        if (!pending) return
+      }
+    } finally {
+      refreshing = false
+      pending = false
+    }
   }
   // Slot declaration precedes the owner's registration. Follow that arrival,
   // and later host reloads, without treating our own registration as a source.
   const unsubscribe = slots.subscribe(HEADER_SLOT, refresh)
-  try { refresh() } catch (error) { unsubscribe(); throw error }
-  return () => { unsubscribe(); dispose?.() }
+  try { refresh() } catch (error) { disposed = true; unsubscribe(); throw error }
+  return () => {
+    disposed = true
+    tripped = false
+    refreshing = false
+    pending = false
+    source = undefined
+    timestamps.length = 0
+    unsubscribe()
+    const current = dispose
+    dispose = undefined
+    current?.()
+  }
 }
