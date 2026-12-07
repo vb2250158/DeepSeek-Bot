@@ -26,7 +26,6 @@ import { isReplacementToolResult } from '../src/host/context-pack.js'
 import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { CodexEngine } from '../src/host/local-agents/codex.js'
 import { install as installParts } from '../src/host/parts.js'
-import { textOf } from '../src/host/text.js'
 import { output } from '../src/host/tools.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -1687,36 +1686,47 @@ test('startSwitch .finally kicks heldBack when schedule attaches right after sch
 })
 
 test('real DSH runtime: idle compactNow overflow wraps cause in ManualCompactionError, isSizeError unwraps it and switches with 0 writeNote calls', async (t) => {
-  const initialMessage = 'Analyze this large spec.'
-  const isOriginalCheckpoint = call => call.kind === 'checkpoint'
-    && call.messages.some(message => message.role === 'user' && textOf(message.content).includes(initialMessage))
+  const releaseSuccessor = Promise.withResolvers()
+  t.after(releaseSuccessor.resolve)
+  let stillOnOriginalPart = () => true
+  let originalCheckpoints = 0
   const { rt, agent, calls, archived, runTurn } = await bootRealDshBot(t, {
     contextWindow: 30_000,
     defaultMaxTokens: 2_000,
     checkRatio: 0.5,
     withPruner: false,
-    onTurn: async (step) => {
-      if (step === 1) return { text: 'Initial answer.', usage: { inputTokens: 16_000, outputTokens: 200 } }
-      return { text: 'Continued on fresh part.', usage: { inputTokens: 1_500, outputTokens: 100 } }
+    onTurn: async (step, request) => {
+      if (step === 1) return { text: 'Initial answer.', usage: { inputTokens: 26_000, outputTokens: 200 } }
+      if (request.purpose === undefined) await releaseSuccessor.promise
+      return { text: 'Continued on fresh part.', usage: { inputTokens: 100, outputTokens: 20 } }
     },
     onSteward: async () => ({ text: JSON.stringify({ action: 'compact', reason: 'condense' }) }),
-    // The old part exceeds the window. The replacement may compact during startup.
-    onCheckpoint: async call => isOriginalCheckpoint(call)
-      ? { error: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'Prompt is too long for the model' } }
-      : { text: 'Continued on the fresh part.' },
+    onCheckpoint: async () => {
+      if (!stillOnOriginalPart()) return { text: 'Continued on the fresh part.' }
+      originalCheckpoints += 1
+      return { error: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'Maximum context length is 24,000 tokens' } }
+    },
   })
 
   const part1 = rt.chatOf('m1')
-  await runTurn(initialMessage, agent)
+  stillOnOriginalPart = () => rt.chatOf('m1') === part1
+  await runTurn('Analyze this large spec.', agent)
 
-  // Wait for checkContext -> steward(compact) -> real BasicCompactionEngine.compactNow() -> ManualCompactionError(cause: CONTEXT_WINDOW_EXCEEDED) -> overflow switch.
-  assert.equal(await waitFor(() => rt.chatOf('m1') !== part1 && archived.includes(part1), 10_000), true, 'idle compactNow overflow must trigger part switch and archive part 1')
-  const part2 = rt.chatOf('m1')
-  const agent2 = rt.ctx.get('agents').get(part2)
-  if (agent2) await agent2.whenIdle()
+  // The successor can claim the handoff before its first durable user message.
+  const agents = rt.ctx.get('agents')
+  assert.equal(await waitFor(() => {
+    const next = rt.chatOf('m1')
+    return next !== part1 && !rt.isSwitchingPart(part1) &&
+      agents.get(next)?.session.snapshotEvents().some(event => event.type === 'user/message' && event.data.source?.handoff === true)
+  }, 10_000), true, 'the successor must log the handoff')
+  const successor = agents.get(rt.chatOf('m1'))
+  await rt.heldBack()
+  assert.ok(archived.includes(part1), 'retire the old part after its handoff is logged')
+  releaseSuccessor.resolve()
+  await successor?.whenIdle()
   const segment = rt.botOf('m1').segments.find(seg => seg.sessionId === part1)
   assert.ok(segment, 'part 1 must be archived in segments')
-  assert.ok(calls.some(isOriginalCheckpoint), 'the old part must attempt idle compaction')
+  assert.ok(originalCheckpoints > 0, 'the old part must attempt idle compaction')
   assert.equal(segment.fallback, 'overflow', 'isSizeError must unwrap ManualCompactionError.cause and mark fallback as overflow')
   assert.equal(calls.filter(c => c.kind === 'note').length, 0, 'overflow switch must NOT invoke redundant writeNote LLM call')
 })
