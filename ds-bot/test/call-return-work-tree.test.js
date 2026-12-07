@@ -464,12 +464,15 @@ test('F3 (atomic delivery rollback): pre-enqueue deliver failure rolls back dele
   emit('dm-b', 'turn/end', { turn: 3, reason: { kind: 'completed' } })
 })
 
-test('F3 (real ReactLoopAgent): fast answer_work before ask_back turn/end does NOT prematurely close work and delivers real answer on Turn 2', async (t) => {
+test('F3 (real ReactLoopAgent): fast answer_work before ask_back turn/end does NOT prematurely close work and delivers real answer on Turn 2', { timeout: 60_000 }, async (t) => {
   let writerStep = 0
-  let rig
-  const deliveredToChief = []
+  let writerFirstTurnEnded = false
+  let answering
+  const answerRecorded = Promise.withResolvers()
+  const finalReplyConsumed = Promise.withResolvers()
+  t.after(() => answerRecorded.resolve(undefined))
 
-  rig = await createRealAgentRig(t, {
+  const rig = await createRealAgentRig(t, {
     async *streamHandler(options) {
       const allText = options.messages.filter(m => m.role === 'user').map(m => textOf(m.content)).join('\n')
       if (options.sessionId === 'dm-b') {
@@ -491,7 +494,7 @@ test('F3 (real ReactLoopAgent): fast answer_work before ask_back turn/end does N
         return
       }
       if (options.sessionId === 'dm-a') {
-        deliveredToChief.push(allText)
+        if (allText.includes('Deployed to staging successfully.')) finalReplyConsumed.resolve()
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text: '[PASS]' }
         yield { type: 'block-end', index: 0, block: { type: 'text', text: '[PASS]' } }
@@ -500,26 +503,45 @@ test('F3 (real ReactLoopAgent): fast answer_work before ask_back turn/end does N
     },
   })
 
-  // Intercept Chief receiving ask_back via followup and IMMEDIATELY invoke answer_work BEFORE Writer's Turn 1 ends!
+  rig.root.on('session/event', (session, event) => {
+    if (session.id === 'dm-b' && event.type === 'turn/end') writerFirstTurnEnded = true
+  })
+  const answerWork = rig.rt.answerWork
+  rig.rt.answerWork = (...args) => {
+    const result = answerWork(...args)
+    answerRecorded.resolve({ result, beforeTurnEnd: !writerFirstTurnEnded })
+    return result
+  }
+  const kickScheduler = rig.rt.kickScheduler
+  rig.rt.kickScheduler = async (request) => {
+    const result = await kickScheduler(request)
+    // The ask_back tool yields after its dispatch to Chief returns.
+    if (request?.botId === 'a' && answering !== undefined) await answerRecorded.promise
+    return result
+  }
+
   const chiefAgent = rig.agents.get('dm-a')
   const origFollowup = chiefAgent.followup.bind(chiefAgent)
   chiefAgent.followup = (message, ...rest) => {
     const out = origFollowup(message, ...rest)
     if (message?.source?.role === 'ask_back' && message.source.askWork) {
-      void rig.tool('answer_work', { work_id: message.source.askWork, answer: 'staging' }, 'dm-a')
+      answering = rig.tool('answer_work', { work_id: message.source.askWork, answer: 'staging' }, 'dm-a')
+      void answering.catch(error => answerRecorded.resolve({ error }))
     }
     return out
   }
 
   await rig.tool('delegate_work', { to: 'Writer', goal: 'deploy service' }, 'dm-a')
 
-  await settle(
-    () => rig.rt.coordDb.listWorks({ activeOnly: true }).filter(w => w.kind !== 'foreground' && w.originKind !== 'request_dedup').length === 0 && writerStep >= 2,
-    5000,
-    'Writer must complete Turn 2 and close work',
-  )
-  await settle(() => deliveredToChief.some(t => t.includes('Deployed to staging successfully.')), 4000, 'Chief must receive the real Turn 2 final answer')
+  const accepted = await answerRecorded.promise
+  if (accepted.error !== undefined) throw accepted.error
+  assert.equal(accepted.result.status, 'answered')
+  assert.equal(accepted.beforeTurnEnd, true, 'The real answer must be recorded before Writer ends Turn 1')
+  await answering
+  await finalReplyConsumed.promise
 
+  const activeWorks = rig.rt.coordDb.listWorks({ activeOnly: true }).filter(w => w.kind !== 'foreground' && w.originKind !== 'request_dedup')
+  assert.equal(activeWorks.length, 0, 'Writer must complete Turn 2 and close work')
   assert.equal(writerStep, 2, 'concludeTurn must stop Turn 1 after ask_back and resume on Turn 2')
   const replyEvents = rig.agents.get('dm-a').session.snapshotEvents()
     .filter(ev => ev.type === 'user/message' && ev.data?.source?.role === 'reply')

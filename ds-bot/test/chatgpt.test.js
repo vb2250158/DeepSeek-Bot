@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import * as dshLlm from '@deepseek-ai/dsh-llm'
 import * as dshPiAi from '@deepseek-ai/dsh-llm-pi-ai'
@@ -12,7 +13,7 @@ import { install as installProviders } from '../src/host/providers.js'
 import { install as installChannel } from '../src/host/channel.js'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createChatGPTRelay } from '../../app/src/chatgpt-relay.mjs'
@@ -488,7 +489,7 @@ test('first ChatGPT sign-in falls back for omitted reasoning levels with or with
   assert.deepEqual(repointed.routes['openai-chatgpt'].models, [{ id: 'custom-future-model', name: 'Future' }])
 })
 
-test('full llm/stream middleware chain skips pre-chatgpt hooks on cache affinity rewrite, redacts secrets once, and journals real child session', async t => {
+test('full llm/stream middleware chain skips pre-chatgpt hooks on cache affinity rewrite, redacts secrets once, and journals real child session', { timeout: 30_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-affinity-chain-'))
   let ctx
   t.after(async () => {
@@ -561,17 +562,16 @@ test('full llm/stream middleware chain skips pre-chatgpt hooks on cache affinity
 
   // Verify usage journaled the real child session (`fork-child-1`), not only parent-1.
   const { DatabaseSync } = await import('node:sqlite')
-  const deadline = Date.now() + 2000
+  const journalPath = join(home, 'usage.sqlite')
   let ownerRow
-  while (Date.now() < deadline) {
-    try {
-      const db = new DatabaseSync(join(home, 'usage.sqlite'))
+  while (ownerRow === undefined) {
+    if (existsSync(journalPath)) {
+      const db = new DatabaseSync(journalPath, { readOnly: true })
       try {
         ownerRow = db.prepare('SELECT owner, name FROM owners WHERE session = ?').get('fork-child-1')
       } finally { db.close() }
-      if (ownerRow !== undefined) break
-    } catch { /* ledger still opening */ }
-    await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    if (ownerRow === undefined) await delay(20, undefined, { signal: t.signal })
   }
-  assert.deepEqual({ owner: ownerRow?.owner, name: ownerRow?.name }, { owner: 'b1', name: 'Chief' })
+  assert.deepEqual({ owner: ownerRow.owner, name: ownerRow.name }, { owner: 'b1', name: 'Chief' })
 })
