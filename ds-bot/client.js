@@ -94799,17 +94799,6 @@ ${rules.join("\n")}` : rules.join("\n");
       }
     }), "ds-bot: bot shortcuts");
   });
-  if (globalThis.dsBotApp) {
-    ctx.effect(() => {
-      const offStyles = installCompiledStyles(SETTINGS_SHELL_CSS, "settings-shell");
-      settingsShell = installSettingsShell(ctx, { face, actions, ui, held: settingsShellHeld });
-      return () => {
-        settingsShell?.dispose();
-        settingsShell = null;
-        offStyles();
-      };
-    }, "ds-bot: settings shell");
-  }
   const queueFace = (sessionId) => ({
     ...face(),
     hooks: { roster, sessionQueues },
@@ -95149,15 +95138,17 @@ ${rules.join("\n")}` : rules.join("\n");
       for (const off of offs) off();
     };
   };
-  ctx.effect(() => {
-    const offStyles = installCompiledStyles(SETTINGS_SHELL_CSS, "settings-shell");
-    settingsShell = installSettingsShell(ctx, { face, actions, ui, held: settingsShellHeld });
-    return () => {
-      settingsShell?.dispose();
-      settingsShell = null;
-      offStyles();
-    };
-  }, "ds-bot: settings shell");
+  if (!embedded) {
+    ctx.effect(() => {
+      const offStyles = installCompiledStyles(SETTINGS_SHELL_CSS, "settings-shell");
+      settingsShell = installSettingsShell(ctx, { face, actions, ui, held: settingsShellHeld });
+      return () => {
+        settingsShell?.dispose();
+        settingsShell = null;
+        offStyles();
+      };
+    }, "ds-bot: settings shell");
+  }
   const sidebarInject = () => ({ actions, hooks: { ...face().hooks, botCompletions } });
   const installShell = () => [
     () => {

@@ -1379,7 +1379,7 @@ test('cold start applies active locale synchronously before first state pull and
 })
 
 test('#2278: wrapped sidebar.workspaces with clobbered actions keeps landOn/openSettings working without spurious shell remounts', async (t) => {
-  const domEnv = installDomGlobals(t)
+  const domEnv = installDomGlobals(t, { dsBotApp: {} })
   const { window, document } = domEnv
   const host = await createStrictClientHost(t, { splitDotted: true })
   const warnings = []
@@ -1495,7 +1495,7 @@ test('#2278: wrapped sidebar.workspaces with clobbered actions keeps landOn/open
 })
 
 test('#2278: SettingsShell, AccountLauncher, and Overlays keep actions.openSettings when outer store/wrapper clobbers props.actions', async (t) => {
-  const domEnv = installDomGlobals(t)
+  const domEnv = installDomGlobals(t, { dsBotApp: {} })
   const { window, document } = domEnv
   const host = await createStrictClientHost(t, { splitDotted: true })
 
@@ -1605,7 +1605,7 @@ test('#2278: SettingsShell, AccountLauncher, and Overlays keep actions.openSetti
 })
 
 test('#2278 / #559 guard: verifySidebar still remounts shell when sidebar.workspaces never registers or mounts', async (t) => {
-  const domEnv = installDomGlobals(t)
+  const domEnv = installDomGlobals(t, { dsBotApp: {} })
   const host = await createStrictClientHost(t, { splitDotted: true })
   const warnings = []
   t.mock.method(console, 'warn', (...args) => { warnings.push(args.map(String).join(' ')) })

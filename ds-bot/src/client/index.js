@@ -908,14 +908,6 @@ export function apply(ctx) {
       },
     }), 'ds-bot: bot shortcuts')
   })
-  // The standalone app owns its shell. Source Web keeps DSH's settings and shortcuts.
-  if (globalThis.dsBotApp) {
-    ctx.effect(() => {
-      const offStyles = installCompiledStyles(SETTINGS_SHELL_CSS, 'settings-shell')
-      settingsShell = installSettingsShell(ctx, { face, actions, ui, held: settingsShellHeld })
-      return () => { settingsShell?.dispose(); settingsShell = null; offStyles() }
-    }, 'ds-bot: settings shell')
-  }
   // The queue dock's per-session verbs, supplied the way the shell's own dock
   // injects them (the session facade and the conversation service).
   const queueFace = (sessionId) => ({
@@ -1283,15 +1275,15 @@ export function apply(ctx) {
       for (const off of offs) off()
     }
   }
-  // DS Bot holds the settings seat in every mode, Agent mode included: the bundle patch
-  // turns DSH's own shell off, and this one draws DSH's settings pages in DS Bot's dialog.
-  // Installed after every `actions.*` method is attached so SettingsShell always sees
-  // the complete action bag even on a synchronous mount.
-  ctx.effect(() => {
-    const offStyles = installCompiledStyles(SETTINGS_SHELL_CSS, 'settings-shell')
-    settingsShell = installSettingsShell(ctx, { face, actions, ui, held: settingsShellHeld })
-    return () => { settingsShell?.dispose(); settingsShell = null; offStyles() }
-  }, 'ds-bot: settings shell')
+  // The standalone app owns the settings seat in both modes. Source Web uses DSH's seat.
+  // Install after the complete action bag is available to synchronous slot mounts.
+  if (!embedded) {
+    ctx.effect(() => {
+      const offStyles = installCompiledStyles(SETTINGS_SHELL_CSS, 'settings-shell')
+      settingsShell = installSettingsShell(ctx, { face, actions, ui, held: settingsShellHeld })
+      return () => { settingsShell?.dispose(); settingsShell = null; offStyles() }
+    }, 'ds-bot: settings shell')
+  }
   const sidebarInject = () => ({ actions, hooks: { ...face().hooks, botCompletions } })
   const installShell = () => [
     () => { shellSheets += 1; return () => { shellSheets -= 1 } },
