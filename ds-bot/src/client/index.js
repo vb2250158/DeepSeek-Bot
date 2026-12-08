@@ -35,7 +35,7 @@ import { lookOf } from './mark.js'
 import { TeamSidebar, YouAvatar, AccountLauncher, FooterAccount, BrandMark, BrandName, BotReturn, SIDEBAR_CSS, RETURN_CSS, holdShellShortcuts, openHarnessSettings } from './sidebar.js'
 import { installSettingsShell, SETTINGS_SHELL_CSS } from './settings-shell.js'
 import { frameLayout, DSH_NARROW } from './frame-layout.js'
-import { BOT_PANEL, BotConversation, BotPanelIcon, BotTeam, BotWorkbench, BotChatLauncher, BotChatTabs, BOT_CHAT_TABS_CSS, WORKBENCH_CSS } from './workbench.js'
+import { BOT_PANEL, BotConversation, BotPanelIcon, BotTeam, BotWorkbench, BotChatTabs, BOT_CHAT_TABS_CSS, WORKBENCH_CSS } from './workbench.js'
 import { dshCollapsed, installFrameWatch } from './frame-watch.js'
 import { HeaderPill } from './header.js'
 import { watchAgentTerminals } from './agent-terminals.js'
@@ -1400,7 +1400,6 @@ export function apply(ctx) {
     shadow('bot.team', { inject: face }, BotTeam)
     shadow('bot.conversation', { inject: face, children: { 'bot.conversation.tabs': { kind: 'single', scope: 'session' } } }, BotConversation)
     ctx.slots.inject('bot.conversation.tabs', () => installHeaderNavigation(ctx.slots, face, BotChatTabs, BOT_PRIORITY, 'bot.conversation.tabs'))
-    shadow('conversation.header.leading', { inject: face }, BotChatLauncher)
     shadow('sidebar.panellist', { id: BOT_PANEL, order: 30, label: () => 'DS Bot' }, BotPanelIcon)
     ctx.effect(() => {
       let selected = false

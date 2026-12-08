@@ -87465,14 +87465,6 @@ var BOT_PANEL = "ds-bot";
 function BotPanelIcon({ size = 18 }) {
   return (0, import_react109.createElement)(import_dsh_client_ui_primitives.FishLogo, { size });
 }
-function BotChatLauncher({ actions }) {
-  return (0, import_react109.createElement)("button", {
-    type: "button",
-    className: "bt-chat-tab",
-    "data-bot-chat-launcher": "",
-    onClick: () => actions.selectPanel(BOT_PANEL)
-  }, t("Bot chat"));
-}
 var emptyViews = (select) => select([]);
 var noEntryActions = (select) => select(false);
 var noIcon = () => null;
@@ -87584,11 +87576,6 @@ var BOT_CHAT_TABS_CSS = `
 .bt-chat-tab:is(:hover,:focus-visible){color:var(--dsw-alias-label-primary)}
 .bt-chat-tab[aria-selected=true]{color:var(--dsw-alias-state-business-primary)}
 .bt-chat-tab[aria-selected=true]::after{content:'';position:absolute;inset:auto 10px -1px;height:2px;border-radius:999px;background:currentColor}
-[data-conversation-header-leading] [data-bot-chat-launcher]{margin:0 8px 0 0;padding:5px 8px;min-height:30px}
-header:has([data-bot-chat-launcher]):has([data-conversation-tabs]) [data-conversation-header-leading]{grid-row:2;align-self:start;margin:10px 24px 0 8px}
-header:has([data-conversation-tabs]) [data-conversation-header-leading] [data-bot-chat-launcher]{margin:-10px -10px 0;padding:10px 10px 9px;min-height:35px}
-header:has(> [data-conversation-header-leading] [data-bot-chat-launcher]) :has(> [data-conversation-tabs]){grid-row:2;grid-column:2}
-header:has([data-bot-chat-launcher]):has([data-conversation-tabs]) :has(> [data-conversation-header-corner]){grid-row:1;grid-column:1/-1}
 .bt-chat-tabs{display:flex;flex:none;align-items:flex-start;gap:20px;min-width:0;padding:12px 28px 0;border-bottom:.5px solid var(--dsw-alias-border-l3)}
 .bt-chat-tab-list{display:flex;flex-wrap:wrap;gap:12px 32px;min-width:0;min-height:25px}
 .bt-chat-tab-more{display:grid;place-items:center}
@@ -95272,7 +95259,6 @@ ${rules.join("\n")}` : rules.join("\n");
     shadow("bot.team", { inject: face }, BotTeam);
     shadow("bot.conversation", { inject: face, children: { "bot.conversation.tabs": { kind: "single", scope: "session" } } }, BotConversation);
     ctx.slots.inject("bot.conversation.tabs", () => installHeaderNavigation(ctx.slots, face, BotChatTabs, BOT_PRIORITY, "bot.conversation.tabs"));
-    shadow("conversation.header.leading", { inject: face }, BotChatLauncher);
     shadow("sidebar.panellist", { id: BOT_PANEL, order: 30, label: () => "DS Bot" }, BotPanelIcon);
     ctx.effect(() => {
       let selected = false;
