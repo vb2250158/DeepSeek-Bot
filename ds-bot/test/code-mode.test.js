@@ -12,7 +12,7 @@ import { installBotCodeMode } from '../src/host/bot-code-mode.js'
 import { fakeContext } from './fake-ctx.js'
 
 const test = nodeTest
-const { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, provideWorkingDirectoryFixture, registerTestAgent } = await import('@deepseek-ai/dsh-agent-loop-testkit')
+const { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } = await import('@deepseek-ai/dsh-agent-loop-testkit')
 const [{ PtcRuntime }, { renderToolsSdk }, { CodeModeRegistry, Config, capResultText, renderCompactSdk }, codeMode] = await Promise.all([
   import('@deepseek-ai/dsh-ptc-runtime'),
   import('@deepseek-ai/dsh-tool-registry-ptc'),
@@ -329,7 +329,10 @@ test('plugin.js mounts code-mode when ptcRuntime arrives asynchronously and keep
   await root.plugin({ inject: ['agents', 'tools', 'systemPrompt'], apply(loopCtx) { botScope = createScope(loopCtx, botAgent) } })
   botAgent.ctx = botScope.ctx
   t.after(() => botScope.dispose())
-  await registerTestAgent(botScope.ctx, botAgent)
+  await botScope.ctx.effect(async function* () {
+    yield botScope.ctx.agents.enter(botAgent)
+    await botScope.ctx.agents.announce(botAgent, 'startup')
+  }, 'register Bot fixture')
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1, mainBotIds: ['a'],
     bots: { a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'a', createdAt: 1 } },
