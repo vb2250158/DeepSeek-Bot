@@ -1,14 +1,14 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="DS Bot" width="260"></picture></p>
+<p align="center"><a href="https://dsbot.app"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="DS Bot" width="260"></picture></a></p>
 
 # DS Bot
 
-[English](README.md) | 中文 · [文档导航](docs/README.md) · [愿景](docs/vision.zh.md) · [已知问题](docs/known-issues.zh.md) · [参与开发](CONTRIBUTING.zh.md)
+**官网：[dsbot.app](https://dsbot.app)** · [English](README.md) | 中文 · [文档导航](docs/README.md) · [愿景](docs/vision.zh.md) · [已知问题](docs/known-issues.zh.md) · [参与开发](CONTRIBUTING.zh.md)
 
-![版本](https://img.shields.io/badge/版本-v0.4.7--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.3-4D6BFE) ![许可](https://img.shields.io/badge/许可-Apache_2.0-green)
+![版本](https://img.shields.io/badge/版本-v0.4.8--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.4-4D6BFE) ![许可](https://img.shields.io/badge/许可-Apache_2.0-green)
 
 本 fork 已合并上游 0.3.10（0.3.10-rabi.1），保留公开 Bot 平等管理、Rabi 助手预设和延迟加载。私密 Bot 通过原生 Bot 工具向团队发布内容前需要批准；删除后，其文件夹、记忆和聊天仍受保护，可在设置中解除。Rabi 绑定 Bot 的记忆和学习技能继续由 Rabi 管理，项目 AGENTS.md 提案仍可使用。Office 目录输入拒绝内部链接，PNG 读取限制内存并拒绝截断图像。
 
-本版合入上游群聊搜索、后台任务、界面动效及连接器投递更新。旧并行分段保留在 Bot 历史中，相关日程迁到当前聊天。源码 Web 的全局设置由 DSH 提供，Bot 入口打开 Bot 设置。受测 Core 为 e9170af7d34f60d1ece64201afd28ad7c743c2e9 / 0.2.3-alpha.3。
+本版合入上游群聊搜索、后台任务、界面动效及连接器投递更新。旧并行分段保留在 Bot 历史中，相关日程迁到当前聊天。源码 Web 的全局设置由 DSH 提供，Bot 入口打开 Bot 设置。受测 Core 为 31efcc666d98e132c57d7ae2eb91558a8afde312 / 0.2.3-alpha.4。
 
 在 Bot 聊天中，点击回复头像可以查看本轮的工具调用和耗时。点击定时任务名称可以打开该任务的设置。
 
@@ -62,7 +62,7 @@ Bot 和群聊自动选模型时只更新目标会话。宿主的手动模型选�
 
 0.3.2-rabi.1 新增侧栏分组、统一 Bot 与 Harness 设置、明确的 Bot 运行方式、本地 Agent 协议修正、IM 连接恢复，以及记忆条目编号、置顶、容量、召回、移动和可撤销整理。现有团队数据增加可选分组和已关闭视图记录；已保存的本地 CLI 路由迁移到 `local-` 前缀，保留原生 OpenCode 服务商路由。记忆元数据在原文件中扩展，原群聊日志继续可读。Rabi 绑定人格的记忆和技能仍由 Rabi 独占管理，保留 Bot 工作台、独立置顶、回复头像和最后回复时间。
 
-本维护 fork 的单一受测目标为 Windows x64、Node.js `24.22.3`、npm `11.12.1`、pnpm `11.28.5`，使用公开 Core 源码 `vb2250158/deepseek-harness@e9170af7d34f60d1ece64201afd28ad7c743c2e9`（`0.2.3-alpha.3`）运行 Web。CI runner 为 `windows-2025`。不运行旧宿主或跨平台兼容矩阵。
+本维护 fork 的单一受测目标为 Windows x64、Node.js `24.22.3`、npm `11.12.1`、pnpm `11.28.5`，使用公开 Core 源码 `vb2250158/deepseek-harness@31efcc666d98e132c57d7ae2eb91558a8afde312`（`0.2.3-alpha.4`）运行 Web。CI runner 为 `windows-2025`。不运行旧宿主或跨平台兼容矩阵。
 
 Windows 本地 Agent 发现、Codex、Claude、ACP 驱动及手动 `ds-bot doctor` 命令会把 npm `.cmd` 启动器解析为 Node 入口，不经过 shell，也不弹出控制台窗口。含空格的路径和数组参数保持原样；取消和超时直接作用于 CLI 进程。任意 `.cmd`/`.bat` 脚本会以 `UNSUPPORTED_AGENT_WRAPPER` 明确拒绝，请选择可执行文件或 Node npm 入口。不会自动登录本地 Agent 账号。
 
@@ -163,7 +163,7 @@ Rabi 自动化提醒采用 DSH 原生 schedule 消息来源和公共提醒格式
 
 **桌面应用（Windows、macOS、Linux）**
 
-桌面应用自带锁定版本的 DSH，不需要先装 DSH。直接在 [Releases](https://github.com/Fei-Craft/DS-Bot/releases/latest) 下载对应系统的安装包，打开后在设置里配好模型即可使用（也可以直接复制你原来在 DSH 里的 Bot 团队）。
+桌面应用自带锁定版本的 DSH，不需要先装 DSH。直接在 [dsbot.app](https://dsbot.app) 或 [Releases](https://github.com/Fei-Craft/DS-Bot/releases/latest) 下载对应系统的安装包，打开后在设置里配好模型即可使用（也可以直接复制你原来在 DSH 里的 Bot 团队）。
 
 如果安装或打开时提示未签名拦截：Windows 点 **更多信息** → **仍要运行**；macOS 在 **系统设置** → **隐私与安全性** 里点 **仍要打开**。
 
@@ -228,7 +228,7 @@ Bot 工作时发出的插话会隔开前后的回复。每段回复独立显示�
 
 每个 Bot 都是持久化身份，对外始终只有一条连续对话——没有会话列表，也不用手动切会话或开新会话。上下文快满时系统自动压缩或换段，历史记录持续可读可搜。每个 Bot 拥有自己保存的配置（模型、思考强度、指令、工作文件夹和权限预设），不同于 DSH 的安装 profile。
 
-想让 Bot 从干净的上下文开始（比如接下来做一件不相关的事），等它空闲后在它的私聊里输入 `/new-part`。新的一段不带交接摘要和之前的消息；Bot 的配置、指令和长期记忆都还在，定时任务跟着进入新的一段，之前的各段照样可读可搜。其他找 Bot 的方式都接着当前对话：你的消息、它的定时任务、IM 私聊、对它的本地 API 调用，以及其他 Bot 在群外发来的消息都进它的私聊；不管从哪里发到群里的内容，都进它在该群的对话。没有「每次调用都开新的一段」的设置：互不相关的工作交给不同的 Bot 或群，或者每次开始前输入 `/new-part`。群聊、IM 和手机 App 里没有 `/new-part`。
+想让 Bot 从干净的上下文开始（比如接下来做一件不相关的事），等它空闲后在它的私聊里输入 `/new-part`。在群聊里，输入 `/new-part` 可为群内所有空闲 Bot 开启干净新段（忙碌中的成员会自动跳过并提示），也可以输入 `/new-part @Bot` 指定单个或多个成员；群聊天记录、群公告、共享待办和各 Bot 的长期记忆都完整保留。新的一段不带交接摘要和之前的消息；Bot 的配置、指令和长期记忆都还在，定时任务跟着进入新的一段，之前的各段照样可读可搜。其他找 Bot 的方式都接着当前对话：你的消息、它的定时任务、IM 私聊、对它的本地 API 调用，以及其他 Bot 在群外发来的消息都进它的私聊；不管从哪里发到群里的内容，都进它在该群的对话。没有「每次调用都开新的一段」的设置：互不相关的工作交给不同的 Bot 或群，或者每次开始前输入 `/new-part`。IM 和手机 App 里没有 `/new-part`。
 
 每个 Bot 可以单独设置工作文件夹和权限，换文件夹直接和它说一声就行；一个 Bot 同时负责几个项目时，可以再给它加几个额外工作文件夹，它在这些文件夹里同时干活。耗时的终端命令会自动转入后台执行；Bot 正忙时发新消息可顺手插话或排队，需要并行干活时交给多个 Bot 分工协作，也可以输入 `/side` 开侧边对话顺手问一句。Bot 还支持长期记忆、在回复里绘制交互式图表/表格/表单、定时任务（`/scheduled-task` 打开本对话的定时任务），并可在侧边栏按工作收进折叠分组。
 

@@ -82,6 +82,7 @@ if (process.argv[2] === '--host') {
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output = (output + chunk).slice(-6000) })
   let ready = false
+  let probeError
   try {
     const entry = await Promise.race([once(child, 'message').then(([value]) => value), exited, delay(120_000, undefined, { ref: false })])
     assert.equal(typeof entry, 'string', 'Source Web did not become ready')
@@ -147,6 +148,7 @@ if (process.argv[2] === '--host') {
     console.log('Source Web served the built client and returned a native DS Bot receipt result')
     if (process.argv.includes('--check-navigation')) await checkNavigation(entry)
   } catch (error) {
+    probeError = error
     console.error(output.replace(/([?&](?:token|key)=)[A-Za-z0-9_-]+/giu, '$1[redacted]'))
     throw error
   } finally {
@@ -156,7 +158,7 @@ if (process.argv[2] === '--host') {
     if (ended === undefined) {
       child.kill()
       await exited
-      throw new Error('Source Web did not stop after shutdown')
+      throw new Error('Source Web did not stop after shutdown', { cause: probeError })
     }
     if (ready) assert.deepEqual(ended, { code: 0, signal: null })
     assert.equal(dirname(realpathSync.native(home)), temp)
@@ -213,13 +215,19 @@ async function checkNavigation(entry) {
 async function dismissTestNotices(page) {
   const preview = page.getByRole('dialog', { name: 'Preview Notice' })
   const privacy = page.getByRole('dialog', { name: 'Help improve DS Bot' })
+  const release = page.locator('.bt-rn-close')
   // This fresh test profile has no prior acknowledgement. Decline all telemetry.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const notice = await Promise.any([preview, privacy].map(async dialog => {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const notice = await Promise.any([preview, privacy, release].map(async dialog => {
       await dialog.waitFor({ timeout: 1800 })
       return dialog
     })).catch(() => null)
     if (!notice) return
+    if (await release.isVisible()) {
+      await release.click()
+      await release.waitFor({ state: 'hidden' })
+      continue
+    }
     const stopPreview = await preview.isVisible()
     const dialog = stopPreview ? preview : privacy
     await dialog.getByRole('button', { name: stopPreview ? 'Continue' : 'Turn all off', exact: true }).click()

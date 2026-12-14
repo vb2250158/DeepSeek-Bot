@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { Session } from '@deepseek-ai/dsh-session'
+import { fixtureSession } from './session-fixture.js'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { createRuntime } from '../index.js'
 import { fakeAttachments, fakeContext } from './fake-ctx.js'
@@ -1024,9 +1024,18 @@ test('an answer that grows past 20,000 characters with what came back goes as a 
 })
 
 test('Bots keep delegating and posting with no count of messages or rounds', async (t) => {
-  const { rt, agents, tool, stop } = await start(team({ group: true }))
+  const { rt, agents, emit, tool, stop } = await start(team({ group: true }))
   t.after(stop)
-  for (let count = 0; count < 60; count += 1) assert.match(await tool('delegate_work', { to: 'Writer', goal: `ping ${count}` }, 'a'), /^Delegated work #W\d+ to Writer/)
+  for (let count = 0; count < 60; count += 1) {
+    assert.match(await tool('delegate_work', { to: 'Writer', goal: `ping ${count}` }, 'a'), /^Delegated work #W\d+ to Writer/)
+    if (count === 0) {
+      // Mark Writer running once #W1 is dispatched so a slow runner (>10s reconcile tick)
+      // does not prune #W1 as an abandoned claim on an idle stub agent and dispatch #W2.
+      const firstMsg = agents.get('b').calls[0][1]
+      emit('b', 'turn/start', { turn: 1 })
+      emit('b', 'user/message', { content: firstMsg.content, source: firstMsg.source })
+    }
+  }
   for (let count = 0; count < 5; count += 1) assert.match(await tool('post_to_group', { group: 'Ops', message: `note ${count}` }, 'a'), /^Posted in "Ops"/)
   // All 60 delegations are admitted in SQLite (1 active claim + 59 queued in `ready`).
   assert.equal(agents.get('b').calls.length, 1)
@@ -1404,6 +1413,35 @@ test('a generic refusal of a part past its hard line moves it on; one below does
   assert.equal(made, 1)
 })
 
+test('LM Studio image URL rejection stays a 400 even past the context hard line', async (t) => {
+  const { ctx, agentOf, emit, fire, stop } = await start(team())
+  t.after(stop)
+  const tokens = 24_000
+  const get = ctx.get
+  ctx.get = name => name === 'tokenMeter' ? { measure: () => ({ totalTokens: tokens }) } : get(name)
+  ctx.llm.resolveModelInfo = async () => ({ context: { contextWindow: 24_576 } })
+  const agent = agentOf('b')
+  agent.session.requestHeader = () => ({ config: { provider: 'lmstudio', model: 'qwen3.5-9b' } })
+  emit('b', 'assistant/message', assistantText('Earlier work'))
+  const lines = await rt.contextRuntime.linesForSession(agent.session)
+  assert.ok(tokens >= lines.hard, `test needs a part past its hard line (${lines.hard})`)
+  const message = `400: {"message":"'url' field must be a base64 encoded image."}`
+
+  for (const [index, code] of ['INVALID_REQUEST', 'CONTEXT_WINDOW_EXCEEDED'].entries()) {
+    const turn = index + 1
+    const failure = { code, message }
+    emit('b', 'turn/start', { turn })
+    emit('b', 'user/message', { content: textBlock('Describe the PNG in the workspace'), source: { kind: 'user' } })
+    await fire('agent/request-error', { agent, failure, signal: AbortSignal.timeout(60_000) })
+    assert.notEqual(rt.liveOf('b').switched, true)
+    emit('b', 'turn/end', { turn, reason: { kind: 'error', error: failure } })
+    const recorded = rt.botOf('b').failures?.b
+    assert.equal(recorded?.code, 'INVALID_REQUEST')
+    assert.equal(recorded.status, 400)
+    assert.equal(recorded.message, message)
+  }
+})
+
 for (const id of ['b', 'gb']) {
   test(`model-priced images after a handoff can make room by switching (${id})`, async (t) => {
     const seed = team({ group: true })
@@ -1426,7 +1464,7 @@ for (const id of ['b', 'gb']) {
     let made = 0
     ctx.sessionController.create = async () => ({ sessionId: `s${++made}` })
     const agent = agentOf(id)
-    const session = Session.create(id)
+    const session = await fixtureSession(t, id)
     agent.session = session
     const events = []
     const record = (type, data, surface) => {
@@ -1464,7 +1502,7 @@ for (const id of ['b', 'gb']) {
     const handoff = agentOf('s1').calls.find(([, message]) => message.source?.handoff)?.[1]
     assert.ok(handoff, 'the shorter part can replace the model-priced images')
     assert.equal(made, 1)
-    const replacement = Session.create('replacement')
+    const replacement = await fixtureSession(t, 'replacement')
     replacement.append('request/header', { header })
     replacement.append('system/message', { turn: 1, step: 1, message: system }, { surfaceOp: 'append' })
     replacement.append('user/message', handoff, { surfaceOp: 'append' })

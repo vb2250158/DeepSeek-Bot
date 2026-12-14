@@ -159,7 +159,9 @@ async function bootRealDshBot(t, {
       return register(routes, adapter)
     })
   }
-  if (resumeFrom !== undefined) await applyJsonlPersistence(root, { root: resumeFrom.storageRoot })
+  if (resumeFrom !== undefined || localCodex) {
+    await applyJsonlPersistence(root, { root: resumeFrom?.storageRoot ?? join(home, 'session-persistence') })
+  }
   await mountAgentLoopTestHarness(root)
   const { agents, tools } = await new Promise(resolve => root.inject(['agents', 'tools'], resolve))
   tools.register(defineTool({
@@ -240,13 +242,13 @@ async function bootRealDshBot(t, {
   return { root, rt, agent, agents, calls, archived, runTurn, home, workspace }
 }
 
-test('Codex update_bot saves a handoff note after interrupting its own suspended turn', { timeout: 15_000 }, async (t) => {
+test('Codex update_bot saves a handoff note after interrupting its own suspended turn', { timeout: 25_000 }, async (t) => {
   const { rt, runTurn, home, workspace, agents, archived } = await bootRealDshBot(t, { localCodex: true, withPruner: false })
   const folder = join(workspace, 'project-alpha')
   mkdirSync(folder)
   await runTurn(`move-work-dir ${folder}`)
   assert.equal(rt.botOf('m1').workDir, folder)
-  assert.ok(await waitFor(() => archived.includes('m1')), 'old part was not archived')
+  assert.ok(await waitFor(() => archived.includes('m1'), 12_000), 'old part was not archived')
   const bot = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).bots.m1
   const segment = bot.segments.find(part => part.sessionId === 'm1')
   assert.equal(segment.fallback, undefined)

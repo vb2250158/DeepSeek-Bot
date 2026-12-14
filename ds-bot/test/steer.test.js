@@ -831,6 +831,7 @@ async function startRealBash({ approveDelayMs = 0, maxConcurrentJobsPerOwner = 1
       header: { id: 'dm-a', cwd: '/team' },
       inheritedEventCount: 0,
       snapshotEvents: (start, end) => sessionEvents.slice(start, end),
+      readonlyView() { return this },
       append(type, data) {
         const event = { type, data, seq: sessionEvents.length, time: Date.now() }
         sessionEvents.push(event)

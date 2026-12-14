@@ -1,14 +1,14 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="DS Bot" width="260"></picture></p>
+<p align="center"><a href="https://dsbot.app"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="DS Bot" width="260"></picture></a></p>
 
 # DS Bot
 
-English | [中文](README.zh.md) · [Docs](docs/README.md) · [Vision](docs/vision.md) · [Known issues](docs/known-issues.md) · [Contributing](CONTRIBUTING.md)
+**Website: [dsbot.app](https://dsbot.app)** · English | [中文](README.zh.md) · [Docs](docs/README.md) · [Vision](docs/vision.md) · [Known issues](docs/known-issues.md) · [Contributing](CONTRIBUTING.md)
 
-![version](https://img.shields.io/badge/version-v0.4.7--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.3-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
+![version](https://img.shields.io/badge/version-v0.4.8--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.4-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
 
 This fork integrates upstream 0.3.10 (0.3.10-rabi.1) with shared management for public Bots, Rabi assistant presets and deferred client loading. Private Bots require approval before native Bot tools publish their content to the team. Deleted private Bots retain protected folders, memory and chats until you release them in Settings. Rabi-bound Bots keep memory and learned skills under Rabi ownership; project AGENTS.md proposals remain available. Office directory inputs reject internal links, and PNG decoding bounds allocation and rejects truncated image data.
 
-Upstream group search, background tasks, motion controls and connector delivery changes are included. Legacy parallel conversation parts remain in the Bot’s history and their scheduled tasks move to its current chat. DSH keeps its own global settings in the source Web app, and the Bot entry opens Bot settings. The tested Core is e9170af7d34f60d1ece64201afd28ad7c743c2e9 / 0.2.3-alpha.3.
+Upstream group search, background tasks, motion controls and connector delivery changes are included. Legacy parallel conversation parts remain in the Bot’s history and their scheduled tasks move to its current chat. DSH keeps its own global settings in the source Web app, and the Bot entry opens Bot settings. The tested Core is 1c034a8901d6244fe246f923717cbfffcf146eba / 0.2.3-alpha.4.
 
 In a Bot chat, select a reply avatar to see that run's tool calls and timings. Select a scheduled task's name to open its settings.
 
@@ -62,7 +62,7 @@ Release `0.3.2-rabi.22` confines Bot layout overrides to its own chat column so 
 
 Version 0.3.2-rabi.1 adds sidebar sections, one settings dialog for Bot and Harness pages, explicit Bot run modes, current local-agent protocol fixes, IM connection recovery, and memory entry IDs, pins, limits, recall, moves and reversible tidying. Existing team data gains optional sections and closed-view records; saved local CLI routes migrate to the `local-` prefix, preserving native OpenCode provider routes. Memory metadata is extended in place and group logs remain readable. Rabi-bound personas continue using Rabi memory and skills exclusively. The Bot workbench, independent pinned chats, reply avatars and last-reply times stay in place.
 
-This maintenance fork tests Windows x64, Node.js `24.22.3`, npm `11.12.1` and pnpm `11.28.5`, running Web from public Core source `vb2250158/deepseek-harness@e9170af7d34f60d1ece64201afd28ad7c743c2e9` (`0.2.3-alpha.3`). The CI runner is `windows-2025`. Earlier-host and cross-platform compatibility matrices are outside this target.
+This maintenance fork tests Windows x64, Node.js `24.22.3`, npm `11.12.1` and pnpm `11.28.5`, running Web from public Core source `vb2250158/deepseek-harness@1c034a8901d6244fe246f923717cbfffcf146eba` (`0.2.3-alpha.4`). The CI runner is `windows-2025`. Earlier-host and cross-platform compatibility matrices are outside this target.
 
 Windows local-agent discovery, the Codex, Claude and ACP drivers, and the manual `ds-bot doctor` command resolve npm `.cmd` shims to their Node entry point and run without a shell or console window. Paths with spaces and array arguments are preserved; cancellation and timeouts target the CLI process itself. Arbitrary `.cmd`/`.bat` scripts are rejected with `UNSUPPORTED_AGENT_WRAPPER`: select the executable or a Node npm entry point instead. No local-agent account is signed in automatically.
 
@@ -164,7 +164,7 @@ For this fork's host and browser clients, follow [Host deployment](host/README.m
 
 **Desktop app (Windows, macOS, Linux)**
 
-The desktop app bundles a pinned DSH, so you do not need to install DSH first. Download the package for your system from [Releases](https://github.com/Fei-Craft/DS-Bot/releases/latest), open it, and configure a model in Settings (it can also copy your existing bot team from DSH).
+The desktop app bundles a pinned DSH, so you do not need to install DSH first. Download the package for your system from [dsbot.app](https://dsbot.app) or [Releases](https://github.com/Fei-Craft/DS-Bot/releases/latest), open it, and configure a model in Settings (it can also copy your existing bot team from DSH).
 
 If your OS warns about an unsigned app: on Windows select **More info** → **Run anyway**; on macOS open **System Settings** → **Privacy & Security** and select **Open Anyway**.
 
@@ -229,7 +229,7 @@ Messages sent while a Bot is working separate the surrounding replies. Each repl
 
 Each bot is a long-lived identity with one continuous conversation—no session lists or manual session switching. When context fills up, DS Bot condenses or moves to a fresh part automatically while earlier history stays readable and searchable. Each bot keeps its own saved profile (model, thinking level, instructions, working folder and permission preset), separate from the host's DSH installation profile.
 
-To give a bot a clean start yourself, for example before an unrelated task, type `/new-part` in its own chat once it is idle. The new part opens without a handoff note or earlier messages; the bot keeps its profile, instructions and long-term memory, its scheduled tasks move along, and earlier parts stay readable and searchable. Everything else that reaches a bot continues its current conversation: your messages, its scheduled tasks, IM private chats, local API calls to the bot and other bots' messages from outside a group go into its own chat, and anything sent to a group, from any of these, goes into its conversation in that group. There is no setting that opens a new part for every call: give independent jobs to separate bots or groups, or type `/new-part` before each one. `/new-part` is not offered in group chats, IM or the mobile app.
+To give a bot a clean start yourself, for example before an unrelated task, type `/new-part` in its own chat once it is idle. In a group chat, type `/new-part` to start a clean part for every idle member (skipping busy ones), or `/new-part @Bot` to target specific members; the group's chat log, notice, shared to-dos and each bot's long-term memory stay intact. The new part opens without a handoff note or earlier messages; the bot keeps its profile, instructions and long-term memory, its scheduled tasks move along, and earlier parts stay readable and searchable. Everything else that reaches a bot continues its current conversation: your messages, its scheduled tasks, IM private chats, local API calls to the bot and other bots' messages from outside a group go into its own chat, and anything sent to a group, from any of these, goes into its conversation in that group. There is no setting that opens a new part for every call: give independent jobs to separate bots or groups, or type `/new-part` before each one. `/new-part` is not offered in IM or the mobile app.
 
 Each bot can have its own working folder and permission preset — just tell the bot when you want to switch folders. A bot that looks after several projects can also get extra folders and work in all of them at once. Slow shell commands move to native background jobs automatically, new messages queue or steer cleanly while a bot is busy, and you can delegate parallel work across multiple bots or type `/side` to ask a side question. Bots also maintain long-term memory, render interactive charts/tables/forms in replies, run scheduled tasks (`/scheduled-task` opens a chat's tasks), and can be organized into collapsible sidebar sections.
 

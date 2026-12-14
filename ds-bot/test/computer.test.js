@@ -314,95 +314,99 @@ test('macOS consent answerer: grants allow, the card answers, Always records onl
 
 test('legacy macOS getApp accepts task approval and records grants under the returned app identity (#2308)', async (t) => {
   for (const scenario of ['once', 'always', 'always without a bundle ID']) {
-    await t.test(scenario, { timeout: 3000 }, async (t) => {
-      const choice = scenario === 'once' ? 'once' : 'always'
-      const services = { loader: { import: async name => ({ name }) } }
-      const { ctx, home, rt } = setup({ services })
-      withProvider(ctx, services)
-      t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+    const services = { loader: { import: async name => ({ name }) } }
+    const { ctx, home, rt } = setup({ services })
+    withProvider(ctx, services)
+    try {
       await rt.load()
       await rt.computerEndpoint('set-enabled', { enabled: true })
       await rt.computerEndpoint('provider-retry', {})
-      const consent = ctx.listeners.get('user-questions/request').find(fn => fn.name === 'computerConsent')
-      const track = ctx.listeners.get('tools/execute').find(fn => fn.name === 'computerTrack')
-      const agent = { id: 'w1' }
-      rt.selfOf = id => (id === 'w1-fresh' ? 'w1' : id)
-      rt.isBotSession = id => id === 'w1' || id === 'w1-fresh'
-      const bundleId = scenario === 'always without a bundle ID' ? undefined : 'com.apple.Notes'
-      const appPath = '/System/Applications/Notes.app/Contents/MacOS/Notes'
-      const selected = { isError: false, value: { appHandle: 'notes-handle', pid: 42, name: 'Notes', bundleId } }
-      const providerAllowed = new Set()
-      const getApp = (callId, { agent: caller = agent, path = appPath, result = selected, launch } = {}) => track({ name: 'cua', arguments: { method: 'getApp', params: { selector: 'Notes' } }, agent: caller, callId }, async () => {
-        if (!providerAllowed.has(caller)) {
-          const answer = await consent({ agent: caller, questions: [{
-            id: 'cua-app-access',
-            question: 'Allow Computer Use to launch if needed, read, capture, and control Notes?',
-            detail: `Application: ${path}\nTask access applies to the selected application instance, including its launch if needed. macOS permissions and approval of sensitive actions remain separate. Saved access can be revoked by removing its allowedApps entry from this provider configuration. Task access ends with the task.`,
-            options: [{ label: 'Allow for this task' }, { label: 'Deny' }],
-          }] }, async () => assert.fail('DS Bot did not handle the provider approval'))
-          if (answer.answers[0]?.selected[0] === 'Allow for this task') providerAllowed.add(caller)
-        }
-        if (!providerAllowed.has(caller)) return { isError: true, error: { code: 'APP_ACCESS_DENIED' } }
-        launch?.()
-        return result
-      })
-      const pending = getApp('get-notes')
-      await new Promise(resolve => setImmediate(resolve))
-      const ask = Object.values(rt.computerLive().asks)[0]
-      await rt.computerEndpoint('app-answer', { id: ask.id, answer: choice })
-      const outcome = await pending
-      const apps = rt.computerView().bots.w1.apps
-      assert.deepEqual(Object.keys(apps), scenario === 'always' ? [bundleId] : [])
-      if (scenario === 'always without a bundle ID') {
-        assert.deepEqual(outcome.value, selected.value)
-        assert.equal(outcome.isError, false)
-        assert.equal(outcome.content?.length, 2)
-        assert.equal(outcome.content[0].text, JSON.stringify(selected.value))
-        assert.match(outcome.content?.at(-1)?.text ?? '', /not saved.*no bundle ID.*this conversation only/i)
-      } else assert.deepEqual(outcome, selected)
-      assert.equal(ask.appName, 'Notes')
-      if (scenario === 'always') {
-        assert.equal(apps[bundleId].id, bundleId)
-        assert.equal(apps[bundleId].name, 'Notes')
-        assert.deepEqual(JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).bots.w1.computer.apps, apps)
-      }
-      assert.deepEqual(await getApp('get-notes-again'), selected)
-      assert.deepEqual(rt.computerLive().asks, {})
-      const fresh = { id: 'w1-fresh' }
-      if (scenario === 'always') providerAllowed.add(fresh)
-      const later = getApp('get-notes-fresh', { agent: fresh })
-      await new Promise(resolve => setImmediate(resolve))
-      const asks = Object.values(rt.computerLive().asks)
-      if (scenario === 'always') {
-        assert.equal(asks.length, 0, 'a verified bundle ID from an already authorized provider should reuse the grant')
-        assert.deepEqual(await later, selected)
-        assert.equal(apps[bundleId].path, appPath)
-        const other = getApp('same-name-different-path', { agent: { ...fresh }, path: '/Applications/Notes.app/Contents/MacOS/Notes' })
-        await new Promise(resolve => setImmediate(resolve))
-        const otherAsks = Object.values(rt.computerLive().asks)
-        assert.equal(otherAsks.length, 1)
-        await rt.computerEndpoint('app-answer', { id: otherAsks[0].id, answer: 'deny' })
-        assert.equal((await other).error.code, 'APP_ACCESS_DENIED')
-        let launched = false
-        const changed = getApp('same-path-different-bundle', {
-          agent: { ...fresh },
-          result: { ...selected, value: { ...selected.value, bundleId: 'example.Notes' } },
-          launch: () => { launched = true },
+      await t.test(scenario, { timeout: 3000 }, async () => {
+        const choice = scenario === 'once' ? 'once' : 'always'
+        const consent = ctx.listeners.get('user-questions/request').find(fn => fn.name === 'computerConsent')
+        const track = ctx.listeners.get('tools/execute').find(fn => fn.name === 'computerTrack')
+        const agent = { id: 'w1' }
+        rt.selfOf = id => (id === 'w1-fresh' ? 'w1' : id)
+        rt.isBotSession = id => id === 'w1' || id === 'w1-fresh'
+        const bundleId = scenario === 'always without a bundle ID' ? undefined : 'com.apple.Notes'
+        const appPath = '/System/Applications/Notes.app/Contents/MacOS/Notes'
+        const selected = { isError: false, value: { appHandle: 'notes-handle', pid: 42, name: 'Notes', bundleId } }
+        const providerAllowed = new Set()
+        const getApp = (callId, { agent: caller = agent, path = appPath, result = selected, launch } = {}) => track({ name: 'cua', arguments: { method: 'getApp', params: { selector: 'Notes' } }, agent: caller, callId }, async () => {
+          if (!providerAllowed.has(caller)) {
+            const answer = await consent({ agent: caller, questions: [{
+              id: 'cua-app-access',
+              question: 'Allow Computer Use to launch if needed, read, capture, and control Notes?',
+              detail: `Application: ${path}\nTask access applies to the selected application instance, including its launch if needed. macOS permissions and approval of sensitive actions remain separate. Saved access can be revoked by removing its allowedApps entry from this provider configuration. Task access ends with the task.`,
+              options: [{ label: 'Allow for this task' }, { label: 'Deny' }],
+            }] }, async () => assert.fail('DS Bot did not handle the provider approval'))
+            if (answer.answers[0]?.selected[0] === 'Allow for this task') providerAllowed.add(caller)
+          }
+          if (!providerAllowed.has(caller)) return { isError: true, error: { code: 'APP_ACCESS_DENIED' } }
+          launch?.()
+          return result
         })
+        const pending = getApp('get-notes')
         await new Promise(resolve => setImmediate(resolve))
-        assert.equal(launched, false, 'a matching path must not approve the launch of an unverified app')
-        const replacementAsks = Object.values(rt.computerLive().asks)
-        assert.equal(replacementAsks.length, 1)
-        await rt.computerEndpoint('app-answer', { id: replacementAsks[0].id, answer: 'deny' })
-        assert.equal((await changed).error.code, 'APP_ACCESS_DENIED')
-        assert.equal(launched, false)
-        assert.deepEqual(Object.keys(rt.computerView().bots.w1.apps), [bundleId])
-      } else {
-        assert.equal(asks.length, 1)
-        await rt.computerEndpoint('app-answer', { id: asks[0].id, answer: 'deny' })
-        assert.equal((await later).error.code, 'APP_ACCESS_DENIED')
-      }
-    })
+        const ask = Object.values(rt.computerLive().asks)[0]
+        await rt.computerEndpoint('app-answer', { id: ask.id, answer: choice })
+        const outcome = await pending
+        const apps = rt.computerView().bots.w1.apps
+        assert.deepEqual(Object.keys(apps), scenario === 'always' ? [bundleId] : [])
+        if (scenario === 'always without a bundle ID') {
+          assert.deepEqual(outcome.value, selected.value)
+          assert.equal(outcome.isError, false)
+          assert.equal(outcome.content?.length, 2)
+          assert.equal(outcome.content[0].text, JSON.stringify(selected.value))
+          assert.match(outcome.content?.at(-1)?.text ?? '', /not saved.*no bundle ID.*this conversation only/i)
+        } else assert.deepEqual(outcome, selected)
+        assert.equal(ask.appName, 'Notes')
+        if (scenario === 'always') {
+          assert.equal(apps[bundleId].id, bundleId)
+          assert.equal(apps[bundleId].name, 'Notes')
+          assert.deepEqual(JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).bots.w1.computer.apps, apps)
+        }
+        assert.deepEqual(await getApp('get-notes-again'), selected)
+        assert.deepEqual(rt.computerLive().asks, {})
+        const fresh = { id: 'w1-fresh' }
+        if (scenario === 'always') providerAllowed.add(fresh)
+        const later = getApp('get-notes-fresh', { agent: fresh })
+        await new Promise(resolve => setImmediate(resolve))
+        const asks = Object.values(rt.computerLive().asks)
+        if (scenario === 'always') {
+          assert.equal(asks.length, 0, 'a verified bundle ID from an already authorized provider should reuse the grant')
+          assert.deepEqual(await later, selected)
+          assert.equal(apps[bundleId].path, appPath)
+          const other = getApp('same-name-different-path', { agent: { ...fresh }, path: '/Applications/Notes.app/Contents/MacOS/Notes' })
+          await new Promise(resolve => setImmediate(resolve))
+          const otherAsks = Object.values(rt.computerLive().asks)
+          assert.equal(otherAsks.length, 1)
+          await rt.computerEndpoint('app-answer', { id: otherAsks[0].id, answer: 'deny' })
+          assert.equal((await other).error.code, 'APP_ACCESS_DENIED')
+          let launched = false
+          const changed = getApp('same-path-different-bundle', {
+            agent: { ...fresh },
+            result: { ...selected, value: { ...selected.value, bundleId: 'example.Notes' } },
+            launch: () => { launched = true },
+          })
+          await new Promise(resolve => setImmediate(resolve))
+          assert.equal(launched, false, 'a matching path must not approve the launch of an unverified app')
+          const replacementAsks = Object.values(rt.computerLive().asks)
+          assert.equal(replacementAsks.length, 1)
+          await rt.computerEndpoint('app-answer', { id: replacementAsks[0].id, answer: 'deny' })
+          assert.equal((await changed).error.code, 'APP_ACCESS_DENIED')
+          assert.equal(launched, false)
+          assert.deepEqual(Object.keys(rt.computerView().bots.w1.apps), [bundleId])
+        } else {
+          assert.equal(asks.length, 1)
+          await rt.computerEndpoint('app-answer', { id: asks[0].id, answer: 'deny' })
+          assert.equal((await later).error.code, 'APP_ACCESS_DENIED')
+        }
+      })
+    } finally {
+      await ctx.dispose()
+      rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+    }
   }
 })
 
@@ -498,7 +502,7 @@ test('masking: non-Bot agents and off Bots lose the tools and the sections', asy
   const makeAgent = id => ({
     id, session: { id },
     ctx: {
-      tools: { register: tool => { ctx.registeredTools.set(tool.name, tool); return () => {} }, restrict: filter => { denied.push([id, filter.deny]); return () => {} } },
+      tools: { register: tool => { ctx.registeredTools.set(tool.name, tool); return () => { ctx.registeredTools.delete(tool.name) } }, restrict: filter => { denied.push([id, filter.deny]); return () => {} } },
       on: (event, listener) => { scoped.push({ id, event, listener }); return () => {} },
       effect: () => {},
     },
@@ -515,7 +519,7 @@ test('masking: non-Bot agents and off Bots lose the tools and the sections', asy
   services.agents = { list: () => [w1, plain] }
   await rt.computerEndpoint('set-level', { botId: 'w1', level: 'off' })
   // both masked: w1 is off, plain is not a Bot
-  assert.deepEqual(denied.map(([id, deny]) => [id, deny]), [['w1', ['cua']], ['plain', ['cua']]])
+  assert.deepEqual(denied.map(([id, deny]) => [id, deny]).sort(([a], [b]) => a.localeCompare(b)), [['plain', ['cua']], ['w1', ['cua']]])
   // w1 at view loses its mask but keeps the handoff tool off until background
   const registeredBefore = ctx.registeredTools.size
   await rt.computerEndpoint('set-level', { botId: 'w1', level: 'view' })
@@ -1059,7 +1063,7 @@ test('a provider status change saves, so the view reaches the next poll', async 
   await rt.load()
   const saves = []
   const save = rt.save
-  rt.save = async () => { saves.push(1); return save() }
+  rt.save = async (options) => { saves.push(1); return save(options) }
   await rt.computerEndpoint('set-enabled', { enabled: true })
   const before = saves.length
   await rt.computerEndpoint('provider-retry', {})
@@ -2399,7 +2403,7 @@ test('computer app-access Full access rolls back on save failure and guards conc
   // 2) Concurrent answers while a Full access save is in flight return false instead of racing.
   let releaseSave
   const saveGate = new Promise(resolve => { releaseSave = resolve })
-  rt.save = async () => { await saveGate; return realSave() }
+  rt.save = async (options) => { await saveGate; return realSave(options) }
   const firstFull = rt.computerEndpoint('app-answer', { id: ask1.id, answer: 'full' })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(await rt.computerEndpoint('app-answer', { id: ask1.id, answer: 'full' }), false)
@@ -2419,10 +2423,10 @@ test('computer app-access Full access rolls back on save failure and guards conc
   let releaseAbortSave
   const abortSaveGate = new Promise(resolve => { releaseAbortSave = resolve })
   let calls = 0
-  rt.save = async () => {
+  rt.save = async (options) => {
     calls++
     if (calls === 1) await abortSaveGate
-    return realSave()
+    return realSave(options)
   }
   const abortingFull = rt.computerEndpoint('app-answer', { id: ask2.id, answer: 'full' })
   await new Promise(resolve => setImmediate(resolve))

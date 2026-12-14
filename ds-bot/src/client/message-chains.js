@@ -6,7 +6,7 @@ const HOST = ':is([data-bt-flow-kind],[data-chat-flow-kind])'
 const GROUP = '.bt-group-msg'
 const ROW = '.bt-urow, .bt-umsg'
 const BREAK = '.bt-event, .bt-think, .bt-time-sep, .bt-new-sep, .bt-part-line, .bt-q-inline, .bt-btw-card, .bt-learn-card, .bt-silent-run'
-const HOST_BREAK = '[data-chat-flow-kind=user], [data-chat-flow-kind=steering], [data-chat-flow-kind=command-input], [data-chat-flow-kind=question-reply], [data-chat-flow-kind=turn-error], [data-chat-flow-kind=model-retry], [data-pending-steering]'
+const HOST_BREAK = '[data-bt-flow-kind=user], [data-bt-flow-kind=command-input], [data-chat-flow-kind=user], [data-chat-flow-kind=steering], [data-chat-flow-kind=command-input], [data-chat-flow-kind=question-reply], [data-chat-flow-kind=turn-error], [data-chat-flow-kind=model-retry], [data-pending-steering]'
 
 const sameSpeaker = (a, b) => a?.dataset.btSpeaker !== undefined && a.dataset.btSpeaker === b?.dataset.btSpeaker
 const sameGroup = (a, b) => Boolean(a?.matches(GROUP) && b?.matches(GROUP) && a.dataset.botId && a.dataset.botId === b.dataset.botId)

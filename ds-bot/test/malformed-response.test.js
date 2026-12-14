@@ -169,9 +169,10 @@ for (const finishReason of ['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', '
   test(`a Bot retries a Gemini ${finishReason} stop and completes on the next response`, async t => {
     const unrecovered = await boot(t, false, gemini(finishReason))
     assert.equal(unrecovered.failures.length, 1)
-    assert.equal(unrecovered.failures[0].code, 'PI_AI_ERROR')
+    assert.equal(unrecovered.failures[0].code, finishReason === 'MALFORMED_RESPONSE' ? 'SERVER' : 'PI_AI_ERROR')
+    assert.equal(unrecovered.failures[0].status, undefined)
     assert.ok(unrecovered.failures[0].message.includes(finishReason), unrecovered.failures[0].message)
-    const result = await boot(t, true, gemini(finishReason))
+    const result = await boot(t, true, gemini(finishReason), { retryPolicy: pluginRecoveryPolicy })
     assert.equal(result.attempts, 2)
     assert.equal(result.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed')
   })
@@ -194,6 +195,14 @@ test('a Gemini malformed stop keeps one retry budget when the policy already ret
   const recovered = await boot(t, true, gemini('MALFORMED_FUNCTION_CALL'), { retryPolicy })
   assert.equal(recovered.attempts, 2)
   assert.equal(recovered.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed')
+})
+
+test('a Gemini malformed response leaves its retry budget with the DSH SERVER policy when enabled', async t => {
+  const retryPolicy = { mode: 'normal', maxRetries: 1, retryableCodes: ['SERVER'], backoff: fastBackoff }
+  const result = await boot(t, true, gemini('MALFORMED_RESPONSE', 5), { retryPolicy })
+  assert.equal(result.attempts, 2)
+  assert.equal(result.events.filter(event => event.type === 'llm/retry').length, 1)
+  assert.equal(result.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'error')
 })
 
 function handler(providerPolicy) {
@@ -247,6 +256,15 @@ test('only Gemini malformed stops among PI_AI_ERROR failures consume malformed r
   assert.equal(warnings.length, 0)
   assert.deepEqual(await run({ ...p, failure: { code: 'PI_AI_ERROR', message: 'Unhandled stop reason: MALFORMED_RESPONSE' } }, next), { kind: 'retry' })
   assert.deepEqual(await run({ ...p, failure: { code: 'PI_AI_ERROR', message: 'Provider stopped with: MALFORMED_RESPONSE' } }, next), { kind: 'retry' })
+})
+
+test('a server HTTP error retains its own retry path even when its message matches a Gemini stream stop', async () => {
+  const { run } = handler()
+  const p = payload()
+  const message = 'Provider stopped with: MALFORMED_RESPONSE'
+  assert.equal(await run({ ...p, failure: { code: 'SERVER', status: 503, message } }, next), undefined)
+  const retryPolicy = { mode: 'normal', maxRetries: 2, retryableCodes: ['TIMEOUT'] }
+  assert.deepEqual(await run({ ...p, retryPolicy, failure: { code: 'SERVER', message } }, next), { kind: 'retry' })
 })
 
 test('a retry decided downstream asks for one tool call only after malformed tool-call arguments', async () => {

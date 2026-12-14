@@ -34,6 +34,7 @@ test('a stopped Host is reported explicitly without retrying discovery or busine
 })
 
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
@@ -41,6 +42,7 @@ import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 async function runtimeClient(t, receipt, { withPermissions = false } = {}) {
   const ctx = new Context()
   t.after(async () => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

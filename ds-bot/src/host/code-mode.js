@@ -95,9 +95,10 @@ function capContent(content, maxChars) {
 }
 
 export class CodeModeRegistry {
-  constructor(ctx, config = {}, { filterTools } = {}) {
+  constructor(ctx, config = {}, { filterTools, filterConnectorTools } = {}) {
     this.ctx = ctx
     this.config = Config(config)
+    this.filterConnectorTools = filterConnectorTools
     const runtime = ctx.ptcRuntime
     if (runtime.language !== 'typescript') throw new Error('DS Bot code-mode requires a TypeScript PTC runtime')
     this.native = new NativeToolRegistry('DS Bot code-mode native tools')
@@ -150,11 +151,16 @@ export class CodeModeRegistry {
   include(registry) { return this.native.include(registry) }
 
   get(name, scope) {
-    return name === RUN_CODE_NAME ? this.entry : this.config.mode === 'hybrid' ? this.native.get(name, scope) : undefined
+    if (name === RUN_CODE_NAME) return this.entry
+    if (this.config.mode !== 'hybrid') return undefined
+    const tool = this.native.get(name, scope)
+    return tool !== undefined && (this.filterConnectorTools?.([tool]).includes(tool) ?? true) ? tool : undefined
   }
 
   getAll(scope) {
-    return this.config.mode === 'hybrid' ? [...this.native.getAll(scope), this.entry] : [this.entry]
+    if (this.config.mode !== 'hybrid') return [this.entry]
+    const tools = this.native.getAll(scope)
+    return [...(this.filterConnectorTools?.(tools) ?? tools), this.entry]
   }
 
   mount() {

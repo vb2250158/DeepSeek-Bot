@@ -23,12 +23,14 @@ const PLACEHOLDER = /mock|test|fake|dummy|example|placeholder|should-not|xxx|you
 const VENDORS = /\b(qwen|minimax|stepfun|kimi|moonshot|zhipu|glm|mimo|anthropic|claude|openai|gemini|mistral|xai|zai)\b/i
 // Files that define the look (characters, inks, logos, themes). Vendor names there are
 // brand references; elsewhere they name model routes and can stay.
-const LOOK_FILES = /(^|\/)(src\/client\/(inks|characters|mark|themes|styles)\.js|dev\/(mascot-outlines|characters)\.mjs)$/
+const LOOK_FILES = /(^|\/)(src\/(?:client|shared)\/(inks|characters)\.js|src\/client\/(mark|themes|styles|avatar\/(models|outlines))\.js|dev\/(?:mascot-outlines|characters)\.mjs)$/
 const NOT_PUBLIC = /(^|[\s(`'"]|\.\.\/)(spec|research|backup|shots|attachments|workspace)\/|\.dsh-home/
 // Migration code and its tests must name the legacy ids (old package name, old theme and
 // color keys) to move saved data over; there, and on lines that say "legacy" (旧版), old names stay.
 const LEGACY_FILES = /(^|\/)(src\/client\/storage\.js|src\/legacy\.mjs|test\/legacy[\w-]*\.test\.(?:js|mjs))$/
 const PUBLIC_REPOSITORY_URL = /(?<![\w/:.+-])(?:git\+)?https:\/\/(?:github\.com\/|api\.github\.com\/repos\/|raw\.githubusercontent\.com\/)([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/(DeepSeek-Bot)(?:\.git)?(?=$|[/?#\s"'`<>)\]},;:。！，、])/gi
+// A peer is `"*"` or a lower bound such as `">=0.2.2-rc.5"`; anything else pins the host.
+const LOWER_BOUND_PEER = /^>=\s*\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u
 
 const checkout = realpathSync.native(join(dirname(fileURLToPath(import.meta.url)), '..'))
 const localRules = readLocalRules(checkout)
@@ -140,7 +142,10 @@ else {
     if (!pkg[field]) add(MUST, 'package', 'ds-bot/package.json', 0, `no "${field}" field`)
   }
   for (const [name, range] of Object.entries(pkg.peerDependencies ?? {})) {
-    if (range !== '*') add(KEEP, 'package', 'ds-bot/package.json', 0, `peer ${name} is "${range}", not "*"`)
+    const spec = String(range).trim()
+    if (spec !== '*' && !LOWER_BOUND_PEER.test(spec)) {
+      add(KEEP, 'package', 'ds-bot/package.json', 0, `peer ${name} is "${range}": use "*" or a ">=<version>" lower bound`)
+    }
   }
 }
 for (const name of ['README.md', 'README.zh.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'AGENTS.md', '.gitignore']) {

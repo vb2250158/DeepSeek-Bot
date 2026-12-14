@@ -41,7 +41,7 @@ test('the source Web gate pins and verifies the Windows x64 toolchain and Core c
   assert.match(verify, /process\.platform !== 'win32' \|\| process\.arch !== 'x64'/)
   for (const command of ['node', 'npm', 'pnpm']) assert.ok(verify.includes(`(${command} --version)`))
   assert.match(verify, /git -C core rev-parse HEAD\) -ne \$env:DSH_CORE_SHA/)
-  assert.match(verify, /core\/package\.json'\)\.version !== '0\.2\.3-alpha\.3'/)
+  assert.match(verify, /core\/package\.json'\)\.version !== '0\.2\.3-alpha\.4'/)
 })
 
 test('source Web builds Core and installs both dependency locks before its tests and smoke', () => {
