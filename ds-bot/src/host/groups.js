@@ -50,6 +50,7 @@ import {
   waitsOnMember,
 } from './room-message.js'
 import { createRoomReports } from './room-reports.js'
+import { isScheduleChangeNotice } from './schedules.js'
 import { redactDeep } from './secrets.js'
 import { escapeRegExp, excerpt, headOf, reminderPrompts, splitRef, stripReasoning, textOf } from './text.js'
 import { foregroundAddress, roomMemberAddress } from './threads.js'
@@ -298,6 +299,7 @@ export function extractGroupSessionLines(events, botNameOf = () => undefined) {
         const via = viaOf(source)
         lines.push({ who: 'User', text, ...(files.length > 0 ? { files } : {}), ...(via === undefined ? {} : { via }), ...time, ...(Number.isInteger(event.seq) ? { eventSeq: event.seq } : {}), ...(typeof event.data?.id === 'string' ? { messageId: event.data.id } : {}) })
       } else if (source?.kind === 'schedule') {
+        if (isScheduleChangeNotice({ source, content })) continue
         const prompts = reminderPrompts(textOf(content))
         const text = prompts.length > 0 ? prompts.join('\n') : textOf(content)
         lines.push({ who: 'User', schedule: true, text, ...time, ...(Number.isInteger(event.seq) ? { eventSeq: event.seq } : {}), ...(typeof event.data?.id === 'string' ? { messageId: event.data.id } : {}) })
@@ -474,12 +476,23 @@ export function install(rt) {
     }
     room.seen ??= {}
     if (!reconciled.has(room)) {
-      reconciled.add(room)
       const ahead = rt.ledger.after(bookOf(room.id), room.seq)
       if (ahead.length > 0) {
-        room.seq = Math.max(room.seq, ...ahead.map(record => record.seq))
-        room.log = [...room.log, ...ahead.filter(memberLine).map(record => cutLine(record))].slice(-ROOM_LOG_MAX)
+        // A long ledger can exceed the JS call argument limit. Scan its sequence numbers
+        // and project only the latest member-visible rows for the room cache.
+        let latestSeq = room.seq
+        const tail = []
+        for (let index = ahead.length - 1; index >= 0; index -= 1) {
+          const record = ahead[index]
+          if (Number.isInteger(record.seq) && record.seq > latestSeq) latestSeq = record.seq
+          if (tail.length < ROOM_LOG_MAX && memberLine(record)) tail.push(cutLine(record))
+        }
+        const log = [...room.log, ...tail.reverse()].slice(-ROOM_LOG_MAX)
+        room.seq = latestSeq
+        room.log = log
       }
+      // A failed read leaves the room eligible for reconciliation on the next access.
+      reconciled.add(room)
     }
   }
   rt.ensureRoomLog = ensureRoomLog

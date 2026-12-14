@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -14,6 +14,7 @@ import { isRelayContext, stripHeader } from '../src/client/text.js'
 import { BROWSER_ALLOWED } from '../src/shared/browser-endpoints.js'
 import { roomItems } from '../src/host/mobile.js'
 import { extractGroupSessionLines } from '../src/host/groups.js'
+import { bookFile } from '../src/host/ledger.js'
 
 const textOf = content => (Array.isArray(content) ? content.map(block => block.text ?? '').join('\n') : String(content ?? ''))
 const textBlock = text => [{ type: 'text', text }]
@@ -1125,6 +1126,57 @@ test('re-review fixes: linear-time isAckLikeText, no duplicate deferred ask_back
   // 4) isRelayContext excludes silent stop/note/cancel notices so they never render inside an unrelated turn.
   assert.equal(isRelayContext({ source: { kind: 'bot', role: 'stopped', silent: true, senderSessionId: 'a' } }), false)
   assert.equal(isRelayContext({ source: { kind: 'bot', role: 'stopped', senderSessionId: 'a' } }), true)
+})
+
+test('group ledger reconciliation restores an oversized durable tail and advances past its working row', async t => {
+  const { rt, home, stop } = await start()
+  t.after(stop)
+  const room = { id: 'large-recovery', seq: 0, log: [] }
+  const dir = join(home, 'ledger')
+  mkdirSync(dir, { recursive: true })
+  const last = 160_000
+  const rows = Array.from({ length: last - 1 }, (_, index) => JSON.stringify({ seq: index + 1, text: 'saved' }))
+  rows.push(JSON.stringify({ seq: last, kind: 'working', text: 'waiting' }))
+  writeFileSync(join(dir, bookFile('group-' + room.id)), rows.join('\n') + '\n')
+
+  rt.ensureRoomLog(room)
+  assert.equal(room.seq, last)
+  assert.deepEqual(room.log.map(line => line.seq), Array.from({ length: 60 }, (_, index) => last - 60 + index))
+  assert.ok(room.log.every(line => line.text === 'saved'))
+})
+
+test('a group ledger reconciliation that could not read the ledger is retried on the same room', async t => {
+  const { rt, stop } = await start()
+  t.after(stop)
+  const room = { id: 'retry-recovery', seq: 2, log: [{ seq: 2, text: 'old' }] }
+  t.mock.method(rt.ledger, 'after', () => { throw new Error('fixture ledger read failure') })
+  assert.throws(() => rt.ensureRoomLog(room), /fixture ledger read failure/)
+  rt.ledger.after.mock.restore()
+  t.mock.method(rt.ledger, 'after', (book, since) => {
+    assert.equal(book, 'group-' + room.id)
+    assert.equal(since, 2)
+    return [{ seq: 3, text: 'recovered' }]
+  })
+
+  rt.ensureRoomLog(room)
+  assert.equal(room.seq, 3)
+  assert.deepEqual(room.log.map(line => line.text), ['old', 'recovered'])
+})
+
+test('group history skips administrative schedule changes and keeps delivered reminders', () => {
+  const event = (seq, text) => ({
+    type: 'user/message',
+    seq,
+    time: 1000 + seq,
+    data: { content: textBlock(text), source: { kind: 'schedule' } },
+  })
+  const notice = event(1, '[SCHEDULE CHANGE]\nschedule_id_json: "standup"')
+  const delivered = event(2, '[SCHEDULE REMINDER]\nschedule_id_json: "standup"\nreminder_prompt_json: "Check progress"')
+
+  assert.deepEqual(extractGroupSessionLines([notice]), [])
+  assert.deepEqual(extractGroupSessionLines([notice, delivered]).map(line => [line.schedule, line.eventSeq, line.text]), [
+    [true, 2, 'Check progress'],
+  ])
 })
 
 test('extractGroupSessionLines preserves the channel of backfilled user lines', () => {
