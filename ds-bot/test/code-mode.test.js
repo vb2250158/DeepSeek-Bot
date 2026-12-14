@@ -117,6 +117,7 @@ test('the Bot switch scopes code-mode to owned Bot Agents and restores native ex
   const { ctx, agent, register } = await boot(t)
   const fallback = ctx.tools.get(RUN_CODE_NAME, agent)
   const owned = new Set([agent.session.id])
+  const bot = {}
   const botScope = createScope(ctx, agent)
   agent.ctx = botScope.ctx
   t.after(() => botScope.dispose())
@@ -133,7 +134,14 @@ test('the Bot switch scopes code-mode to owned Bot Agents and restores native ex
   const mount = () => ctx.plugin({
     inject: codeMode.inject,
     apply(child) {
-      rt = { ctx: child, isBotSession: id => owned.has(id), roomOf: id => id === 'group-room' ? {} : undefined, onSaved: () => () => {} }
+      rt = {
+        ctx: child,
+        isBotSession: id => owned.has(id),
+        selfOf: id => id,
+        botOf: id => id === agent.session.id ? bot : undefined,
+        roomOf: id => id === 'group-room' ? {} : undefined,
+        onSaved: () => () => {},
+      }
       installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: Config({}) })
     },
   })
@@ -152,8 +160,26 @@ test('the Bot switch scopes code-mode to owned Bot Agents and restores native ex
   rt.scopeCodeMode(agent)
   assert.equal(ctx.tools.get(RUN_CODE_NAME, agent), executor)
   assert.equal(ctx.tools.get(RUN_CODE_NAME, undefined), fallback)
-  const prompt = await ctx.systemPrompt.assemble({ scope: agent, toolStep: ToolStep.capture(ctx.tools, agent) })
+  const hybridStep = ToolStep.capture(ctx.tools, agent)
+  const prompt = await ctx.systemPrompt.assemble({ scope: agent, toolStep: hybridStep })
   assert.deepEqual(prompt.tools.map(tool => tool.name).sort(), ['read', 'run_code'])
+  bot.codeMode = 'code-only'
+  await rt.scopeCodeMode(agent)
+  assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name), ['run_code'])
+  assert.deepEqual(hybridStep.declarations.map(tool => tool.name).sort(), ['read', 'run_code'])
+  bot.codeMode = 'off'
+  await rt.scopeCodeMode(agent)
+  assert.equal(content(await ctx.tools.execute({ calls: [call('read')], agent, signal: new AbortController().signal })), 'ok')
+  bot.codeMode = 'hybrid'
+  await rt.scopeCodeMode(agent)
+  assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name).sort(), ['read', 'run_code'])
+  bot.codeMode = 'script'
+  await rt.scopeCodeMode(agent)
+  assert.equal(rt.codeModeFor(agent.session.id), 'off')
+  assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name), ['read'])
+  assert.equal(bot.codeMode, 'script', 'saved mode stays intact')
+  bot.codeMode = 'hybrid'
+  await rt.scopeCodeMode(agent)
   owned.add('missing-scope')
   assert.throws(() => rt.scopeCodeMode({ ctx, session: { id: 'missing-scope' } }), /Agent registration scope/)
   owned.delete('missing-scope')

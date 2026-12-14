@@ -67,7 +67,7 @@ async function bootRealDshBot(t, {
     providerRetryPolicy(provider) {
       return alwaysRetry ? resolveRetryPolicy({ mode: 'always' }, provider) : super.providerRetryPolicy(provider)
     }
-    async listModels() { return [{ id: 'm', name: 'm', inputModalities: ['text'] }] }
+    async listModels(provider) { return [{ provider, id: 'm', name: 'm', inputModalities: ['text'] }] }
     async resolveModel(provider, id) {
       return {
         provider,
@@ -499,15 +499,15 @@ test('B2: mid-turn pruning prunes older oversized tool results first and leaves 
   const oldHugeOutput = 'OLD_BUILD_LOG_CHUNK '.repeat(4_000) // ~80,000 chars, below the opening check but large enough to prune mid-turn
   const freshOutput = `FRESH_HEAD ${'FRESH_MIDDLE_KEEP '.repeat(600)} FRESH_TAIL` // ~10,800 chars (>8192)
   const { rt, agent, calls, runTurn } = await bootRealDshBot(t, {
-    contextWindow: 50_000,
+    contextWindow: 60_000,
     defaultMaxTokens: 4_000,
-    checkRatio: 0.8, // usable=46k, check=36.8k, hard=43.7k
+    checkRatio: 0.8, // usable=56k, check=44.8k, hard=53.2k
     withPruner: true,
     toolExecute: async ({ path }) => (path === 'old.log' ? oldHugeOutput : freshOutput),
     onTurn: (step) => {
       if (step === 1) return { toolCall: { id: 'tc-old', name: 'inspect_file', args: { path: 'old.log' } }, usage: { inputTokens: 2_000, outputTokens: 100 } }
       if (step === 2) return { text: 'Checked old.log', usage: { inputTokens: 14_000, cacheReadTokens: 14_000, cacheWriteTokens: 0, outputTokens: 100 } } // warm through the opening step
-      if (step === 3) return { toolCall: { id: 'tc-fresh', name: 'inspect_file', args: { path: 'fresh.log' } }, usage: { inputTokens: 44_500, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 100 } }
+      if (step === 3) return { toolCall: { id: 'tc-fresh', name: 'inspect_file', args: { path: 'fresh.log' } }, usage: { inputTokens: 52_000, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 100 } }
       return { text: 'USED_FRESH_LOG_INTACT', usage: { inputTokens: 20_000, outputTokens: 100 } }
     },
   })
@@ -2210,7 +2210,7 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
 
   class MinimalAdapter extends LlmAdapter {
     providerInfo() { return { id: 'mock', name: 'mock' } }
-    async listModels() { return [{ id: 'm', name: 'm', inputModalities: ['text'] }] }
+    async listModels(provider) { return [{ provider, id: 'm', name: 'm', inputModalities: ['text'] }] }
     async resolveModel(provider, id) {
       return {
         provider,
@@ -2394,7 +2394,7 @@ test('real DSH agent-loop paused after inbox.claim() keeps handoffPending set un
 
   class MinimalAdapter extends LlmAdapter {
     providerInfo() { return { id: 'mock', name: 'mock' } }
-    async listModels() { return [{ id: 'm', name: 'm', inputModalities: ['text'] }] }
+    async listModels(provider) { return [{ provider, id: 'm', name: 'm', inputModalities: ['text'] }] }
     async resolveModel(provider, id) {
       return {
         provider,

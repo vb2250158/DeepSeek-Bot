@@ -5,12 +5,22 @@ import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 const FALLBACKS_KEY = Symbol.for('ds-bot:code-mode-fallbacks')
 const fallbackMap = () => (globalThis[FALLBACKS_KEY] ??= new WeakMap())
 
-export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config }) {
+export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config, defaultEnabled = true }) {
   const scopes = new Map()
   const disposedAgents = new WeakSet()
   const releasedAgents = new WeakSet()
   const fallbackKeys = new Map()
   const fallbacks = fallbackMap()
+
+  const effectiveModeFor = id => {
+    if (!rt.isBotSession(id)) return 'off'
+    const botId = rt.selfOf?.(id)
+    const bot = botId === undefined ? undefined : rt.botOf?.(botId)
+    if (bot && rt.isLocalAgentRef?.(bot.model ?? bot.appliedModel)) return 'off'
+    if (bot?.codeMode === 'off' || bot?.codeMode === 'script') return 'off'
+    if (bot?.codeMode === 'hybrid' || bot?.codeMode === 'code-only') return bot.codeMode
+    return defaultEnabled ? config.mode ?? 'hybrid' : 'off'
+  }
 
   const clearFallback = (key, dispose = true, sessionId) => {
     if (sessionId !== undefined && fallbackKeys.get(sessionId)?.key === key) fallbackKeys.delete(sessionId)
@@ -61,6 +71,11 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
   const releaseEntry = async (id, held, { restore }) => {
     if (scopes.get(id) === held) scopes.delete(id)
     try {
+      held.releaseRoot?.()
+    } catch (error) {
+      rt.warn?.('ds-bot: releasing code-mode root for %s failed: %s', id, error)
+    }
+    try {
       await held.scope.dispose()
     } catch (error) {
       rt.warn?.('ds-bot: disposing code-mode scope for %s failed: %s', id, error)
@@ -72,13 +87,14 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     const id = agent?.session?.id
     if (id === undefined) return
     const held = scopes.get(id)
-    if (!rt.isBotSession(id)) {
+    const mode = effectiveModeFor(id)
+    if (mode === 'off') {
       return held === undefined ? undefined : releaseEntry(id, held, { restore: true })
     }
-    if (held?.agent === agent) return
-    if (held !== undefined) void releaseEntry(id, held, { restore: true })
+    if (held?.agent === agent && held.mode === mode) return
     const key = scopeOf(agent.ctx)
     if (key === undefined) throw new Error('DS Bot code-mode requires an Agent registration scope')
+    if (held !== undefined) void releaseEntry(id, held, { restore: held.agent !== agent })
     releasedAgents.delete(agent)
     clearFallback(key, true)
     const scope = createScope(scopeCtx, key)
@@ -90,18 +106,22 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
       const prefixes = rt.connectorOffFor?.(rt.selfOf?.(id)) ?? []
       return prefixes.length === 0 ? tools : tools.filter(tool => !prefixes.some(prefix => prefix && tool.name.startsWith(prefix)))
     }
+    const entry = { agent, key, scope, mode, releaseRoot: undefined }
     try {
-      plugin.apply(scope.ctx, config, { filterTools: tools => filterConnectorTools(filterTools(tools)), filterConnectorTools })
-      scopes.set(id, { agent, key, scope })
-    } catch (error) {
-      void Promise.resolve().then(() => scope.dispose()).catch(disposeError => {
-        rt.warn?.('ds-bot: disposing failed code-mode scope for %s failed: %s', id, disposeError)
+      plugin.apply(scope.ctx, { ...config, mode }, {
+        filterTools: tools => filterConnectorTools(filterTools(tools)),
+        filterConnectorTools,
+        onRootMounted: release => { entry.releaseRoot = release },
       })
+      scopes.set(id, entry)
+    } catch (error) {
+      void releaseEntry(id, entry, { restore: true })
       throw error
     }
   }
 
   rt.scopeCodeMode = scopeCodeMode
+  rt.codeModeFor = effectiveModeFor
 
   const sync = () => {
     for (const agent of scopeCtx.get('agents')?.list() ?? []) {
@@ -164,6 +184,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     offUnarchiving?.()
     fallbackKeys.clear()
     if (rt.scopeCodeMode === scopeCodeMode) rt.scopeCodeMode = undefined
+    if (rt.codeModeFor === effectiveModeFor) rt.codeModeFor = undefined
     const entries = [...scopes.entries()]
     await Promise.all(entries.map(([id, held]) => releaseEntry(id, held, { restore: true })))
   }, 'ds-bot: code-mode scopes')

@@ -886,8 +886,31 @@ export function install(rt) {
     // The loop admits each step's tools before prompt assembly.
     for (const agent of runningAgents) applyLiveComputer(agent)
   })
+  let lastSavedComputerSig
+  const computerPolicySig = () => {
+    const bots = Object.values(state.bots ?? {})
+    const rooms = Object.values(state.rooms ?? {})
+    let sig = `${enabled() ? 1 : 0}:${providerStatus.state}:${mountedByUs ? 1 : 0}:${rt.chatOwners?.size ?? 0}:${rt.groupOwners?.size ?? 0}`
+    for (const bot of bots) {
+      const taskSids = Object.values(bot.tasks ?? {}).map(task => task?.sessionId ?? '').join(',')
+      sig += `|b:${bot.id}:${levelOf(bot)}:${bot.sessionId ?? ''}:${bot.segments?.length ?? 0}:${taskSids}`
+    }
+    for (const room of rooms) {
+      const memberSids = Object.entries(room.sessions ?? {}).map(([k, v]) => `${k}=${v}`).join(',')
+      sig += `|r:${room.id}:${room.sessionId ?? ''}:${memberSids}`
+    }
+    return sig
+  }
   const offSaved = typeof rt.onSaved === 'function'
-    ? rt.onSaved(() => { if (!stopped) refreshComputer() })
+    ? rt.onSaved(() => {
+      if (stopped) return
+      // Only re-scan live agents when computer policy, Bot levels, or session ownership changed;
+      // tools/change and agent/created already handle new tools and newly created agents.
+      const sig = computerPolicySig()
+      if (sig === lastSavedComputerSig) return
+      lastSavedComputerSig = sig
+      refreshComputer()
+    })
     : undefined
   rt.closeComputerWaiters = () => {
     for (const waiter of [...cursorWaiters]) {

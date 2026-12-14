@@ -30,7 +30,7 @@ For upstream merges and cross-machine sync, run the [maintained Web checks](docs
 
 ## Commands
 
-Use the current Windows source Web target in [docs/dev/testing.md](docs/dev/testing.md): Node `24.22.3`, npm `11.12.1`, pnpm `11.28.5`, Core `1c034a8901d6244fe246f923717cbfffcf146eba` / `0.2.3-alpha.4`. Set `DSH_HARNESS` to that independent Core source checkout. Prepare only the existing native Host, Host/Client library and Web build steps listed there; do not install older npm Core versions for compatibility or build SDK executables and desktop/mobile packages.
+Use the current Windows source Web target in [docs/dev/testing.md](docs/dev/testing.md): Node `24.22.3`, npm `11.12.1`, pnpm `11.28.5`, Core `c2cdf419bb3a33e21dccc0879a1072cc2f5e9ac1` / `0.3.0-rc.2`. Set `DSH_HARNESS` to that independent Core source checkout. Prepare only the existing native Host, Host/Client library and Web build steps listed there; do not install older npm Core versions for compatibility or build SDK executables and desktop/mobile packages.
 
 In `ds-bot/`:
 
@@ -78,6 +78,7 @@ The full workflow is in [CONTRIBUTING.md](CONTRIBUTING.md#how-we-work). The part
 - Before you change behavior, read the design for it in `docs/plans/` (and `docs/vision.md`); for interface work also `docs/design/ui-standard.md`. A change to a decided design needs the maintainer; a new large feature adds its design note to the same pull request.
 - Do not close an issue without evidence: the pull request or commit that fixed it, the issue it duplicates, or the reason it will not be fixed.
 - To triage issues, follow [.agents/skills/issue-triage/SKILL.md](.agents/skills/issue-triage/SKILL.md).
+- To audit and polish client UI interactions against `docs/design/ui-standard.md`, follow [.agents/skills/ui-interaction-audit/SKILL.md](.agents/skills/ui-interaction-audit/SKILL.md).
 - To record a demonstration GIF for an interface change, follow [.agents/skills/record-browser-gif/SKILL.md](.agents/skills/record-browser-gif/SKILL.md).
 
 ## Layout

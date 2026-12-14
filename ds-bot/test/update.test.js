@@ -68,12 +68,18 @@ function start({ source, registries, answers = {}, result = { application: 'rest
     setBundleEnabled: async (name, on) => { enables.push([name, on]); return typeof enable === 'function' ? enable() : enable },
   }
   const profileContext = profile ?? (profileDir ? { dir: profileDir } : undefined)
+  // Pin default channel to 'stable' unless a test explicitly configures or omits it via
+  // `Object.hasOwn(config, 'updateChannel')`, so stable-channel tests stay deterministic
+  // when Alpha CI stamps package.json with a `-alpha.N` prerelease version.
+  const effectiveConfig = Object.hasOwn(config, 'updateChannel')
+    ? config
+    : { updateChannel: 'stable', ...config }
   const rt = {
     ctx: {
       get: name => (name === 'pluginManager' ? pluginManager : name === 'profileContext' ? profileContext : name === 'loader' ? loader : undefined),
       effect: execute => { dispose = execute() },
     },
-    config,
+    config: effectiveConfig,
     home,
     ...(runPluginCommand ? { runPluginCommand } : {}),
     warn: (...args) => warnings.push(args),
@@ -1438,14 +1444,35 @@ test('disposal does not deadlock on pluginManager.installBundle HMR reconciliati
   rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 })
 
-test('plugin update channel supports alpha dist-tag and guards against same-core rollback', async () => {
-  assert.equal(defaultUpdateChannel('0.4.8-rabi.1'), 'stable')
-  assert.equal(defaultUpdateChannel('v0.4.8-alpha.2+build'), 'alpha')
+test('plugin update channel supports alpha dist-tag and allows same-core stable promotion', async () => {
+  assert.equal(defaultUpdateChannel('0.4.10'), 'stable')
+  assert.equal(defaultUpdateChannel('0.4.10-rabi.1'), 'stable')
+  assert.equal(isEligiblePluginUpdate('0.4.10', '0.4.10-rabi.1', 'stable'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.10', '0.4.10-rabi.1', 'alpha'), false)
+  assert.equal(defaultUpdateChannel('0.4.10-alpha.1'), 'alpha')
+  // Stable channel never installs prereleases.
+  assert.equal(isEligiblePluginUpdate('0.4.10-alpha.6', '0.4.10-alpha.5', 'stable'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.11-alpha.1', '0.4.10', 'stable'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.10-alpha.6', '0.4.10', 'stable'), false)
   assert.equal(isEligiblePluginUpdate('0.4.7-alpha.1', '0.4.6', 'stable'), false)
   assert.equal(isEligiblePluginUpdate('0.4.7-alpha.1', '0.4.6', 'alpha'), true)
-  assert.equal(isEligiblePluginUpdate('0.4.7', '0.4.7-alpha.3', 'alpha'), false)
-  assert.equal(isEligiblePluginUpdate('0.4.7', '0.4.7-alpha.3', 'stable'), false)
+  // Standard SemVer: 0.4.10-alpha.5 < 0.4.10, so same-core stable promotion is an upgrade.
+  assert.equal(isEligiblePluginUpdate('0.4.10', '0.4.10-alpha.5', 'stable'), true)
+  assert.equal(isEligiblePluginUpdate('0.4.10', '0.4.10-alpha.5', 'alpha'), true)
+  assert.equal(isEligiblePluginUpdate('0.4.7', '0.4.7-alpha.3', 'alpha'), true)
+  assert.equal(isEligiblePluginUpdate('0.4.7', '0.4.7-alpha.3', 'stable'), true)
   assert.equal(isEligiblePluginUpdate('0.4.8', '0.4.7-alpha.3', 'stable'), true)
+  // Alpha channel advances monotonically; both channels reject downgrades.
+  assert.equal(isEligiblePluginUpdate('0.4.10-alpha.6', '0.4.10-alpha.5', 'alpha'), true)
+  assert.equal(isEligiblePluginUpdate('0.4.11-alpha.1', '0.4.10-alpha.5', 'alpha'), true)
+  assert.equal(isEligiblePluginUpdate('0.4.11', '0.4.10-alpha.5', 'alpha'), true)
+  assert.equal(isEligiblePluginUpdate('0.4.11-alpha.1', '0.4.10', 'alpha'), true)
+  assert.equal(isEligiblePluginUpdate('0.4.10-alpha.6', '0.4.10', 'alpha'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.10-alpha.4', '0.4.10-alpha.5', 'alpha'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.9', '0.4.10-alpha.5', 'stable'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.9', '0.4.10-alpha.5', 'alpha'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.10', '0.4.10', 'stable'), false)
+  assert.equal(isEligiblePluginUpdate('0.4.10', '0.4.10', 'alpha'), false)
 
   const { rt, fetched } = start({
     source: `${PKG.name}@^${PKG.version}`,
@@ -1474,4 +1501,21 @@ test('plugin update channel supports alpha dist-tag and guards against same-core
   assert.equal(stableView.channel, 'stable')
   assert.equal(stableView.available, false)
   assert.equal(stableFetched.includes(`https://registry.example/${PKG.name}/alpha`), false)
+
+  // Versioned GitHub installs on the alpha channel query the full releases list and pick prereleases.
+  const { rt: ghAlphaRt, fetched: ghAlphaFetched } = start({
+    source: 'github:Fei-Craft/DS-Bot#v0.4.0&path:/ds-bot',
+    config: { updateChannel: 'alpha' },
+    answers: {
+      'https://api.github.com/repos/Fei-Craft/DS-Bot/releases?per_page=100': [
+        { tag_name: 'v9.2.0-alpha.1', draft: false, prerelease: true },
+        { tag_name: 'v9.1.0', draft: false, prerelease: false },
+      ],
+    },
+  })
+  const ghAlphaView = await ghAlphaRt.updateCheck({ fresh: true })
+  assert.equal(ghAlphaView.channel, 'alpha')
+  assert.equal(ghAlphaView.available, true)
+  assert.equal(ghAlphaView.latest, '9.2.0-alpha.1')
+  assert.deepEqual(ghAlphaFetched, ['https://api.github.com/repos/Fei-Craft/DS-Bot/releases?per_page=100'])
 })

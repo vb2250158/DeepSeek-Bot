@@ -16,7 +16,7 @@ export function orderedTeamEntries(roster, updatedAtOf, restoreWebPins = false) 
     }
     const ids = Array.isArray(item.sessions) ? item.sessions : []
     return ids.reduce((latest, id) => Math.max(latest, activityTime(updatedAtOf(id))), 0)
-  })
+  }, restoreWebPins ? undefined : { sections: roster.sections })
   if (restoreWebPins) ordered.sort((a, b) => a.item.pinned && b.item.pinned
     ? pinSlot(a.item) - pinSlot(b.item) || activityTime(b.item.pinnedAt) - activityTime(a.item.pinnedAt)
     : 0)

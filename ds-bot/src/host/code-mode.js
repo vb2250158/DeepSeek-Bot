@@ -163,10 +163,11 @@ export class CodeModeRegistry {
     return [...(this.filterConnectorTools?.(tools) ?? tools), this.entry]
   }
 
-  mount() {
+  mount(onRootMounted) {
     const { ctx, entry, program } = this
     return ctx.effect(function* () {
-      yield ctx.tools.setRoot(this)
+      const releaseRoot = ctx.tools.setRoot(this)
+      yield releaseRoot
       yield ctx.systemPrompt.section({
         name: 'tools:code-mode',
         order: ctx.systemPrompt.getSectionOrder('TOOLS_SDK'),
@@ -175,6 +176,7 @@ export class CodeModeRegistry {
           ? renderCompactSdk(program.bindings(toolStep.agent, toolStep), this.config.mode, this.programFormat)
           : '',
       })
+      onRootMounted?.(releaseRoot)
     }.bind(this), 'ds-bot: code-mode root')
   }
 }
@@ -182,5 +184,5 @@ export class CodeModeRegistry {
 export const createFallbackRegistry = () => new NativeToolRegistry()
 
 export function apply(ctx, config, options) {
-  return new CodeModeRegistry(ctx, config, options).mount()
+  return new CodeModeRegistry(ctx, config, options).mount(options?.onRootMounted)
 }

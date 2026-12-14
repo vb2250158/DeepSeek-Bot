@@ -34,6 +34,12 @@ const GENERAL_ITEM_SLOTS = [
 ]
 
 // The child slots of the seat, as ui-settings declares their types.
+// The row that holds the settings trigger. `bt-host-triggerRow` is an external anchor,
+// not styling: third-party sidebar entries find DSH's settings trigger row by
+// `[class*="settingsArea"] [class*="triggerRow"]` (the class DSH's ui-settings-general
+// used). This shell replaces that row, so without the marker those entries silently
+// fall back (#1238). DS Bot's own CSS keys off `bt-settings-row` only.
+export const SETTINGS_ROW_CLASS = 'bt-settings-row bt-host-triggerRow'
 export const SETTINGS_CHILDREN = {
   'settings.notice': { kind: 'single', scope: 'root' },
   'settings.launcher': { kind: 'single', scope: 'root' },
@@ -257,7 +263,7 @@ export function SettingsShell(props) {
   const openSettings = () => actions?.openSettings?.('overview')
   return h(Fragment, null,
     wide ? renderSlot('settings.notice', { openSettings }) : null,
-    h('div', { className: 'bt-settings-row', 'data-rail': wide ? undefined : '' },
+    h('div', { className: SETTINGS_ROW_CLASS, 'data-rail': wide ? undefined : '' },
       renderSlot('settings.launcher', {
         wide, settingsOpen: open, openSettings, openOnboarding,
         ...(shortcut?.keys?.length ? { settingsShortcut: { keys: shortcut.keys, aria: shortcut.aria } } : {}),
@@ -295,6 +301,8 @@ export function SettingsShell(props) {
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
       leaving: rnLeaving,
+      readOnly: Boolean(roster.readOnly),
+      actions,
       onClose: () => actions.closeReleaseNotes?.(),
     }), document.body)) : null,
     step !== undefined ? renderSlot('settings.onboarding', {

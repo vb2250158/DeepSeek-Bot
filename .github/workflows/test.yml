@@ -23,7 +23,7 @@ jobs:
         shell: pwsh
     env:
       DSH_HARNESS: ${{ github.workspace }}/core
-      DSH_CORE_SHA: 1c034a8901d6244fe246f923717cbfffcf146eba
+      DSH_CORE_SHA: c2cdf419bb3a33e21dccc0879a1072cc2f5e9ac1
       DSH_TELEMETRY_DISABLED: '1'
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:

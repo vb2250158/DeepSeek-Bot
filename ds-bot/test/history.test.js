@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { termQuery } from '../src/host/chat-index.js'
 import { canonicalHeadings, cardText, historyEntry, install as installParts, normalizeNoteHeadings, questionReply, readReply, replyText, viewCardText } from '../src/host/parts.js'
-import { VIEW_BYTE_LIMIT, viewBytes } from 'deep-view/core'
+import { VIEW_BYTE_LIMIT, viewBytes } from '../src/deep-view/core.js'
 
 test('cardText shows a question card as the user saw it', () => {
   const card = { question: ' Start where? ', detail: 'pick one', options: [{ label: 'Plan' }, { label: ' ' }, { label: 'Draft' }] }
@@ -253,4 +253,30 @@ test('a persisted say result projects on a page without the tool call and respec
   assert.equal(earlier.cursor, null)
   current = 'replacement'
   assert.deepEqual(await rt.chatPage('chief'), { sessionId: 'replacement', items: [], cursor: null })
+})
+
+test('a settled schedule reply survives a one-event page and a part handoff', async () => {
+  const rt = {
+    config: {},
+    state: { exchangeTurns: {} },
+    pastOwners: new Map(),
+    ctx: { effect() {}, on() {} },
+  }
+  installParts(rt)
+  const reply = { type: 'rabiroute/assistant-schedule-reply', seq: 19, time: 300, data: { turn: 17, text: 'Scheduled result.' } }
+  const end = { type: 'turn/end', seq: 20, data: { turn: 17, reason: { kind: 'stop' } } }
+  const start = { type: 'turn/start', seq: 17, data: { turn: 17 } }
+  let trace = [end, reply, start]
+  rt.eventsBackwards = async function* () { yield* trace }
+
+  assert.deepEqual(rt.displayItems('direct', [reply], undefined, 17, { scheduledEnds: new Map([[17, 20]]) }), [
+    { kind: 'bot', text: 'Scheduled result.', time: 300, seq: 19, turn: 17 },
+  ])
+  for (const trackExternal of [false, true]) {
+    assert.deepEqual(await Array.fromAsync(rt.partLines('direct', undefined, { trackExternal })), [
+      { text: 'You: Scheduled result.', time: 300, seq: 20, who: 'you' },
+    ])
+  }
+  trace = [{ ...end, data: { turn: 17, reason: { kind: 'aborted' } } }, reply, start]
+  assert.deepEqual(await Array.fromAsync(rt.partLines('direct')), [])
 })

@@ -14,7 +14,9 @@ const missing = required.filter(name => {
 })
 const requirement = `DS Bot code-mode requires DSH >= ${minimum}; host @deepseek-ai/dsh-tools is ${host.version}`
 if (missing.length > 0 || semver.lt(host.version, minimum)) {
-  throw new Error(`${requirement}${missing.length > 0 ? `; missing packages: ${missing.join(', ')}` : ''}`)
+  const error = new Error(`${requirement}${missing.length > 0 ? `; missing packages: ${missing.join(', ')}` : ''}`)
+  error.code = 'DS_BOT_CODE_MODE_UNAVAILABLE'
+  throw error
 }
 
 const implementation = await import('./src/host/code-mode.js').catch(error => {

@@ -4,7 +4,7 @@
 import { createElement as h, Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Input, InlineEditor, Menu, Modal, Switch } from './dsh-primitives.js'
 import { BotAvatar, RoomAvatar } from './mark.js'
-import { ClockIcon, ChevronRightIcon, PauseIcon, PencilIcon, PlusIcon, ResumeIcon, TrashIcon } from './icons.js'
+import { ClockIcon, ChevronRightIcon, CodeIcon, PauseIcon, PencilIcon, PlusIcon, RefreshIcon, ResumeIcon, TrashIcon } from './icons.js'
 import { Segmented, reducedMotion } from './motion.js'
 import { SelectMenu } from './select-menu.js'
 import { dateLocale, hostText, t } from './i18n.js'
@@ -150,11 +150,41 @@ export const nextText = (task) => {
 const lateOnce = task => (task.kind === 'at' || task.kind === 'after') && Date.parse(task.scheduledAt) <= Date.now()
 const canPauseTask = task => (task.status === 'active' || task.status === 'paused') && !lateOnce(task)
 
+function formatCheckOutcome(result) {
+  if (!result) return ''
+  const ms = Number.isFinite(result.durationMs) ? ` · ${result.durationMs} ms` : ''
+  if (result.outcome === 'noop') {
+    return `${t('No action needed · 0 tokens')}${result.summary ? ` · ${result.summary}` : ''}${ms}`
+  }
+  if (result.outcome === 'triggered') {
+    const label = result.dryRun ? t('Would wake Bot') : t('Woke Bot')
+    return `${label}${result.summary ? `: ${result.summary}` : ''}${ms}`
+  }
+  if (result.outcome === 'busy') return t('Check is already running')
+  if (result.error) return hostText(result.error)
+  return ''
+}
+
+function scriptHintParts(task) {
+  if (task.mode !== 'script') return []
+  const parts = []
+  if ((task.checkCount ?? 0) > 0) {
+    parts.push(t('Checked {checked} · Woke {triggered}', { checked: task.checkCount, triggered: task.triggerCount ?? 0 }))
+  }
+  if (task.pausedReason === 'error_limit') {
+    parts.push(t('Paused after repeated errors'))
+  }
+  return parts
+}
+
 function TaskRow({ task, actions, onView, showBot, roster, canPause, initiallyExpanded = false }) {
   const readOnly = Boolean(roster?.readOnly)
+  const isScript = task.mode === 'script'
   const [confirming, setConfirming] = useState(false)
   const [expanded, setExpanded] = useState(initiallyExpanded)
   const [busy, setBusy] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [runNote, setRunNote] = useState(null)
   useEffect(() => {
     if (!confirming) return undefined
     const timer = setTimeout(() => setConfirming(false), 3000)
@@ -178,17 +208,51 @@ function TaskRow({ task, actions, onView, showBot, roster, canPause, initiallyEx
       void actions.schedules?.().then(onView, () => {})
     })
   }
-  const pausable = canPause && canPauseTask(task)
+  const runNow = () => {
+    if (readOnly || !isScript || running || typeof actions.scheduleRun !== 'function') return
+    setRunning(true)
+    setFailed('')
+    setRunNote(null)
+    void actions.scheduleRun(task.id, false).then((payload) => {
+      setRunning(false)
+      if (payload?.view !== undefined) onView(payload.view)
+      const outcome = payload?.result
+      if (outcome?.outcome === 'error') {
+        setFailed(formatCheckOutcome(outcome))
+      } else if (outcome) {
+        setRunNote({ kind: outcome.outcome, text: formatCheckOutcome(outcome) })
+      }
+    }, (failure) => {
+      setRunning(false)
+      setFailed(hostText(failure?.message ?? String(failure)))
+    })
+  }
+  const pausable = (canPause || isScript) && canPauseTask(task)
   const room = task.roomId ? roster.roomsById[task.roomId] : undefined
+  const hintLine = [timingText(task), room ? t('in {name}', { name: room.name }) : '', ...scriptHintParts(task)].filter(Boolean).join(' · ')
   // The reason a pause or resume failed goes on a line of its own: not inside the row's
   // expand button, and not dimmed with a paused row.
   return h(Fragment, null, h('div', { className: 'bt-set-row bt-task', 'data-done': task.status === 'active' ? undefined : '', 'data-busy': busy || undefined },
     showBot ? h(BotAvatar, { bot: roster.byId[task.botId], size: 28, badge: false, live: false }) : null,
     h('button', { type: 'button', className: 'bt-set-copy bt-task-copy', 'aria-expanded': expanded || undefined, onClick: () => setExpanded(open => !open) },
-      h('span', { className: 'bt-task-title' }, task.title),
-      h('span', { className: 'bt-set-hint' }, [timingText(task), room ? t('in {name}', { name: room.name }) : ''].filter(Boolean).join(' · ')),
-      task.prompt && task.prompt !== task.title ? h('span', { className: 'bt-task-prompt', 'data-open': expanded || undefined }, task.prompt) : null),
-    h('span', { className: 'bt-task-next', 'data-state': task.state === 'overdue' ? 'overdue' : undefined }, nextText(task)),
+      h('span', { className: 'bt-task-title-line' },
+        h('span', { className: 'bt-task-title' }, task.title),
+        isScript ? h('span', { className: 'bt-task-badge' }, h(CodeIcon), t('Check script')) : null),
+      h('span', { className: 'bt-set-hint' }, hintLine),
+      isScript
+        ? (!expanded
+            ? (task.lastError
+                ? h('span', { className: 'bt-danger bt-task-prompt' }, task.lastError.split(/\r?\n/, 1)[0])
+                : task.lastSummary
+                  ? h('span', { className: 'bt-task-prompt' }, task.lastSummary)
+                  : null)
+            : null)
+        : (task.prompt && task.prompt !== task.title ? h('span', { className: 'bt-task-prompt', 'data-open': expanded || undefined }, task.prompt) : null)),
+    h('span', { className: 'bt-task-next', 'data-state': task.state === 'overdue' || task.pausedReason === 'error_limit' ? 'overdue' : undefined }, nextText(task)),
+    isScript && typeof actions.scheduleRun === 'function' ? h('button', {
+      type: 'button', className: 'bt-mini bt-task-remove bt-task-run', disabled: busy || running || readOnly,
+      'aria-label': t('Run check now'), title: t('Run check now'), onClick: runNow,
+    }, h(RefreshIcon)) : null,
     pausable ? h('button', {
       type: 'button', className: 'bt-mini bt-task-remove bt-task-pause', disabled: busy || readOnly,
       'aria-label': task.status === 'active' ? t('Pause task') : t('Resume task'), title: task.status === 'active' ? t('Pause task') : t('Resume task'), onClick: toggle,
@@ -197,6 +261,11 @@ function TaskRow({ task, actions, onView, showBot, roster, canPause, initiallyEx
       type: 'button', className: 'bt-mini bt-task-remove', 'data-confirm': confirming || undefined, disabled: busy || readOnly,
       'aria-label': confirming ? t('Click again to delete') : t('Delete task'), title: confirming ? undefined : t('Delete task'), onClick: remove,
     }, confirming ? t('Delete') : h(TrashIcon))),
+  isScript && expanded ? h('div', { className: 'bt-set-row bt-task-script-detail' },
+    task.lastSummary ? h('span', { className: 'bt-set-hint' }, `${t('Last check')}: ${task.lastSummary}`) : null,
+    task.lastError ? h('span', { className: 'bt-danger bt-set-hint' }, `${t('Last error')}: ${task.lastError}`) : null,
+    task.script ? h('pre', { className: 'bt-task-code-preview' }, task.script) : null) : null,
+  runNote ? h('div', { className: 'bt-set-row bt-task-outcome', 'data-kind': runNote.kind }, h('span', { className: 'bt-set-hint' }, runNote.text)) : null,
   failed ? h('div', { className: 'bt-set-row bt-task-failed', role: 'alert' }, h('span', { className: 'bt-danger bt-set-hint' }, failed)) : null)
 }
 
@@ -378,7 +447,7 @@ export function RabiSchedules({ bot, actions, tasks = [], roster, summary = fals
     h('div', { className: summary ? 'bt-task-list' : 'bt-set-card' }, all.map(task => task.source === 'rabi'
       ? h(RabiScheduleRow, { key: `rabi:${task.id}`, task, bot, actions, summary, readOnly, onView: refresh, onEdit: () => void openEditor(task) }) : summary
       ? h('button', { key: `${task.source ?? 'dsh'}:${task.id}`, type: 'button', className: 'bt-task-line', onClick: () => actions.openSettings('schedules', `bot:${bot.id}`) },
-          h(ClockIcon), h('span', { className: 'bt-task-line-title' }, task.title), h('span', { className: 'bt-task-line-when' }, task.source === 'rabi' ? `${timingText(task)} · ${nextText(task)}` : timingText(task)))
+          task.mode === 'script' ? h(CodeIcon) : h(ClockIcon), h('span', { className: 'bt-task-line-title' }, task.title), h('span', { className: 'bt-task-line-when' }, task.source === 'rabi' ? `${timingText(task)} · ${nextText(task)}` : timingText(task)))
       : h(TaskRow, { key: task.id, task, actions, roster, onView: publish }))))
 }
 
@@ -598,25 +667,46 @@ function inAnHour() {
 }
 const KINDS = [['at', 'Once'], ['daily', 'Every day'], ['weekly', 'Every week'], ['every', 'Repeat']]
 const UNITS = [['minutes', 1, 'minutes'], ['hours', 60, 'hours'], ['days', 1440, 'days']]
+const SCRIPT_PLACEHOLDER = 'const res = await tools.web_fetch({ url: "https://example.com/status" });\nif (!res.body.content.includes("ERROR")) return null;\nreturn "Service check failed — inspect latest status.";'
 
-export function TaskForm({ roster, actions, start, onDone, onCancel }) {
+export function TaskForm({ roster, actions, start, canPrompt = true, canScript = false, onDone, onCancel }) {
   // A task goes to a Bot's chat or to a group chat, where it reads as your message.
+  const [mode, setMode] = useState(() => (!canPrompt && canScript ? 'script' : 'prompt'))
   const [target, setTarget] = useState(start ?? roster.bots[0]?.id ?? '')
   const [title, setTitle] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [kind, setKind] = useState('daily')
+  const [script, setScript] = useState('')
+  const [kind, setKind] = useState(() => (!canPrompt && canScript ? 'every' : 'daily'))
+  const [kindTouched, setKindTouched] = useState(false)
   const [at, setAt] = useState(inAnHour)
   const [time, setTime] = useState('09:00')
   const [weekdays, setWeekdays] = useState([1, 2, 3, 4, 5])
-  const [count, setCount] = useState(1)
-  const [unit, setUnit] = useState('hours')
+  const [count, setCount] = useState(() => (!canPrompt && canScript ? 5 : 1))
+  const [unit, setUnit] = useState(() => (!canPrompt && canScript ? 'minutes' : 'hours'))
   const [busy, setBusy] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState(null)
   const [error, setError] = useState('')
   const formRef = useRef(null)
   useEffect(() => { formRef.current?.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' }) }, [])
+  const switchMode = (nextMode) => {
+    setMode(nextMode)
+    setError('')
+    setTestResult(null)
+    if (!kindTouched) {
+      if (nextMode === 'script') {
+        setKind('every')
+        setCount(5)
+        setUnit('minutes')
+      } else {
+        setKind('daily')
+      }
+    }
+  }
   const validAt = kind !== 'at' || (at !== '' && Number.isFinite(Date.parse(at)))
   const validDays = kind !== 'weekly' || weekdays.length > 0
   const validEvery = kind !== 'every' || (Number.isFinite(Number(count)) && Number(count) >= 1)
+  const validBody = mode === 'script' ? script.trim() !== '' : prompt.trim() !== ''
   const timing = () => {
     if (kind === 'at') {
       const parsed = new Date(at)
@@ -631,6 +721,26 @@ export function TaskForm({ roster, actions, start, onDone, onCancel }) {
     if (kind === 'weekly' && weekdays.length === 0) throw new Error('pick a day')
     return { kind, time, timeZone: localZone(), ...(kind === 'weekly' ? { weekdays } : {}) }
   }
+  const testScript = () => {
+    if (testing || !target || script.trim() === '' || typeof actions.scheduleTest !== 'function') return
+    setTesting(true)
+    setError('')
+    setTestResult(null)
+    void actions.scheduleTest({ target, title: title.trim() || 'Check draft', script, prompt })
+      .then((payload) => {
+        setTesting(false)
+        const outcome = payload?.result
+        if (!outcome) return
+        if (outcome.outcome === 'error') {
+          setError(formatCheckOutcome(outcome))
+        } else {
+          setTestResult({ kind: outcome.outcome, text: formatCheckOutcome({ ...outcome, dryRun: true }) })
+        }
+      }, (failure) => {
+        setTesting(false)
+        setError(hostText(failure?.message ?? String(failure)))
+      })
+  }
   const submit = (event) => {
     event.preventDefault()
     if (busy) return
@@ -638,13 +748,27 @@ export function TaskForm({ roster, actions, start, onDone, onCancel }) {
     setError('')
     let when
     try { when = timing() } catch { setError(kind === 'weekly' ? t('Pick at least one day') : t('Pick a date and time')); setBusy(false); return }
-    void actions.scheduleCreate({ target, title, prompt, when })
+    const payload = mode === 'script'
+      ? { mode: 'script', target, title, script, prompt, when }
+      : { target, title, prompt, when }
+    void actions.scheduleCreate(payload)
       .then(onDone, (failure) => { setError(hostText(failure?.message ?? String(failure))); setBusy(false) })
   }
   const toggleDay = day => setWeekdays(days => (days.includes(day) ? days.filter(item => item !== day) : [...days, day].sort()))
   const rabiBot = roster.bots.find(bot => bot.id === target)
-  if (rabiBot && actions.rabiWorkspace) return h(NewRabiSchedule, { key: rabiBot.id, bot: rabiBot, roster, actions, onTarget: setTarget, onCancel })
+  const rabiPrompt = Boolean(rabiBot && actions.rabiWorkspace)
+  const modeChoice = (canPrompt || rabiPrompt) && canScript ? h('div', { className: 'bt-set-row bt-bs-row' },
+      h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Mode'))),
+      h(Segmented, { label: t('Mode'), value: mode }, [
+        h('button', { key: 'prompt', type: 'button', 'aria-pressed': mode === 'prompt', onClick: () => switchMode('prompt') }, t('Prompt')),
+        h('button', { key: 'script', type: 'button', 'aria-pressed': mode === 'script', onClick: () => switchMode('script') }, t('Check script')),
+      ])) : null
+  if (rabiPrompt && mode === 'prompt') {
+    const form = h(NewRabiSchedule, { key: rabiBot.id, bot: rabiBot, roster, actions, onTarget: setTarget, onCancel })
+    return modeChoice === null ? form : h(Fragment, null, modeChoice, form)
+  }
   return h('form', { ref: formRef, className: 'bt-set-card bt-task-form', onSubmit: submit },
+    modeChoice,
     h('div', { className: 'bt-set-row bt-bs-row' },
       h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Send to'))),
       h(SelectMenu, {
@@ -659,13 +783,28 @@ export function TaskForm({ roster, actions, start, onDone, onCancel }) {
       })),
     h('label', { className: 'bt-set-row bt-bs-row' },
       h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Name'))),
-      h('input', { className: 'bt-bs-input', value: title, maxLength: 120, placeholder: t('Morning briefing'), autoFocus: true, onChange: event => setTitle(event.target.value) })),
-    h('label', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
-      h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('What to do'))),
-      h('textarea', { className: 'bt-bs-input bt-bs-area', value: prompt, rows: 3, placeholder: t('Sum up what changed since yesterday and what needs me today.'), onChange: event => setPrompt(event.target.value) })),
+      h('input', { className: 'bt-bs-input', value: title, maxLength: 120, placeholder: mode === 'script' ? t('Check CI status') : t('Morning briefing'), autoFocus: true, onChange: event => setTitle(event.target.value) })),
+    mode === 'script'
+      ? h(Fragment, null,
+          h('label', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
+            h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Check script'))),
+            h('textarea', {
+              className: 'bt-bs-input bt-bs-area bt-task-code',
+              value: script,
+              rows: 5,
+              spellCheck: false,
+              placeholder: SCRIPT_PLACEHOLDER,
+              onChange: event => setScript(event.target.value),
+            })),
+          h('label', { className: 'bt-set-row bt-bs-row' },
+            h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Fallback prompt'))),
+            h('input', { className: 'bt-bs-input', value: prompt, placeholder: t('Optional, used if script returns true'), onChange: event => setPrompt(event.target.value) })))
+      : h('label', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
+          h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('What to do'))),
+          h('textarea', { className: 'bt-bs-input bt-bs-area', value: prompt, rows: 3, placeholder: t('Sum up what changed since yesterday and what needs me today.'), onChange: event => setPrompt(event.target.value) })),
     h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
       h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('When'))),
-      h(Segmented, { label: t('When'), value: kind }, KINDS.map(([id, label]) => h('button', { key: id, type: 'button', 'aria-pressed': kind === id, onClick: () => setKind(id) }, t(label)))),
+      h(Segmented, { label: t('When'), value: kind }, KINDS.map(([id, label]) => h('button', { key: id, type: 'button', 'aria-pressed': kind === id, onClick: () => { setKindTouched(true); setKind(id) } }, t(label)))),
       h('div', { key: kind, className: 'bt-task-when bt-veil' },
         kind === 'at' ? h('input', { className: 'bt-input', type: 'datetime-local', value: at, 'aria-label': t('Date and time'), onChange: event => setAt(event.target.value) }) : null,
         kind === 'weekly' ? h('div', { className: 'bt-task-days', role: 'group', 'aria-label': t('Days') }, [1, 2, 3, 4, 5, 6, 7].map(day => h('button', {
@@ -682,10 +821,14 @@ export function TaskForm({ roster, actions, start, onDone, onCancel }) {
             options: UNITS.map(([id, , label]) => ({ value: id, label: t(label) })),
             onChange: setUnit,
           })) : null)),
+    testResult ? h('div', { className: 'bt-set-row bt-task-outcome', 'data-kind': testResult.kind }, h('span', { className: 'bt-set-hint' }, testResult.text)) : null,
     error ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-danger bt-set-hint' }, error)) : null,
     h('div', { className: 'bt-set-row bt-task-foot' },
+      mode === 'script' && typeof actions.scheduleTest === 'function'
+        ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy || testing || !target || script.trim() === '', onClick: testScript }, testing ? t('Testing…') : t('Test check'))
+        : null,
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onCancel }, t('Cancel')),
-      h('button', { type: 'submit', className: 'bt-send bt-soft-sm', disabled: busy || !target || title.trim() === '' || prompt.trim() === '' || !validAt || !validDays || !validEvery }, busy ? t('Creating…') : t('Create task'))))
+      h('button', { type: 'submit', className: 'bt-send bt-soft-sm', disabled: busy || !target || title.trim() === '' || !validBody || !validAt || !validDays || !validEvery }, busy ? t('Creating…') : t('Create task'))))
 }
 
 // Settings has no schedule service to show: either the DSH schedule plugin is off
@@ -780,7 +923,8 @@ export function SchedulesPage({ roster, actions, start }) {
     }
     return offContent(h('div', { className: 'bt-set-hint' }, t('Loading…')), 'loading')
   }
-  if (!view.available) {
+  const hasAnyService = view.available === true || view.scriptAvailable === true || (view.tasks?.length ?? 0) > 0
+  if (!hasAnyService) {
     if (view.pending === true) return offContent(h('div', { className: 'bt-set-hint' }, t('Starting scheduled tasks…')), 'pending')
     return offContent(h(AutomationOff, { view, actions, readOnly, onEnabled: publish, onRetry: retry }), 'off')
   }
@@ -789,12 +933,23 @@ export function SchedulesPage({ roster, actions, start }) {
     ...roster.bots.map(bot => [bot.id, h(BotAvatar, { bot, size: 18, badge: false, live: false }), bot.name, view.tasks.filter(task => task.botId === bot.id)]),
     ...roster.rooms.map(room => [room.id, h(RoomAvatar, { room, roster, size: 18 }), room.name, view.tasks.filter(task => task.botId === undefined && task.roomId === room.id)]),
   ].filter(([id, , , tasks]) => tasks.length > 0 && (owner === null || id === owner))
+  const canCreate = view.available === true || view.scriptAvailable === true
   const addBar = adding ? null : h('div', { className: 'bt-actions' },
-    h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'new-task', disabled: readOnly, onClick: () => { if (!readOnly) setAdding(true) } }, h(PlusIcon), t('New task')),
+    canCreate ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'new-task', disabled: readOnly, onClick: () => { if (!readOnly) setAdding(true) } }, h(PlusIcon), t('New task')) : null,
     showAll)
   return [
     ...rabiSections,
-    adding && !readOnly ? h(TaskForm, { key: 'form', roster, actions, start: addTarget, onDone: shown, onCancel: closeForm }) : null,
+    !view.available && !adding ? h(AutomationOff, { key: 'off', view, actions, readOnly, onEnabled: publish, onRetry: retry }) : null,
+    adding && canCreate && !readOnly ? h(TaskForm, {
+      key: 'form',
+      roster,
+      actions,
+      start: addTarget,
+      canPrompt: view.available === true,
+      canScript: view.scriptAvailable === true,
+      onDone: shown,
+      onCancel: closeForm,
+    }) : null,
     byChat.length === 0
       ? (!adding ? h('section', { key: 'none', className: 'bt-set-section' },
           h('div', { className: 'bt-la-sec-head' }, h('h3', null, t('Scheduled tasks · {count}', { count: 0 })), addBar),
@@ -813,12 +968,13 @@ export function BotSchedules({ bot, roster, actions }) {
   const [enabling, setEnabling] = useState(false)
   const [enableError, setEnableError] = useState('')
   if (view === null && !actions.rabiWorkspace) return null
-  const tasks = view?.available ? view.tasks.filter(task => task.botId === bot.id) : []
+  const hasAnyService = view?.available === true || view?.scriptAvailable === true || (view?.tasks?.length ?? 0) > 0
+  const tasks = hasAnyService ? view.tasks.filter(task => task.botId === bot.id) : []
   const readOnly = Boolean(roster?.readOnly)
-  const restartRequired = view !== null && !view.available && view.restartRequired === true
-  const pending = view !== null && !view.available && view.pending === true
-  const canEnable = view !== null && !view.available && !restartRequired && !pending && view.canEnable === true && typeof actions.scheduleEnable === 'function'
-  const lockedDisabled = view !== null && !view.available && !restartRequired && !pending && !canEnable && view.reason === 'disabled'
+  const restartRequired = view !== null && !hasAnyService && view.restartRequired === true
+  const pending = view !== null && !hasAnyService && view.pending === true
+  const canEnable = view !== null && !hasAnyService && !restartRequired && !pending && view.canEnable === true && typeof actions.scheduleEnable === 'function'
+  const lockedDisabled = view !== null && !hasAnyService && !restartRequired && !pending && !canEnable && view.reason === 'disabled'
   const enable = () => {
     if (enabling || !canEnable || readOnly) return
     setEnabling(true)
@@ -837,7 +993,7 @@ export function BotSchedules({ bot, roster, actions }) {
     h('h3', null, t('Scheduled tasks')),
     actions.rabiWorkspace ? h(RabiSchedules, { key: bot.id, bot, actions, roster }) : null,
     view === null ? null : h('div', { className: 'bt-set-card' },
-      !view.available
+      !hasAnyService
         ? [
             h('div', { key: 'off', className: 'bt-set-row bt-bs-row' },
               h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-set-hint' },
@@ -864,7 +1020,8 @@ export function BotSchedules({ bot, roster, actions }) {
 // The details panel's line: the Bot's next tasks, or how to add one.
 export function ScheduleSummary({ bot, actions, roster }) {
   const view = useSchedules(actions)
-  const tasks = view?.available ? view.tasks.filter(task => task.botId === bot.id && task.status === 'active') : []
+  const hasAnyService = view?.available === true || view?.scriptAvailable === true || (view?.tasks?.length ?? 0) > 0
+  const tasks = hasAnyService ? view.tasks.filter(task => task.botId === bot.id && task.status === 'active') : []
   if (actions.rabiWorkspace) return h(RabiSchedules, { key: bot.id, bot, actions, tasks, roster, summary: true })
   const offLabel = view?.pending ? t('Starting scheduled tasks…')
     : view?.restartRequired ? t('Restart DS Bot for scheduled tasks to take effect.')
@@ -874,17 +1031,25 @@ export function ScheduleSummary({ bot, actions, roster }) {
   return h('div', null,
     h('div', { className: 'bt-section-title' }, tasks.length === 0 ? t('Scheduled tasks') : t('Scheduled tasks · {count}', { count: tasks.length })),
     tasks.length === 0
-      ? h('button', { type: 'button', className: 'bt-more', onClick: () => actions.openSettings('schedules', bot.id) }, view?.available === false ? offLabel : t('No scheduled tasks yet. Add one'))
+      ? h('button', { type: 'button', className: 'bt-more', onClick: () => actions.openSettings('schedules', bot.id) }, view !== null && !hasAnyService ? offLabel : t('No scheduled tasks yet. Add one'))
       : h('div', { className: 'bt-task-list' }, tasks.slice(0, 3).map(task => h('button', { key: task.id, type: 'button', className: 'bt-task-line', onClick: () => actions.openSettings('schedules', `bot:${bot.id}`) },
 
-          h(ClockIcon), h('span', { className: 'bt-task-line-title' }, task.title), h('span', { className: 'bt-task-line-when' }, timingText(task))))))
+          task.mode === 'script' ? h(CodeIcon) : h(ClockIcon), h('span', { className: 'bt-task-line-title' }, task.title), h('span', { className: 'bt-task-line-when' }, timingText(task))))))
 }
 
 export const SCHEDULE_CSS = `
 .bt-task{gap:10px}
 .bt-task[data-done]{opacity:.6}
 .bt-task[data-busy]{opacity:.4}
+.bt-task-title-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .bt-task-title{font-size:13px;line-height:18px;font-weight:500;overflow-wrap:anywhere}
+.bt-task-badge{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:999px;border:.5px solid var(--bt-line-2);background:var(--bt-hover);color:var(--bt-ink-2);font-size:11px;line-height:15px;font-weight:500;white-space:nowrap}
+.bt-task-badge svg{width:11px;height:11px;flex:none}
+.bt-task-code{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;line-height:17px}
+.bt-task-script-detail{flex-direction:column;align-items:stretch;gap:6px;padding-top:6px;padding-bottom:10px}
+.bt-task-code-preview{margin:0;padding:8px 10px;border-radius:8px;border:.5px solid var(--bt-line);background:var(--bt-hover);color:var(--bt-ink);font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;line-height:16px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;user-select:text}
+.bt-task-outcome{padding-top:6px;padding-bottom:8px}
+.bt-task-outcome[data-kind=triggered] .bt-set-hint{color:var(--bt-ink)}
 .bt-task-prompt{font-size:12px;line-height:16px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bt-task-prompt[data-open]{display:block;-webkit-line-clamp:unset;overflow:visible;overflow-wrap:anywhere;white-space:pre-wrap}
 .bt-task-copy{padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
