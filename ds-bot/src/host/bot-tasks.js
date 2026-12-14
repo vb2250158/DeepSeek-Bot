@@ -485,6 +485,9 @@ export function install(rt) {
     const ownerKey = ownerKeyOf(owner)
     const hitResult = (hit, key) => {
       const sid = hit.durableSessionId ?? hit.sessionId ?? findLiveAdmittedSession(requestId, key)
+      if (hit.userMessage !== true && typeof sid === 'string' && isSupersededPart(sid)) {
+        return undefined
+      }
       // Only an append-only user/message receipt is permanent admission
       // evidence. Every other cached hit descends from volatile inbox state —
       // the message can be claimed and cancelled before its user/message
@@ -610,6 +613,12 @@ export function install(rt) {
     const agents = ctx.get?.('agents')
     const coldCandidates = []
     for (const [sid, meta] of candidates) {
+      if (meta.immutable && isSupersededPart(sid)) {
+        // An archived part can still have an attached Agent during recovery.
+        // Use its persisted transcript to distinguish started turns from stranded inbox entries.
+        coldCandidates.push([sid, meta])
+        continue
+      }
       if (admittedRpcIds.get(sid)?.has(requestId)) {
         // The session-level cache says the evidence was seen here — but for a
         // live session that same evidence re-derives cheaply and exactly,
@@ -734,7 +743,12 @@ export function install(rt) {
       }
       if (foundIds.has(requestId)) {
         const userMessage = classified.userMessages.has(requestId)
-        const durable = isPersisted && durableOnColdPart(sid, userMessage)
+        // Point observation can return a live Session even with preferPersisted.
+        // Finish the same transcript flush used by the sender before acknowledging it.
+        const durable = isPersisted
+          ? durableOnColdPart(sid, userMessage)
+          : userMessage && isSupersededPart(sid) && liveAdmissionKind(sid, requestId) === 'userMessage'
+            && await confirmSessionFlushed(sid, requestId)
         noteAdmittedRpc(sid, requestId, { durable, userMessage })
         return { admitted: true, sessionId: sid, durable, userMessage }
       }

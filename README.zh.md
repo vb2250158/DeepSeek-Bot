@@ -1,14 +1,16 @@
 <p align="center"><a href="https://dsbot.app"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="DS Bot" width="260"></picture></a></p>
 
+在 Bot 私聊发来新消息可继续普通暂停的前台工作。损坏的会话记录仍需修复，已尝试的旧投递不会重新执行。 旧分段里已写入会话的消息可凭原记录确认。仅留在旧收件箱里的输入，在接收分段保存后才会确认。
+
 # DS Bot
 
 **官网：[dsbot.app](https://dsbot.app)** · [English](README.md) | 中文 · [文档导航](docs/README.md) · [愿景](docs/vision.zh.md) · [已知问题](docs/known-issues.zh.md) · [参与开发](CONTRIBUTING.zh.md)
 
 ![版本](https://img.shields.io/badge/版本-v0.4.8--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.4-4D6BFE) ![许可](https://img.shields.io/badge/许可-Apache_2.0-green)
 
-本 fork 已合并上游 0.3.10（0.3.10-rabi.1），保留公开 Bot 平等管理、Rabi 助手预设和延迟加载。私密 Bot 通过原生 Bot 工具向团队发布内容前需要批准；删除后，其文件夹、记忆和聊天仍受保护，可在设置中解除。Rabi 绑定 Bot 的记忆和学习技能继续由 Rabi 管理，项目 AGENTS.md 提案仍可使用。Office 目录输入拒绝内部链接，PNG 读取限制内存并拒绝截断图像。
+本 fork 已合并上游 0.4.9，保留公开 Bot 平等管理、Rabi 助手预设和延迟加载。私密 Bot 通过原生 Bot 工具向团队发布内容前需要批准；删除后，其文件夹、记忆和聊天仍受保护，可在设置中解除。Rabi 绑定 Bot 的记忆和学习技能继续由 Rabi 管理，项目 AGENTS.md 提案仍可使用。Office 目录输入拒绝内部链接，PNG 读取限制内存并拒绝截断图像。
 
-本版合入上游群聊搜索、后台任务、界面动效及连接器投递更新。旧并行分段保留在 Bot 历史中，相关日程迁到当前聊天。源码 Web 的全局设置由 DSH 提供，Bot 入口打开 Bot 设置。受测 Core 为 31efcc666d98e132c57d7ae2eb91558a8afde312 / 0.2.3-alpha.4。
+本版合入上游群聊搜索、后台任务、界面动效及连接器投递更新。旧并行分段保留在 Bot 历史中，相关日程迁到当前聊天。源码 Web 的全局设置由 DSH 提供，Bot 入口打开 Bot 设置。受测 Core 为 1c034a8901d6244fe246f923717cbfffcf146eba / 0.2.3-alpha.4。
 
 在 Bot 聊天中，点击回复头像可以查看本轮的工具调用和耗时。点击定时任务名称可以打开该任务的设置。
 

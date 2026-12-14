@@ -1992,6 +1992,13 @@ test('Issue #3078: findAdmittedForSend cold retry never marks a retired part wit
   // Immediate crash right after the fixture is durable, then a cold host restart.
   const crashDir = host1.snapshotCrashDisk()
   const host2 = await createRealDshWebHost(t, { baseDir: crashDir })
+  const resolveAgent = host2.rt.resolveAgent.bind(host2.rt)
+  t.mock.method(host2.rt, 'resolveAgent', async (sid, options, ...rest) => {
+    if (sid === replacementSid && options?.activationTimeoutMs !== undefined) {
+      throw new Error('simulated activation failure while forwarding the retired inbox')
+    }
+    return resolveAgent(sid, options, ...rest)
+  })
   const state2 = await host2.postBot('state', {})
   assert.equal(state2.body.ok, true)
   const coldReplacement = state2.body.value.bots.find(b => b.id === chief.id)?.sessionId
@@ -2004,6 +2011,11 @@ test('Issue #3078: findAdmittedForSend cold retry never marks a retired part wit
     ev => ev?.type === 'agent/inbox/spliced' && Array.isArray(ev.data?.inserted)
       && ev.data.inserted.some(msg => msg?.source?.rpcId === strandedRequestId),
   ), true, 'stranded inbox entry must survive the crash on the retired part disk log')
+
+  // Recovery may attach this part before admission is queried. Attachment alone
+  // does not change the durability of its previously saved transcript.
+  const { agent: retiredAgent } = await host2.root.sessionController.resolveAgent(oldSid)
+  assert.equal(retiredAgent.id, oldSid)
 
   // Path B core regression: cold retry evidence scan must classify the stranded
   // inbox entry as admitted (so no duplicate prompt is ever sent) but NOT durable.
@@ -2055,6 +2067,10 @@ test('Issue #3078: findAdmittedForSend cold retry never marks a retired part wit
   assert.equal(retry.body.ok, false, 'cold retry of a stranded retired-part send must fail closed')
   assert.equal(retry.body.error.code, 'bot/unavailable')
   assert.equal(retry.body.error.details.requestId, strandedRequestId)
+  const replacementAfterRetry = await host2.rt.readSessionEvidence(replacementSid)
+  assert.equal(replacementAfterRetry.status, 'ok')
+  assert.equal(replacementAfterRetry.events.some(ev => JSON.stringify(ev.data).includes(strandedRequestId)), false,
+    'the retry must not create a new copy on the replacement part')
 })
 
 test('Issue #3078: same-host retry with same requestId never acks ok:true from an inbox-only durable cache after part switch retires oldSid', async (t) => {
