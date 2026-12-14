@@ -1887,6 +1887,29 @@ test('a rolled-back Bot does not come back with a save queued before the rollbac
   assert.deepEqual(names(), ['Chief', 'Kept', 'Warm'])
 })
 
+test('failed Bot and room titles archive the new Session before any roster entry is saved', async t => {
+  const { call, stop, ctx, archived } = start(undefined, { models: ['deepseek-v4-flash'] })
+  t.after(stop)
+  const chief = (await call('state', {})).value.mainBotId
+  const teammate = (await call('create-bot', { name: 'Teammate' })).value
+  const newSessions = []
+  ctx.sessionTitle.rename = async session => {
+    newSessions.push(session.id)
+    throw new Error('Session title write failed')
+  }
+
+  const bot = await call('create-bot', { name: 'Failed Bot' })
+  const room = await call('create-room', { name: 'Failed Room', members: [chief, teammate.id] })
+
+  assert.equal(bot.ok, false)
+  assert.equal(room.ok, false)
+  assert.equal(newSessions.length, 2)
+  assert.deepEqual(archived, newSessions.map(id => [id, { stopActivity: true }]))
+  const team = (await call('state', {})).value
+  assert.equal(team.bots.some(bot => bot.name === 'Failed Bot'), false)
+  assert.equal(team.rooms.some(room => room.name === 'Failed Room'), false)
+})
+
 test('a write that fails at save time archives the Session it made', async (t) => {
   const { call, stop, home, ctx } = start({ version: 1, mainBotIds: ['chief'], bots: { chief: { id: 'chief', name: 'Chief' } } })
   const statePath = join(home, 'state.json')
