@@ -676,6 +676,8 @@ export function install(rt) {
   // the provider refused, while the turn that failed on it still runs. Other plugins'
   // records (an OAuth token refresh) say nothing about the account.
   ctx.on?.('credentials/record-updated', async (key) => {
+    // Device logins can arrive faster than cold model discovery completes.
+    if (String(key).startsWith('host-authentication-token/device-credentials-')) return
     dropCatalog()
     if (String(key) !== ACCOUNT_RECORD) return
     if (await inPlace(credentials => credentials.describeRecord(key))) rt.unblockBots?.({ signedIn: true })

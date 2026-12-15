@@ -1973,3 +1973,21 @@ test('a restored Session heals immediately on forced model change and on same-ca
     assert.equal(listCalls, 1)
   }
 })
+
+test('browser logins during a cold state read do not restart model discovery', async () => {
+  const { rt, listeners, providers } = bench({ providers: { deepseek: ['v4-flash'] } })
+  const list = rt.ctx.llm.listModels
+  let reads = 0
+  rt.ctx.llm.listModels = async id => {
+    await Promise.resolve()
+    reads++
+    if (reads <= 4) await listeners.get('credentials/record-updated')('host-authentication-token/device-credentials-browser')
+    return list(id)
+  }
+  await rt.prepareStateCatalog()
+  await rt.catalog()
+  assert.ok(reads > 0 && reads <= 2, 'expected at most one preview and one full model listing')
+  providers.deepseek = ['v4-pro']
+  await listeners.get('credentials/record-updated')('llm-pi-ai/github-copilot')
+  assert.ok((await rt.catalog()).some(entry => entry.ref === 'deepseek/v4-pro'))
+})
