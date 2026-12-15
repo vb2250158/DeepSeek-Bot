@@ -630,30 +630,116 @@ test('PR #3128 R5 P1: disk snapshot with both persisted ledger and unremoved inb
   cpSync(crashDir, crashDirCopy, { recursive: true })
 
   // Restart #1: same-ID retry followed by a brand-new message via /api/bot/send.
+  const isContextOnlyUserMessage = m => (
+    m?.source?.form === 'snapshot'
+    || m?.source?.kind === 'runtime-context'
+    || m?.source?.kind === 'time-context'
+    || m?.source?.kind === 'ds-bot-time-context'
+  )
+  const isRoomConsumptionFor = (ev, targetRid) => (
+    ev.type === 'user/message'
+    && ev.data?.source?.role === 'room'
+    && ev.data?.source?.roomId === room.id
+    && Array.isArray(ev.data?.source?.roomMessageIdentities)
+    && ev.data.source.roomMessageIdentities.includes(`rpc:${targetRid}`)
+  )
+  const roomConsumptionsFor = (events, targetRid) => (events ?? []).filter(ev => isRoomConsumptionFor(ev, targetRid))
+  const completedTurnRepliesFor = (events, targetRid) => {
+    const list = events ?? []
+    const replies = []
+    for (let i = 0; i < list.length; i += 1) {
+      const ev = list[i]
+      if (!isRoomConsumptionFor(ev, targetRid)) continue
+      let turn
+      for (let j = i - 1; j >= 0; j -= 1) {
+        if (list[j].type === 'turn/start' && Number.isSafeInteger(list[j].data?.turn)) {
+          turn = list[j].data.turn
+          break
+        }
+        if (list[j].type === 'turn/end') break
+      }
+      if (turn === undefined) continue
+      let replyText = ''
+      let ended = false
+      for (let j = i + 1; j < list.length; j += 1) {
+        const after = list[j]
+        if (after.type === 'assistant/message' && after.data?.turn === turn) {
+          const txt = textOf(after.data?.message).trim()
+          if (txt !== '') replyText = replyText ? `${replyText}\n${txt}` : txt
+        } else if (after.type === 'turn/end' && after.data?.turn === turn) {
+          ended = true
+          break
+        }
+      }
+      if (ended && replyText !== '') replies.push({ userEvent: ev, turn, replyText })
+    }
+    return replies
+  }
   const restartedStreams = []
   const restarted = await createRealDshWebHost(t, {
     baseDir: crashDir,
     onStream: (options) => {
-      const userText = (options.messages ?? []).filter(m => m.role === 'user').map(textOf).join('\n')
-      restartedStreams.push({ sessionId: options.sessionId, text: userText })
+      const lastUser = (options.messages ?? []).findLast(m => m.role === 'user' && !isContextOnlyUserMessage(m))
+      restartedStreams.push({
+        sessionId: options.sessionId,
+        purpose: options.purpose,
+        lastUserText: textOf(lastUser),
+        lastUserSource: lastUser?.source,
+      })
     },
   })
   const restartedDisk = await restarted.rt.readSessionEvidence(sid, AbortSignal.timeout(5000), { preferPersisted: true })
   assert.equal(restartedDisk.status, 'ok')
   assert.equal(reconstructedDiskInbox(restartedDisk.events).some(m => m.id === message.id), true, 'crash snapshot must still contain unconsumed inbox item')
-  assert.equal(restarted.rt.findRoomLedgerRpc(room.id, rid).persisted, true, 'persisted ledger must be present on restart')
+  const ridLedger = restarted.rt.findRoomLedgerRpc(room.id, rid)
+  assert.equal(ridLedger.persisted, true, 'persisted ledger must be present on restart')
+  const ridSeq = ridLedger.record?.seq
+  assert.ok(Number.isInteger(ridSeq), 'persisted ledger record for rid must carry an integer seq')
   const beforeRows = (await restarted.postBot('room-chat', { roomId: room.id })).body.value.items
     .filter(it => it.kind === 'user' && it.requestId === rid)
   assert.equal(beforeRows.length, 1)
   assert.equal(beforeRows[0].durable, true)
+
+  const liveTargetMember = () => {
+    const memberSid = restarted.rt.roomOf(room.id)?.sessions?.[chief.id]
+    return {
+      memberSid,
+      memberAgent: memberSid ? restarted.root.get('agents')?.get(memberSid) : undefined,
+    }
+  }
+  const book = `group-${room.id}`
+  const isLedgerSeqDispatched = seq => (restarted.rt.ledger.records(book) ?? [])
+    .some(rec => rec?.event === 'dispatched' && rec.targetSeq === seq && rec.all === true)
 
   assert.deepEqual(
     (await restarted.postBot('send', { sessionId: room.id, requestId: rid, text })).body,
     { ok: true, value: true },
   )
   const { agent: restoredAgent } = await restarted.root.sessionController.resolveAgent(sid)
+  await settle(
+    () => {
+      const { memberAgent } = liveTargetMember()
+      const memberEvents = memberAgent?.session?.snapshotEvents?.() ?? []
+      return (
+        restoredAgent.status === 'idle'
+        && memberAgent?.status === 'idle'
+        && !restarted.rt.roomActive(room.id)
+        && isLedgerSeqDispatched(ridSeq)
+        && completedTurnRepliesFor(memberEvents, rid).length > 0
+      )
+    },
+    10000,
+    () => {
+      const { memberSid, memberAgent } = liveTargetMember()
+      const memberEvents = memberAgent?.session?.snapshotEvents?.() ?? []
+      return `recovered rid did not settle (roomActive=${restarted.rt.roomActive(room.id)}, relay=${restoredAgent.status}, memberSid=${memberSid ?? 'missing'}, member=${memberAgent?.status ?? 'missing'}, ridDispatched=${isLedgerSeqDispatched(ridSeq)}, ridConsumptions=${roomConsumptionsFor(memberEvents, rid).length}, ridReplies=${completedTurnRepliesFor(memberEvents, rid).length}, streams=${restartedStreams.length})`
+    },
+  )
   await restoredAgent.whenIdle()
-  await settle(() => !restarted.rt.roomActive(room.id), 5000, 'recovered dispatch round did not finish')
+  const recoveredTargetSid = restarted.rt.roomOf(room.id)?.sessions?.[chief.id]
+  assert.ok(recoveredTargetSid, 'target member room session must exist after rid recovery')
+  const { agent: targetMemberAgent } = await restarted.root.sessionController.resolveAgent(recoveredTargetSid)
+  await targetMemberAgent.whenIdle()
 
   const newRid = randomUUID()
   const newText = `NEW-PROMPT-R5-${randomUUID()}`
@@ -661,9 +747,32 @@ test('PR #3128 R5 P1: disk snapshot with both persisted ledger and unremoved inb
     (await restarted.postBot('send', { sessionId: room.id, requestId: newRid, text: newText })).body,
     { ok: true, value: true },
   )
+  await settle(
+    () => {
+      const { memberAgent } = liveTargetMember()
+      const memberEvents = memberAgent?.session?.snapshotEvents?.() ?? []
+      return (
+        restoredAgent.status === 'idle'
+        && memberAgent?.status === 'idle'
+        && !restarted.rt.roomActive(room.id)
+        && roomConsumptionsFor(memberEvents, newRid).length > 0
+        && completedTurnRepliesFor(memberEvents, newRid).length > 0
+      )
+    },
+    10000,
+    () => {
+      const { memberSid, memberAgent } = liveTargetMember()
+      const memberEvents = memberAgent?.session?.snapshotEvents?.() ?? []
+      return `new prompt after restart did not settle in target member session (roomActive=${restarted.rt.roomActive(room.id)}, relay=${restoredAgent.status}, memberSid=${memberSid ?? 'missing'}, member=${memberAgent?.status ?? 'missing'}, newConsumptions=${roomConsumptionsFor(memberEvents, newRid).length}, newReplies=${completedTurnRepliesFor(memberEvents, newRid).length}, streams=${restartedStreams.length})`
+    },
+  )
   await restoredAgent.whenIdle()
-  await settle(() => !restarted.rt.roomActive(room.id), 5000, 'restarted round did not finish')
-  await restarted.root.sessions.flush(restoredAgent.session)
+  const finalTargetSid = restarted.rt.roomOf(room.id)?.sessions?.[chief.id]
+  assert.ok(finalTargetSid, 'target member room session must exist after newRid')
+  const { agent: finalTargetAgent } = await restarted.root.sessionController.resolveAgent(finalTargetSid)
+  await finalTargetAgent.whenIdle()
+  assert.equal(await restarted.root.sessions.flush(restoredAgent.session), true)
+  assert.equal(await restarted.root.sessions.flush(finalTargetAgent.session), true)
 
   // Stale inbox item must NOT have been replayed as a native DSH user/message.
   const replayedNative = restoredAgent.session.snapshotEvents()
@@ -680,11 +789,27 @@ test('PR #3128 R5 P1: disk snapshot with both persisted ledger and unremoved inb
   assert.equal(afterRid[0].durable, true)
   assert.equal(afterNew.length, 1, 'new message after restart must be delivered normally')
   assert.equal(afterNew[0].durable, true)
+
+  const targetDisk = await restarted.rt.readSessionEvidence(finalTargetSid, AbortSignal.timeout(5000), { preferPersisted: true })
+  assert.equal(targetDisk.status, 'ok')
+  const ridConsumptions = roomConsumptionsFor(targetDisk.events, rid)
+  assert.equal(ridConsumptions.length, 1, 'recovered rid must be consumed exactly once by target member')
+  const newConsumptions = roomConsumptionsFor(targetDisk.events, newRid)
+  assert.equal(newConsumptions.length, 1, 'new prompt after restart must be consumed exactly once by target member')
+  assert.equal(textOf(newConsumptions[0].data).includes(newText), true, 'persisted target member room message must contain new prompt text')
+  const newReplies = completedTurnRepliesFor(targetDisk.events, newRid)
+  assert.equal(newReplies.length, 1, 'new prompt after restart must land exactly one completed model response')
+  assert.ok(newReplies[0].replyText.startsWith('Ack:'), 'new prompt model response must contain real model output')
+
+  const newStreamCalls = restartedStreams.filter(call => call.purpose === undefined && call.lastUserText.includes(newText))
   assert.equal(
-    restartedStreams.filter(call => call.text.includes(newText)).length,
+    newStreamCalls.length,
     1,
     'new prompt after restart must execute exactly once',
   )
+  assert.equal(newStreamCalls[0].lastUserSource?.role, 'room')
+  assert.equal(newStreamCalls[0].lastUserSource?.roomId, room.id)
+  assert.equal(newStreamCalls[0].lastUserSource?.roomMessageIdentities?.includes(`rpc:${newRid}`), true)
 
   // Restart #2 (from the pre-forked identical crash snapshot): direct DSH wake bypassing /api/bot/send
   // must ALSO prune/strip the stale inbox copy via agent/created + agent/pre-step.
@@ -1378,6 +1503,29 @@ test('PR #3128 R8 P1-1b: stop-room-work cancels a parked member inbox recovery w
   )
 })
 
+// Boot reconciliation can run before the first HTTP request. Simulate the same
+// storage failure from mount until the test explicitly releases it.
+function unavailableReceipt(sessionId, error) {
+  const fault = {
+    reads: 0, queries: 0,
+    onRuntime(rt) {
+      const { readSessionEvidence, queryDeliveryStatus } = rt
+      fault.restore = () => Object.assign(rt, { readSessionEvidence, queryDeliveryStatus })
+      rt.readSessionEvidence = async (sid, ...args) => {
+        if (sid !== sessionId) return readSessionEvidence(sid, ...args)
+        fault.reads++
+        return { status: 'error', error }
+      }
+      rt.queryDeliveryStatus = async (sid, ...args) => {
+        if (sid !== sessionId) return queryDeliveryStatus(sid, ...args)
+        fault.queries++
+        throw error
+      }
+    },
+  }
+  return fault
+}
+
 test('PR #3128 R8 P1-2: transient EIO on member receipt evidence fails closed as unknown, backfills after recovery, enforces live shouldEnqueue dedup, and executes once when truly unreceived', { timeout: 20000 }, async (t) => {
   clearFailedSends()
   t.after(() => clearFailedSends())
@@ -1512,21 +1660,10 @@ test('PR #3128 R8 P1-2: transient EIO on member receipt evidence fails closed as
 
   // Part B: Control case — genuinely UNRECEIVED on disk: EIO defers (0 receipts, pending),
   //         clearing EIO dispatches and executes strictly ONCE (1 receipt, dispatched).
-  const unreceivedHost = await createRealDshWebHost(t, { baseDir: unreceived.snapshot })
+  const fault = unavailableReceipt(unreceived.writerSid, ioErr)
+  const unreceivedHost = await createRealDshWebHost(t, { baseDir: unreceived.snapshot, onRuntime: fault.onRuntime })
   const unreceivedSeq = unreceivedHost.rt.ledger.records(book).find(rec => rec.rpcId === rid && rec.event === undefined).seq
-  const origUnrecvRead = unreceivedHost.rt.readSessionEvidence
-  const origUnrecvQuery = unreceivedHost.rt.queryDeliveryStatus
-  unreceivedHost.rt.readSessionEvidence = async (sid, ...rest) => (
-    sid === unreceived.writerSid ? { status: 'error', error: ioErr } : origUnrecvRead(sid, ...rest)
-  )
-  unreceivedHost.rt.queryDeliveryStatus = async (sid, ...rest) => {
-    if (sid === unreceived.writerSid) throw ioErr
-    return origUnrecvQuery(sid, ...rest)
-  }
-  t.after(() => {
-    unreceivedHost.rt.readSessionEvidence = origUnrecvRead
-    unreceivedHost.rt.queryDeliveryStatus = origUnrecvQuery
-  })
+  t.after(() => { fault.restore() })
 
   assert.deepEqual(
     (await unreceivedHost.postBot('send', { sessionId: room.id, requestId: rid, text })).body,
@@ -1539,8 +1676,7 @@ test('PR #3128 R8 P1-2: transient EIO on member receipt evidence fails closed as
     'unreceived invite must stay pending while EIO blocks verification',
   )
 
-  unreceivedHost.rt.readSessionEvidence = origUnrecvRead
-  unreceivedHost.rt.queryDeliveryStatus = origUnrecvQuery
+  fault.restore()
   assert.deepEqual(
     (await unreceivedHost.postBot('send', { sessionId: room.id, requestId: rid, text })).body,
     { ok: true, value: true },
@@ -1853,31 +1989,17 @@ test('PR #3128 R9 P1-2: transient EIO schedules single-flight per-room backoff s
   //         -> clear EIO WITHOUT any further send or session open -> backoff timer self-recovers
   //         and executes target strictly ONCE with persisted `dispatched`.
   {
-    const restarted = await createRealDshWebHost(t, { baseDir: unreceived.snapshot })
+    const fault = unavailableReceipt(unreceived.writerSid, ioErr)
+    const restarted = await createRealDshWebHost(t, { baseDir: unreceived.snapshot, onRuntime: fault.onRuntime })
     const seq = restarted.rt.ledger.records(book).find(rec => rec.rpcId === rid && rec.event === undefined).seq
-    assert.equal(restarted.root.get('agents')?.get(unreceived.writerSid), undefined)
-
-    const origRead = restarted.rt.readSessionEvidence
-    const origQuery = restarted.rt.queryDeliveryStatus
-    let readErrors = 0
-    let queryErrors = 0
-    restarted.rt.readSessionEvidence = async (sid, ...rest) => (
-      sid === unreceived.writerSid ? (++readErrors, { status: 'error', error: ioErr }) : origRead(sid, ...rest)
-    )
-    restarted.rt.queryDeliveryStatus = async (sid, ...rest) => {
-      if (sid === unreceived.writerSid) { ++queryErrors; throw ioErr }
-      return origQuery(sid, ...rest)
-    }
-    t.after(() => {
-      restarted.rt.readSessionEvidence = origRead
-      restarted.rt.queryDeliveryStatus = origQuery
-    })
+    assert.ok(!restarted.root.get('agents').get(unreceived.writerSid))
+    t.after(() => { fault.restore() })
 
     assert.deepEqual(
       (await restarted.postBot('send', { sessionId: room.id, requestId: rid, text })).body,
       { ok: true, value: true },
     )
-    assert.ok(readErrors > 0 && queryErrors > 0)
+    assert.ok(fault.reads > 0 && fault.queries > 0)
     const isMarked = () => restarted.rt.ledger.records(book).some(rec => rec.event === 'dispatched' && rec.targetSeq === seq && rec.botId === writer.id && rec.cancelled !== true)
     assert.equal(isMarked(), false, 'EIO must fail closed without marking dispatched')
     assert.equal(Boolean(restarted.rt.roomActive(room.id)), false)
@@ -1891,8 +2013,7 @@ test('PR #3128 R9 P1-2: transient EIO schedules single-flight per-room backoff s
     assert.equal(pendingFailedByChat.has(room.id), false)
 
     // Clear EIO without calling any additional `send` or opening any session.
-    restarted.rt.readSessionEvidence = origRead
-    restarted.rt.queryDeliveryStatus = origQuery
+    fault.restore()
 
     await settle(() => isMarked() && !restarted.rt.roomActive(room.id), 3500, 'backoff retry must auto-dispatch once after EIO clears')
     const target = restarted.root.get('agents')?.get(unreceived.writerSid)
@@ -1918,23 +2039,11 @@ test('PR #3128 R9 P1-2: transient EIO schedules single-flight per-room backoff s
   // Case B: Consumed snapshot + transient EIO -> clear EIO WITHOUT any further send ->
   //         backoff retry automatically backfills `dispatched` and keeps member receipts strictly 1.
   {
-    const restarted = await createRealDshWebHost(t, { baseDir: consumed.snapshot })
+    const fault = unavailableReceipt(consumed.writerSid, ioErr)
+    const restarted = await createRealDshWebHost(t, { baseDir: consumed.snapshot, onRuntime: fault.onRuntime })
     const seq = restarted.rt.ledger.records(book).find(rec => rec.rpcId === rid && rec.event === undefined).seq
-    assert.equal(restarted.root.get('agents')?.get(consumed.writerSid), undefined)
-
-    const origRead = restarted.rt.readSessionEvidence
-    const origQuery = restarted.rt.queryDeliveryStatus
-    restarted.rt.readSessionEvidence = async (sid, ...rest) => (
-      sid === consumed.writerSid ? { status: 'error', error: ioErr } : origRead(sid, ...rest)
-    )
-    restarted.rt.queryDeliveryStatus = async (sid, ...rest) => {
-      if (sid === consumed.writerSid) throw ioErr
-      return origQuery(sid, ...rest)
-    }
-    t.after(() => {
-      restarted.rt.readSessionEvidence = origRead
-      restarted.rt.queryDeliveryStatus = origQuery
-    })
+    assert.ok(!restarted.root.get('agents').get(consumed.writerSid))
+    t.after(() => { fault.restore() })
 
     assert.deepEqual(
       (await restarted.postBot('send', { sessionId: room.id, requestId: rid, text })).body,
@@ -1944,35 +2053,23 @@ test('PR #3128 R9 P1-2: transient EIO schedules single-flight per-room backoff s
     assert.equal(isMarked(), false, 'EIO on consumed snapshot must fail closed without marking dispatched')
 
     // Clear EIO with no extra `send`: backoff retry must backfill `dispatched` without re-executing.
-    restarted.rt.readSessionEvidence = origRead
-    restarted.rt.queryDeliveryStatus = origQuery
+    fault.restore()
 
     await settle(() => isMarked(), 3500, 'backoff retry must automatically backfill dispatched after EIO clears')
     await restarted.rt.ledger.flush()
     const persisted = await restarted.rt.readSessionEvidence(consumed.writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(persisted.status, 'ok')
     assert.equal(receiptsByKey(persisted.events, consumed.key).length, 1, 'already-consumed branch must stay strictly 1 after automatic backfill')
-    assert.equal(restarted.root.get('agents')?.get(consumed.writerSid), undefined, 'cold backfill must not needlessly hydrate or re-run member')
+    assert.ok(!restarted.root.get('agents').get(consumed.writerSid), 'cold backfill must not needlessly hydrate or re-run member')
   }
 
   // Case C: `stop-room-work` while backoff retry is armed clears the timer and cancels pending dispatch,
   //         so clearing EIO afterwards never revives stopped work.
   {
-    const restarted = await createRealDshWebHost(t, { baseDir: stopSnapshotDir })
+    const fault = unavailableReceipt(unreceived.writerSid, ioErr)
+    const restarted = await createRealDshWebHost(t, { baseDir: stopSnapshotDir, onRuntime: fault.onRuntime })
     const seq = restarted.rt.ledger.records(book).find(rec => rec.rpcId === rid && rec.event === undefined).seq
-    const origRead = restarted.rt.readSessionEvidence
-    const origQuery = restarted.rt.queryDeliveryStatus
-    restarted.rt.readSessionEvidence = async (sid, ...rest) => (
-      sid === unreceived.writerSid ? { status: 'error', error: ioErr } : origRead(sid, ...rest)
-    )
-    restarted.rt.queryDeliveryStatus = async (sid, ...rest) => {
-      if (sid === unreceived.writerSid) throw ioErr
-      return origQuery(sid, ...rest)
-    }
-    t.after(() => {
-      restarted.rt.readSessionEvidence = origRead
-      restarted.rt.queryDeliveryStatus = origQuery
-    })
+    t.after(() => { fault.restore() })
 
     assert.deepEqual(
       (await restarted.postBot('send', { sessionId: room.id, requestId: rid, text })).body,
@@ -1981,11 +2078,18 @@ test('PR #3128 R9 P1-2: transient EIO schedules single-flight per-room backoff s
     const stopped = await restarted.postBot('stop-room-work', { roomId: room.id })
     assert.deepEqual(stopped.body, { ok: true, value: true })
 
-    restarted.rt.readSessionEvidence = origRead
-    restarted.rt.queryDeliveryStatus = origQuery
+    // RC.2 may open an idle member while cancelling work. Clearing the read
+    // failure must neither start a turn nor enqueue the cancelled invitation.
+    const member = () => restarted.root.get('agents').get(unreceived.writerSid)
+    const turns = () => member()?.session.snapshotEvents().filter(e => e.type === 'turn/start').length ?? 0
+    const stoppedTurns = turns()
+    assert.ok(!member() || member().status === 'idle')
+    fault.restore()
     await delay(600)
 
-    assert.equal(restarted.root.get('agents')?.get(unreceived.writerSid), undefined, 'stopped room must not auto-retry after EIO clears')
+    assert.equal(turns(), stoppedTurns, 'stopped room must not auto-retry after EIO clears')
+    assert.ok(!member() || member().status === 'idle')
+    assert.equal(receiptsByKey(member()?.session.snapshotEvents() ?? [], unreceived.key).length, 0)
     const disk = await restarted.rt.readSessionEvidence(unreceived.writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(receiptsByKey(disk.events, unreceived.key).length, 0)
     assert.equal(

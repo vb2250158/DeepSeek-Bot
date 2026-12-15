@@ -187,6 +187,7 @@ export const copyCrashSnapshotTree = (srcRoot, destRoot, {
 
 export async function createRealDshWebHost(t, {
   baseDir: existingBaseDir,
+  onRuntime,
   holdStreamFor,
   onStream,
   withSessionReferences = false,
@@ -334,6 +335,7 @@ export async function createRealDshWebHost(t, {
     inject: ['llm', 'tools', 'systemPrompt', 'sessionController', 'sessions', 'sessionTitle', 'workspaceRegistry', 'connection', ...(withJobs ? ['jobs'] : [])],
     apply(ctx) {
       rt = createRuntime(ctx, { home, memory: false })
+      onRuntime?.(rt)
     },
   }
   const fiber = root.plugin(plugin)

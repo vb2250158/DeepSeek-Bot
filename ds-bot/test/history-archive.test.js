@@ -818,7 +818,7 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   })
 
-  // Seed a v6 derived index; v8 rebuilds it from authoritative Session events.
+  // Seed a v6 derived index; v9 rebuilds it from authoritative Session events.
   const preDb = new DatabaseSync(join(home, 'chat-index.sqlite'))
   preDb.exec(`
     CREATE TABLE messages (id INTEGER PRIMARY KEY, text, session, seq, time, who);
@@ -926,10 +926,10 @@ test('Follow-up review regressions: PTC subcalls, read_own_chat self-exclusion, 
   const selfRecall = await readOwnChat.execute({ call_id: 'c-lookup-self' }, dmExec)
   assert.match(selfRecall, /read_own_chat \(c-lookup-self, ok\)/)
 
-  // Verify v8 replaces stale derived data with the authoritative Session message.
+  // Verify v9 replaces stale derived data with the authoritative Session message.
   const dbCheck = new DatabaseSync(join(home, 'chat-index.sqlite'))
   try {
-    assert.equal(dbCheck.prepare('PRAGMA user_version').get().user_version, 8)
+    assert.equal(dbCheck.prepare('PRAGMA user_version').get().user_version, 9)
     const msgRow = dbCheck.prepare('SELECT text FROM messages WHERE session = ? AND seq = 1').get('dm-p1')
     assert.equal(msgRow?.text, 'Update notes.md for release deploy')
   } finally {

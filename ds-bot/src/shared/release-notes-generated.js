@@ -1,6 +1,34 @@
 // Generated from src/shared/release-notes.json and ../CHANGELOG.md by `npm run build` (scripts/build-client.mjs). Do not edit by hand.
 export const RELEASE_NOTES = [
   {
+    "version": "0.4.13",
+    "date": "2026-12-15",
+    "notes": {
+      "zh": {
+        "items": [
+          "设置页搜索支持直达具体设置项，跳转后自动高亮定位",
+          "在飞书等聊天工具中发送表格时排版更清晰完整",
+          "修复任务投递中断后长期显示运行中无法结束的问题",
+          "修复跨 Bot 投递地址失效时误发到主私聊窗口的问题",
+          "修复重启后历史会话找不到原工作文件夹的问题",
+          "优化云端登录状态刷新，减少偶发登录报错"
+        ],
+        "intro": "设置搜索更精准，修复表格展示、任务卡住与历史目录问题。"
+      },
+      "en": {
+        "items": [
+          "Settings search now jumps directly to individual options with a highlight",
+          "Tables sent to Feishu and other IM channels now render cleanly",
+          "Fixed delegated tasks staying stuck in a running state after a failed delivery",
+          "Fixed cross-Bot messages falling back to the main DM when a target address is stale",
+          "Fixed older chats losing track of their original working folder after a restart",
+          "Improved cloud sign-in token refresh to reduce transient login errors"
+        ],
+        "intro": "Smarter Settings search, clearer IM tables, and stability fixes."
+      }
+    }
+  },
+  {
     "version": "0.4.12",
     "date": "2026-12-12",
     "notes": {
@@ -179,6 +207,19 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.4.8-rabi.1",
+    "date": "2026-12-09",
+    "notes": {
+      "en": {
+        "items": [
+          "Merge upstream DS Bot 0.4.8, including faster model discovery, connector recovery and scheduled delivery handling.",
+          "Preserve the native DSH sidebar and its return action, the Bot chat tabs, pinned previews, Rabi avatars and schedule ownership, and conversation grouping in the current Web profile.",
+          "Use the current DSH Session Store for Classic execution details, and report an expired connector request without replaying a dispatched call."
+        ]
+      }
+    }
+  },
+  {
     "version": "0.4.7",
     "date": "2026-12-04",
     "notes": {
@@ -267,6 +308,32 @@ export const RELEASE_NOTES = [
           "Connectors, IM & Security Hardening: fixed Bots introducing themselves as \"lead\", hardened OAuth refresh epochs, remote MCP session recovery, diagnostics credential redaction, IM file/image delivery, and Windows short-path handling"
         ],
         "intro": "Major stability and architecture cleanup release: retires per-Bot background tasks in favor of cleaner queueing and multi-Bot delegation, fixes session corruption, white screens, multi-Bot hangs, and update safety, and brings a structured history archive plus startup/runtime speedups."
+      }
+    }
+  },
+  {
+    "version": "0.4.5-rabi.7",
+    "date": "2026-12-03",
+    "notes": {
+      "en": {
+        "items": [
+          "Restore the DSH Web Bot chat avatars, compact message groups, date separators, and execution details.",
+          "Restore the compact details drawer, group library, and Rabi schedules with the original owners and task identities.",
+          "Preserve the native DSH navigation, pin previews, blue theme, and upstream section hover alignment.",
+          "Bound failed-turn inbox wakeups so one queued input cannot keep restarting a failed turn."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.4.5-rabi.5",
+    "date": "2026-12-03",
+    "notes": {
+      "en": {
+        "items": [
+          "Keep the active DSH palette when the embedded DS Bot panel uses its default appearance.",
+          "Restore full pinned conversations with their saved order and latest message previews in DSH Web."
+        ]
       }
     }
   },
@@ -417,6 +484,19 @@ export const RELEASE_NOTES = [
           "Fixed the model picker crash and isolated dialogs so one error never freezes the app"
         ],
         "intro": "A cleaner Settings home and a steadier team overall."
+      }
+    }
+  },
+  {
+    "version": "0.3.10-rabi.1",
+    "date": "2026-11-23",
+    "notes": {
+      "en": {
+        "items": [
+          "Merge DS Bot 0.3.10 group search, background tasks, connector delivery, browser panel and settings improvements. Retain the native DSH settings entry, Rabi assistant bindings, and the native model picker in Bot details.",
+          "Keep archived conversation identities and recover whole group history where the saved source is available. Preserve specific task workspace ownership, queued replies and approval feedback across updates.",
+          "Verify on DSH 0.2.3-alpha.2 from source Web, with Node.js 24.22.3 on Windows x64."
+        ]
       }
     }
   },
@@ -597,6 +677,22 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.2.7-rabi.1",
+    "date": "2026-11-04",
+    "notes": {
+      "en": {
+        "items": [
+          "Merge upstream 0.2.7 group goals, memory history and desktop first-run import while retaining Rabi assistant bindings, persona-owned memory and skills, shared Bot management and the native DSH workbench.",
+          "Keep native quota retries on their original turn, preserve input after failed conversation moves, and retarget modern scheduled tasks without replacing their identity or history.",
+          "Wait for attached capabilities before sending a model request; keep the Bot creation UI responsive while MCP servers start.",
+          "Show group goals in the native workspace, retain unsent drafts, apply the Enter preference consistently, and recover memory-history transport errors locally.",
+          "Stop desktop startup after the user quits its first window, and isolate first-run test homes.",
+          "Exercise scoped child settlement on Core versions that provide it, and verify that older DSH versions retain the original part when workers are still active."
+        ]
+      }
+    }
+  },
+  {
     "version": "0.2.6",
     "date": "2026-11-02",
     "notes": {
@@ -608,6 +704,20 @@ export const RELEASE_NOTES = [
       "en": {
         "items": [
           "Fixed imported group chats failing to open by restoring missing sessions on startup"
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.2.6-rabi.1",
+    "date": "2026-11-03",
+    "notes": {
+      "en": {
+        "items": [
+          "Integrate upstream 0.2.5–0.2.6 group fan-in, steering recovery, durable handoffs, external state adoption, memory review, recall and application startup fixes.",
+          "Preserve equal public-Bot management, group-post round initiation, Rabi assistant/persona bindings, independent pins, group libraries, managed learning, Office protections and the native DSH workbench.",
+          "Keep configured native delegation and workflow tools available in normal and responsive chats; responsive chat selects a response strategy. Automatic part archival waits for that parent's work, while new parts stay usable; explicit stop drains exact owned children.",
+          "Adapt the current Core prompt-presentation API and retain compatibility with earlier assembly fields. Retire obsolete group relay counters without changing the saved version-1 Bot identities, model bindings or conversation-part indexes."
         ]
       }
     }
@@ -693,6 +803,20 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.2.2-rabi.1",
+    "date": "2026-10-26",
+    "notes": {
+      "en": {
+        "items": [
+          "Integrate upstream 0.2.2 browser isolation and grants, side chats, durable delegated results and named-request admission, transactional memory, and hot-update recovery.",
+          "Retain equal Bot management, Rabi-owned context and memory, the native workbench, group libraries, deferred client loading and DSH continuation.",
+          "Select the public scoped-executor batch API before Rabi dispatch on DSH rc.3 while retaining the rc.2 single-call API; uncertain operations never switch APIs or replay.",
+          "Observe browser write failures from request creation, preserving the unknown-result guard when a request fails before the click finishes."
+        ]
+      }
+    }
+  },
+  {
     "version": "0.2.1",
     "date": "2026-10-23",
     "notes": {
@@ -749,6 +873,42 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.1.7-rabi.3",
+    "date": "2026-10-20",
+    "notes": {
+      "en": {
+        "items": [
+          "Combine upstream handoff and lifecycle fixes with group library tabs, direct member management, native continuation, pre-step failure recovery and explicit Rabi setup."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.7-rabi.2",
+    "date": "2026-10-20",
+    "notes": {
+      "en": {
+        "items": [
+          "Retire the upstream sidebar takeover assertions after integration with the native DSH panel. Keep native panel and compiled-client regression coverage; runtime behavior is unchanged.",
+          "原生 DSH 面板沿用现有回归覆盖，移除针对旧侧栏接管方式的失效断言；运行逻辑不变。"
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.7-rabi.1",
+    "date": "2026-10-20",
+    "notes": {
+      "en": {
+        "items": [
+          "Integrate upstream 0.1.7 handoff trees, file reading, message history, concurrency and lifecycle fixes. Preserve the native DSH panel, shared team management, Rabi persona bindings and per-group activity feedback.",
+          "合入上游交接树、文件阅读、消息历史、并发与生命周期修复；保留原生面板、共享管理权限、Rabi 人格绑定和群内工作反馈。",
+          "Validate 704 tests, client build consistency and lint against DSH 0.2.1-rc.2."
+        ]
+      }
+    }
+  },
+  {
     "version": "0.1.6",
     "date": "2026-10-15",
     "notes": {
@@ -760,6 +920,255 @@ export const RELEASE_NOTES = [
       "en": {
         "items": [
           "Added unified group permissions and live progress updates during group work"
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.31",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "End a group member's wait immediately when a pre-step Hook fails before user/message is logged. Track the claimed exchange so the group reports the original failure once, clears typing and does not resend the failed message after a restart.",
+          "Preserve exchange ownership when native interruption or quota continuation resumes a group member without inserting a user message. New input, explicit stops and unloading cancel pending continuation; other failures and uncertain outcomes are not replayed.",
+          "Group Details, Library and Members tabs, direct member addition, and independent persistent text-document folders. Add or upload documents without overwriting existing files; team Bots read references through read_group_library.",
+          "Remove manual continuation buttons from Bot chats. Automatically continue interrupted turns and quota failures through the native driver with bounded backoff.",
+          "Combine Rabi connection and computers under one Rabi page, with Connection first and computers available after connecting. Replace expected offline diagnostics with installed, stopped, starting and undiscovered states and an explicit Start Rabi action.",
+          "Offer the Rabi GitHub repository and an explicit setup request to the existing Bot when discovery is unavailable. The request asks installation directory, personas and preferences before installation; it does not launch an installer itself. Requires dsh-rabiroute-agent 0.13.37 for lifecycle discovery."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.28",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Treat terminal errors and their retry actions as page-local feedback in Bot chats. Refreshing hides failures that predate the navigation, including retained Rabi Hook notices; new failures remain visible and keep their original renderer and retry action. Interrupted-turn recovery, messages, deliverables and diagnostic history are retained."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.27",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Discover Rabi and load persona bindings automatically on settings entry and window focus. Use a switch for each confirmed persona binding; disabling it preserves the Bot and its chat. Report a stopped Rabi explicitly.",
+          "Show the names of members working in the current group, including its speaker, and remove completed members from the live feedback. Keep approval waits and work elsewhere separate.",
+          "Treat the label beside a Bot name as its work title. Imported personas start without a provider label; remove the legacy Rabi label from imports while preserving other titles. Bots update their titles from actual responsibilities through update_bot and respect titles chosen by the user."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.26",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Restore the chat-tail activity indicator in the shared conversation layout. Show feedback during pending submission and Rabi Hook waits, with accessible status text; keep typed, localized stopped-Host, recovery and uncertain-result notices until the next request or unlink."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.25",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Stretch the single-line model selector across the Details content width, keeping its label left-aligned and its arrow at the trailing edge."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.24",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Restore the centered avatar, name and role in conversation details. Put the reused single-line model selector first inside Details, above schedules; Library keeps its resource navigation."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.23",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Compact the right-panel header and resource spacing. Reuse the installed model selector’s single-line control, frequent models, search and reasoning slider while DS Bot owns saving."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.22",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Show the selected model in the compact right panel and keep Rabi resources only in Library. Display memory categories together without nested menus or a refresh button.",
+          "Keep bounded, window-local resource views across navigation, merge concurrent reads, refresh existing content in the background and retain loaded pages. Failed refreshes keep the previous view visible. No persona content is persisted in browser storage or reused as Agent context.",
+          "Require adapter 0.13.34 for configured request budgets without a hidden 12-second cutoff."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.21",
+    "date": "2026-10-18",
+    "notes": {
+      "en": {
+        "items": [
+          "Remove Main Bot selectors, promotion actions and badges. Every registered Bot can manage Bots, groups, shared capabilities and memory; existing folder and executable approvals remain in force. Legacy role ids are read only as a landing preference.",
+          "Pin any Bot or group with its context menu or by dragging it above the chat list. Pinned tiles persist across reload and never inherit a Main Bot role. Pinning also unhides a conversation and retains working and unread indicators.",
+          "Let persona reads wait for the Manager’s bounded read timeout instead of aborting after eight seconds; report storage read timeouts with a storage-specific action. Uncertain writes remain blocked without replay."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.19",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Replace the computer-panel preference with one team-wide remote-computer switch, enabled by default. The old panel preference no longer controls access. Disabling the new switch denies Rabi remote-computer API calls in Bot chats and group parts.",
+          "Computer settings show a read-only remote catalog and open Rabi WebGUI for pairing and authorization. Remove the conversation's Computer tab and the duplicate terminal controls; existing remote sessions stay in Rabi."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.18",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Correct the lower-left label to “Bot设置” and give the settings row a larger click target, a settings icon, and hover, pressed and keyboard focus states."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.17",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Show “Bold设置” beside the lower-left settings icon in Chinese."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.16",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Rabi imports run as full persona bindings through the adapter’s native lifecycle. Rabi owns persona, memory, plans and role skills; required context or binding failures stop the dependent request. Requires dsh-rabiroute-agent 0.13.32 or newer with Agent Hooks enabled.",
+          "Bound Bots show Rabi avatars and paged memory, plan, skill and persona views. Local Bot memory tools and automatic reviews are disabled while bound; unlink preserves the Bot and restores ordinary mode."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.15",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Bot settings provides Rabi connection: discover the local Manager through the existing Rabi adapter, list personas and import one or all as Bots awaiting model selection. Bulk imports report individual failures without duplicating existing Bots. Repeated or interrupted imports reuse the saved Bot and read back the original binding.",
+          "Linked Bots read the live Rabi persona into DSH's durable runtime context. New conversation and group parts inherit its verified binding. Failed reads, changed bindings and uncertain writes remain visible; no cached persona or automatic write replay replaces them. Unlinking preserves the Bot and supports relinking."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.14",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Remove the duplicate Connect plugins footer button and its static compatibility warning. The native Plugins entry remains available.",
+          "Replace the footer shortcut menu with direct Bot settings. Remove duplicate usage/connector shortcuts, global automation navigation, classic-mode switches and the extra Harness settings link. Bot usage, connectors and tasks remain in Bot settings; usage charts include only Bots and group chats."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.13",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Long conversation previews no longer expand the list beyond its assigned width and squeeze the chat. Layout adapts to the panel's available width, including the native sidebar.",
+          "Drag, keyboard and double-click controls for the list and details dividers. Column widths persist per browser and preserve space for the chat."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.12",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Follow the active Harness skin by default. Team columns, messages and portaled dialogs inherit its surface, text and interaction tokens in both modes, without replacing native UI tokens. Explicit DS Bot palettes and custom accents remain available."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.11",
+    "date": "2026-10-17",
+    "notes": {
+      "en": {
+        "items": [
+          "Details editors reset when switching Bots or entering a requested rename/settings view.",
+          "The permanent native sidebar entry uses the standard sized fish icon and stays independent of team styles.",
+          "Visit tracking and the selected conversation input hint stay active after removing the floating header. Compact conversation rows retain their role labels.",
+          "Bot conversation renderers use a distinct priority from Markdown enhancement. Incremental surface mounts release completed registrations on failure.",
+          "Embedded conversation content keeps its input at the bottom. Surface reconciliation serializes synchronous mode updates to avoid duplicate slot registrations.",
+          "The team lists its Main Bot as a conversation row. The compact details column shows routines, with Library and Computers tabs reusing the existing memory, browser and Rabi panels. Default dark colors follow the supplied reference.",
+          "DS Bot opens from a native sidebar panel entry below automation. Its panel contains a team list, the shared DSH Conversation content and a right-hand details column; native navigation remains available.",
+          "The floating conversation-title and memory-update pill is removed. Team styling is released when another native panel opens, and theme tokens no longer replace native sidebar, brand or settings controls."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.2",
+    "date": "2026-10-14",
+    "notes": {
+      "en": {
+        "items": [
+          "Settings → Computers provides an optional Rabi computer panel using the installed dsh-rabiroute-agent tool pipeline. It displays Rabi's remote computers and original terminals, sends sequenced input, observes output and explicitly closes terminals. The panel stores only its enable preference; Rabi owns pairing, clients, authorization and execution.",
+          "Uncertain terminal input blocks further input until the operator queries the original session. Opening or closing the panel never replaces a terminal or replays a command. Isolated browser tests cover the switch, original-session reuse and uncertain-input readback with synthetic Rabi receipts."
+        ]
+      }
+    }
+  },
+  {
+    "version": "0.1.6-rabi.1",
+    "date": "2026-10-14",
+    "notes": {
+      "en": {
+        "items": [
+          "Dedicated DSH Web host deployment in the vb2250158 fork. Computer and phone browsers use the same host-owned Bot team, conversations, tools and model configuration. The host has an isolated data directory, an in-browser host directory picker, and an HTTPS reverse-proxy configuration that retains DSH authentication and request-origin checks.",
+          "Host configuration tests and bilingual deployment, backup and upgrade instructions. Rabi remains responsible for external routing, business plans and delivery receipts; installing this host does not create a Rabi binding.",
+          "Package support and repository metadata point to the maintenance fork. The host installs a versioned archive built from this checkout and disables the upstream update checker for that deployment.",
+          "Failed Bot creation waits for the saved roster cleanup before returning, so another client cannot reload a rolled-back Bot from a queued snapshot. Diagnostic persistence tests wait for the actual file writes and accept the fork's prerelease version.",
+          "State writes retry transient Windows file-sharing errors within the configurable stateWriteRetryMs budget (1000 ms by default), retaining atomic replacement and the original state on failure.",
+          "Browser navigation refreshes the host session catalog before opening a Bot that is not listed yet, and a late refresh cannot replace a newer selection."
         ]
       }
     }

@@ -4,7 +4,7 @@
 
 **Website: [dsbot.app](https://dsbot.app)** · English | [中文](README.zh.md) · [Docs](docs/README.md) · [Vision](docs/vision.md) · [Known issues](docs/known-issues.md) · [Contributing](CONTRIBUTING.md)
 
-![version](https://img.shields.io/badge/version-v0.4.12--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.2-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
+![version](https://img.shields.io/badge/version-v0.4.13--rabi.1-blue) ![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.2-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
 
 A new message in a Bot’s direct chat resumes paused foreground work. Corrupt session logs still require repair, and previously attempted deliveries are preserved without replay. A retry can confirm a saved message in a retired part; inbox-only input is confirmed once the replacement part has received and saved it.
 
