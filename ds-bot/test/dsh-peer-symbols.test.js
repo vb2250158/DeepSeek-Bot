@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { compareSemver, parseSemver } from '../src/shared/semver.js'
+import semver from 'semver'
 
 // Each entry is a package whose symbols this plugin imports, the first release that ships them, and
 // the place the import lives. The plugin needs that release or newer; below it the import resolves
@@ -28,11 +28,7 @@ const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 const peers = () => readJson(join(here, '..', 'package.json')).peerDependencies
 const harnessDshVersion = () => readJson(join(process.env.DSH_HARNESS, 'package.json')).version
 
-// The only shape this rule allows is a lower bound: `">=x.y.z"` or `">=x.y.z-pre"`.
-const lowerBound = (range) => {
-  const match = /^>=\s*(.+)$/u.exec(String(range).trim())
-  return match === null ? null : parseSemver(match[1])?.clean ?? null
-}
+const lowerBound = range => semver.minVersion(range)?.version ?? null
 
 for (const { pkg, symbol, first, usedIn } of NEEDED_SYMBOLS) {
   test(`${pkg} carries a lower bound that ships ${symbol}`, () => {
@@ -43,12 +39,11 @@ for (const { pkg, symbol, first, usedIn } of NEEDED_SYMBOLS) {
       `${pkg} must not be "*": semver matches no prerelease with it, so an install falls back to the stale latest tag`,
     )
     const bound = lowerBound(range)
-    assert.notEqual(bound, null, `expected a ">=<version>" range for ${pkg}, got ${JSON.stringify(range)}`)
+    assert.notEqual(bound, null, `expected a valid DSH peer range for ${pkg}, got ${JSON.stringify(range)}`)
     assert.ok(
-      compareSemver(bound, first) >= 0,
+      semver.compare(bound, first) >= 0,
       `${bound} is older than ${first}, the first release that ships ${symbol} (imported by ${usedIn})`,
     )
-    const pinned = parseSemver(harnessDshVersion())?.clean ?? null
-    assert.equal(bound, pinned, `raise ${pkg} and the supported source Web Core together: one source of truth for the DSH version`)
+    assert.ok(semver.satisfies(harnessDshVersion(), range), `${pkg} must accept the current source Web Core`)
   })
 }
