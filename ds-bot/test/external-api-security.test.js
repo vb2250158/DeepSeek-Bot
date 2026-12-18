@@ -17,7 +17,7 @@ function startHost(home, state) {
   ctx.sessions = { flush: async () => {}, rename: async () => {} }
   ctx.sessionController = {
     resolveAgent: async sid => ({ agent: { id: sid, session: { id: sid, header: { cwd: home }, snapshotEvents: () => [] }, followup() {}, cancel() {} } }),
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     prompt: async ({ requestId, sessionId, content }) => {
       const session = { id: sessionId }
       for (const listener of ctx.listeners.get('session/event') ?? []) {

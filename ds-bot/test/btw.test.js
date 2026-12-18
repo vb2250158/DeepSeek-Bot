@@ -132,7 +132,7 @@ async function setup({ state = team(), messages, seq = 4, events, foreignLock = 
     },
     list: async () => ({ items: [] }),
     projections: async () => null,
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     selectModel: async () => {},
     prompt: async () => {},
   }

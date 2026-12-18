@@ -23,7 +23,7 @@ jobs:
         shell: pwsh
     env:
       DSH_HARNESS: ${{ github.workspace }}/core
-      DSH_CORE_SHA: c2cdf419bb3a33e21dccc0879a1072cc2f5e9ac1
+      DSH_CORE_SHA: 9e7a0955611d0ce6ad198b8b750cbb90ee1d120b
       DSH_TELEMETRY_DISABLED: '1'
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -42,8 +42,8 @@ jobs:
       - name: Check out the tested Core source
         uses: actions/checkout@v4
         with:
-          repository: vb2250158/deepseek-harness
-          ref: 1c034a8901d6244fe246f923717cbfffcf146eba
+          repository: deepseek-ai/deepseek-harness
+          ref: 9e7a0955611d0ce6ad198b8b750cbb90ee1d120b
           path: core
       - name: Verify the target environment
         run: |
@@ -53,7 +53,7 @@ jobs:
           if ((npm --version) -ne '11.12.1') { throw 'Unexpected npm version' }
           if ((pnpm --version) -ne '11.28.5') { throw 'Unexpected pnpm version' }
           if ((git -C core rev-parse HEAD) -ne $env:DSH_CORE_SHA) { throw 'Unexpected Core commit' }
-          node -e "if (require('./core/package.json').version !== '0.2.3-alpha.4') process.exit(1)"
+          node -e "if (require('./core/package.json').version !== '0.3.0-rc.4') process.exit(1)"
       - name: Install Core source dependencies
         working-directory: core
         run: pnpm install --frozen-lockfile

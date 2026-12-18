@@ -129,7 +129,7 @@ async function createLoopRig(t, seed = baseSeed()) {
         resolveAgent: async sessionId => ({ agent: agents.get(sessionId) }),
         create: async () => ({ sessionId: 's-unused' }),
         selectModel: async () => {},
-        page: async ({ address }) => {
+        events: async ({ address }) => {
           const sid = address?.sessionId ?? address?.childSessionId
           const events = agents.get(sid)?.session.snapshotEvents() ?? []
           return { records: events.map((event, idx) => ({ event: { seq: idx + 1, ...event } })), hasMore: false }
@@ -220,7 +220,7 @@ async function createRestartHost(t, home, logs, services, { pageOverride, agentS
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: pageOverride ?? (async function ({ address }) {
+      events: pageOverride ?? (async function ({ address }) {
         const sid = address?.sessionId ?? address?.childSessionId
         const records = (logs.get(sid) ?? []).map((event, idx) => ({ event: { seq: idx + 1, ...event } }))
         return { records, hasMore: false }

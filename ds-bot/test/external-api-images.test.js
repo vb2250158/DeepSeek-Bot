@@ -83,7 +83,7 @@ function createHarness() {
         cancel() {},
       },
     }),
-    page: async ({ address }) => ({
+    events: async ({ address }) => ({
       records: ensureSession(address?.sessionId).events.map(event => ({ event })),
       hasMore: false,
     }),

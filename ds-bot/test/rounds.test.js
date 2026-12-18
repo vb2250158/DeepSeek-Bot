@@ -80,7 +80,7 @@ function start({ home = mkdtempSync(join(tmpdir(), 'ds-bot-rounds-')) } = {}) {
         }
         return { accepted: true }
       },
-      page: async () => ({ events: [] }),
+      events: async () => ({ events: [] }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { get: id => liveSessions.get(id), flush: async () => true },
@@ -1670,7 +1670,7 @@ test('a stopped notice during a round closing drain still logs into the draining
 for (const pausedMethod of ['createSession', 'resolveAgent']) test(`a local input refusal preserves new group lines while recovery waits for ${pausedMethod}`, async (t) => {
   const { call, emit, userMessage, relay, answer, stop, sent, ctx, rt } = start()
   t.after(stop)
-  ctx.sessionController.page = async () => ({ records: [], hasMore: false, events: [] })
+  ctx.sessionController.events = async () => ({ records: [], hasMore: false, events: [] })
   const room = await team(call, sent)
   const live = rt.roomOf(room.id)
   const writer = Object.values(rt.state.bots).find(bot => bot.name === 'Writer')
@@ -1759,7 +1759,7 @@ for (const pausedMethod of ['createSession', 'resolveAgent']) test(`a local inpu
 test('a delivery that flushes after a clean group switch cannot rewind the cursor', async (t) => {
   const { call, emit, userMessage, relay, stop, sent, ctx, rt } = start()
   t.after(stop)
-  ctx.sessionController.page = async () => ({ records: [], hasMore: false, events: [] })
+  ctx.sessionController.events = async () => ({ records: [], hasMore: false, events: [] })
   const room = await team(call, sent)
   const live = rt.roomOf(room.id)
   const writer = Object.values(rt.state.bots).find(bot => bot.name === 'Writer')

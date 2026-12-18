@@ -121,7 +121,7 @@ function start({
         return { agent: { id: sessionId, session: { id: sessionId, seq } } }
       },
       selectModel: async () => {},
-      page: async ({ address, beforeSeq, maxMessages }) => {
+      events: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? []).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)
         return { records, hasMore: records.length < all.length }

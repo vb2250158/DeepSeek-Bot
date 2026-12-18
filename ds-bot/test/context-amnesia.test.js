@@ -169,7 +169,7 @@ test('mid-turn condense uses compactRegion with retained tail instead of wiping 
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: events.length } } }),
-        page: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
+        events: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -299,7 +299,7 @@ test('idle writeCheckpoint preserves reasoning effort on attempt 1, retries with
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: history.length + 1 } } }),
-      page: async () => ({ records: history.map(event => ({ event })), hasMore: false }),
+      events: async () => ({ records: history.map(event => ({ event })), hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -392,7 +392,7 @@ test('model-switch compaction retries target route with trimmed transcript when 
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 2 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -468,7 +468,7 @@ test('partLines flushes replies past page cap, askSteward scans past 2 pages on 
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: events.length + 1 } } }),
-      page: async ({ beforeSeq, maxMessages = 200 }) => {
+      events: async ({ beforeSeq, maxMessages = 200 }) => {
         const end = beforeSeq === undefined ? events.length : events.findIndex(e => e.seq >= beforeSeq)
         const sliceEnd = end === -1 ? events.length : end
         const sliceStart = Math.max(0, sliceEnd - maxMessages)
@@ -780,7 +780,7 @@ async function bootRealDshBot(t, { contextWindow = 100_000, defaultMaxTokens = 4
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -919,7 +919,7 @@ test('freshMemoryView rebuilds current authorized memory snapshot and advances s
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -1000,7 +1000,7 @@ test('summaryThrough retries shorter on max-tokens, keeps substantial truncated 
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -1206,7 +1206,7 @@ test('noteAttempts keeps substantial truncated partial note when retries hit max
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -1283,7 +1283,7 @@ test('max-tokens and overflow retries shrink input to leave output headroom unde
     sessions: { messageProjections: [] },
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -1429,7 +1429,7 @@ test('retries strip frozen reasoning blocks, cap huge defaultMaxTokens, avoid du
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -1506,7 +1506,7 @@ test('retries strip frozen reasoning blocks, cap huge defaultMaxTokens, avoid du
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })
@@ -1559,7 +1559,7 @@ test('retries strip frozen reasoning blocks, cap huge defaultMaxTokens, avoid du
       sessions: { messageProjections: [] },
       sessionController: {
         resolveAgent: async sessionId => ({ agent: { id: sessionId, session: { id: sessionId, seq: 1 } } }),
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
       },
       workspaceRegistry: { archiveSession: async () => {} },
     })

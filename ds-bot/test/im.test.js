@@ -194,8 +194,8 @@ async function start({ platform = 'telegram', adapter, seed, home, services = {}
     // direct hook-chain invocation; the rest of this fixture intentionally behaves
     // like the older controller without a page endpoint.
     const hadPage = Object.hasOwn(ctx.sessionController, 'page')
-    const oldPage = ctx.sessionController.page
-    ctx.sessionController.page = async ({ address } = {}) => {
+    const oldPage = ctx.sessionController.events
+    ctx.sessionController.events = async ({ address } = {}) => {
       const session = agentOf(address?.sessionId).session
       const records = (session.promptEvents ?? []).map((event, seq) => ({ event: { seq, time: 0, ...event } }))
       return { records, hasMore: false, cursor: records.at(-1)?.event.seq ?? -1 }
@@ -203,8 +203,8 @@ async function start({ platform = 'telegram', adapter, seed, home, services = {}
     try {
       return await run(0)
     } finally {
-      if (hadPage) ctx.sessionController.page = oldPage
-      else delete ctx.sessionController.page
+      if (hadPage) ctx.sessionController.events = oldPage
+      else delete ctx.sessionController.events
     }
   }
   return { ctx, rt, home, fake, prompts, agents, agentOf, emitEvent, fireApprovals, imTurn, preStep, close, stop, flush, platform }
@@ -3914,7 +3914,7 @@ async function startSwitchHarness(t, { tokens = new Map([['a', 1_000]]), cwd = (
       },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

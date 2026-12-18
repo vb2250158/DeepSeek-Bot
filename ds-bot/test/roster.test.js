@@ -645,7 +645,7 @@ test('moving a group member to a new part clears its persisted block and rejects
   t.after(stop)
   await rt.load()
   const resolveAgent = ctx.sessionController.resolveAgent
-  ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+  ctx.sessionController.events = async () => ({ records: [], hasMore: false })
   ctx.sessionController.resolveAgent = async id => {
     const result = await resolveAgent(id)
     const agent = result.agent
@@ -1221,7 +1221,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     mkdirSync(folderA, { recursive: true })
     mkdirSync(folderB, { recursive: true })
     rt.state.rooms.r1.workDir = folderB
-    ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+    ctx.sessionController.events = async () => ({ records: [], hasMore: false })
     const origResolve = ctx.sessionController.resolveAgent
     ctx.sessionController.resolveAgent = async (sid) => {
       const res = await origResolve(sid)
@@ -1314,7 +1314,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     mkdirSync(folderA, { recursive: true })
     mkdirSync(folderB, { recursive: true })
     rt.state.rooms.r1.workDir = folderB
-    ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+    ctx.sessionController.events = async () => ({ records: [], hasMore: false })
     const origResolve = ctx.sessionController.resolveAgent
     const registeredOnR3 = new Map()
     ctx.sessionController.resolveAgent = async (sid) => {

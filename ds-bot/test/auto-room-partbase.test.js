@@ -143,7 +143,7 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
       agent.model.select(selected)
       return { selected, asOfSeq: agent.session.seq - 1 }
     },
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     create: async ({ cwd }) => {
       const id = `part-${++partCounter}`
       const created = await agents.create({

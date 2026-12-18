@@ -1071,7 +1071,7 @@ test('learning.js completes FileHandle.sync for both learning/state.json and AGE
         },
       }),
       selectModel: async () => {},
-      page: async () => ({ records: ownChat, hasMore: false }),
+      events: async () => ({ records: ownChat, hasMore: false }),
     },
     sessions: { messageProjections: [] },
     workspaceRegistry: { archiveSession: async () => {} },

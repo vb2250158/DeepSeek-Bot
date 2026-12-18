@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { fixtureSession } from './session-fixture.js'
 import { afterRound, loopTurn } from './relay-rows.js'
 import { createRuntime } from '../index.js'
 import { fakeAttachments, fakeContext } from './fake-ctx.js'
@@ -1971,7 +1972,7 @@ test('a long group post masks the full text for Show all and the member relay', 
   assert.doesNotMatch(postBody(post), /POST_KEY|private post purpose|synthetic post value/)
   const { file } = fileOf(store, post)
   const expanded = await host.call('file-text', { file })
-  host.ctx.sessionController.page = async () => ({
+  host.ctx.sessionController.events = async () => ({
     records: [{ event: { type: 'user/message', seq: 1, data: post } }],
     hasMore: false,
   })
@@ -2005,7 +2006,7 @@ test('legacy group overflow masks deleted vault details only in the linked file'
   }
   const uploaded = await store.saveFile({ data: Buffer.from(whole), name: 'Post from Chief.txt' })
   const upload = { content: [{ type: 'text', text: legacy.text }, { type: 'file', attachment: uploaded }], source: { kind: 'user' } }
-  host.ctx.sessionController.page = async () => ({
+  host.ctx.sessionController.events = async () => ({
     records: [post, upload].map((data, i) => ({ event: { type: 'user/message', seq: i + 1, data } })),
     hasMore: false,
   })
@@ -3034,7 +3035,7 @@ test('PR #3128 R58 P1-4: session-group-activity-stop retries exact failed Sessio
 })
 
 test('PR #3128 R59 P1-4: real SessionStore detaching old Session mid-flush retires old handle once replacement Session cleans and flushes without touching turn 2', async (t) => {
-  const { default: SessionStore } = await import('@deepseek-ai/dsh-session')
+  const { default: SessionStore } = await import('@deepseek-ai/dsh-session-store')
   const { Context } = await import('@deepseek-ai/cordis')
   const dshCtx = new Context()
   await dshCtx.plugin(SessionStore)
@@ -3061,7 +3062,7 @@ test('PR #3128 R59 P1-4: real SessionStore detaching old Session mid-flush retir
     },
   })
 
-  s1 = store.prepare('gb', { cwd: '/tmp' })
+  s1 = await fixtureSession(t, 'gb', { cwd: '/tmp' })
   detach1 = store.enter(s1)
   store.announce(s1)
 
@@ -3136,7 +3137,7 @@ test('PR #3128 R59 P1-4: real SessionStore detaching old Session mid-flush retir
   assert.equal(noReplacement.error.code, 'bot/refused')
 
   // 3. Enter replacement S2 into real SessionStore with agent2 + start newer turn 2 with job-2.
-  s2 = store.prepare('gb', { cwd: '/tmp' })
+  s2 = await fixtureSession(t, 'gb', { cwd: '/tmp' })
   detach2 = store.enter(s2)
   store.announce(s2)
   agent2.session = s2
@@ -3170,7 +3171,7 @@ test('PR #3128 R59 P1-4: real SessionStore detaching old Session mid-flush retir
 })
 
 test('PR #3128 R60 P1-4: replacement Session S2 swapping to S3 mid-flush keeps original handle pending until S3 cleans and flushes without touching turn 2', async (t) => {
-  const { default: SessionStore } = await import('@deepseek-ai/dsh-session')
+  const { default: SessionStore } = await import('@deepseek-ai/dsh-session-store')
   const { Context } = await import('@deepseek-ai/cordis')
   const dshCtx = new Context()
   await dshCtx.plugin(SessionStore)
@@ -3191,7 +3192,7 @@ test('PR #3128 R60 P1-4: replacement Session S2 swapping to S3 mid-flush keeps o
     },
   })
 
-  const s1 = store.prepare('gb', { cwd: '/tmp' })
+  const s1 = await fixtureSession(t, 'gb', { cwd: '/tmp' })
   const detach1 = store.enter(s1)
   store.announce(s1)
   const agent1 = host.agentOf('gb')
@@ -3274,7 +3275,7 @@ test('PR #3128 R60 P1-4: replacement Session S2 swapping to S3 mid-flush keeps o
   assert.equal(first.error.code, 'bot/refused')
 
   // 2. Enter S2 + start turn 2 with job-2; call retry so S2 starts flushing and blocks inside listener.
-  s2 = store.prepare('gb', { cwd: '/tmp' })
+  s2 = await fixtureSession(t, 'gb', { cwd: '/tmp' })
   detach2 = store.enter(s2)
   store.announce(s2)
   activeGbAgent = makeReplacementAgent(s2)
@@ -3288,7 +3289,7 @@ test('PR #3128 R60 P1-4: replacement Session S2 swapping to S3 mid-flush keeps o
 
   // While S2 flush is blocked: detach S2 and mount S3 (carrying stale job-1 + live job-2), then let S2 flush resolve!
   detach2()
-  s3 = store.prepare('gb', { cwd: '/tmp' })
+  s3 = await fixtureSession(t, 'gb', { cwd: '/tmp' })
   detach3 = store.enter(s3)
   store.announce(s3)
   agent3 = makeReplacementAgent(s3)
@@ -6724,7 +6725,7 @@ test('group member part switch in parts.js migrates pending state.questions and 
   freshAgent.runMaintenance = async fn => fn(new AbortController().signal)
   freshAgent.inject = () => {}
   freshAgent.session = { id: 'gb-fresh', header: { cwd: dir2 }, requestHeader: () => ({ config: {} }), snapshotEvents: () => [], deriveMessages: () => [] }
-  host.ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+  host.ctx.sessionController.events = async () => ({ records: [], hasMore: false })
   host.ctx.sessionController.create = async () => ({ sessionId: 'gb-fresh' })
   host.ctx.workspaceRegistry.resolveByPath = async path => ({ id: path === dir2 ? 'ws-2' : 'ws-1', path, rootPath: path })
 
@@ -6791,7 +6792,7 @@ test('groupSearch works cold on unmigrated rooms, read_group_chat uses excerpt f
     seq: idx + 3, who: 'User', text: `legacy line ${idx + 3}`, time: 1000 + idx + 3,
   }))
   const host3 = await start(t, { log: kept30, seq: 32 })
-  host3.ctx.sessionController.page = async () => ({
+  host3.ctx.sessionController.events = async () => ({
     records: sessionEvents32.map(event => ({ event })),
     hasMore: false,
   })
@@ -6827,7 +6828,7 @@ test('groupSearch works cold on unmigrated rooms, read_group_chat uses excerpt f
   // Append 20 working (SHOWN_ONLY) rows at seqs 20..39 into the ledger.
   const r4 = rt.roomOf('r1')
   for (let i = 0; i < 20; i += 1) rt.logRoom(r4, { who: 'Writer', botId: 'b', kind: 'working' })
-  host4.ctx.sessionController.page = async () => ({
+  host4.ctx.sessionController.events = async () => ({
     records: sparseSessionEvents.map(event => ({ event })),
     hasMore: false,
   })

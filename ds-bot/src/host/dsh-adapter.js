@@ -1208,14 +1208,14 @@ export function install(rt) {
         obs?.[Symbol.dispose]?.()
       }
     }
-    if (typeof ctx.sessionController?.page === 'function') {
+    if (typeof ctx.sessionController?.events === 'function') {
       const pages = []
       let beforeSeq
       let truncated = false
       const effectiveSignal = signal ?? new AbortController().signal
       try {
         for (let i = 0; i < 20; i += 1) {
-          const page = await ctx.sessionController.page({
+          const page = await ctx.sessionController.events({
             address: { kind: 'session', sessionId },
             ...(beforeSeq !== undefined ? { beforeSeq } : {}),
             maxMessages: 200,
@@ -2477,7 +2477,7 @@ export function install(rt) {
       }
     }
     if (typeof sessionQuery?.observeSession === 'function') return true
-    if (typeof ctx.sessionController?.page === 'function') return true
+    if (typeof ctx.sessionController?.events === 'function') return true
     return false
   }
 
@@ -4838,7 +4838,7 @@ export function install(rt) {
         return { status: 'error', error }
       }
     }
-    if (typeof ctx.sessionController?.page === 'function' && typeof rt.eventsBackwards === 'function') {
+    if (typeof ctx.sessionController?.events === 'function' && typeof rt.eventsBackwards === 'function') {
       try {
         const collected = []
         const read = {}

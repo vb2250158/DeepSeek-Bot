@@ -101,7 +101,7 @@ function startHost({ home = mkdtempSync(join(tmpdir(), 'dsb-pr3-')), state = TEA
         },
       }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessions: { messageProjections: [], flush: async () => {} },
     workspaceRegistry: { archiveSession: async () => {} },

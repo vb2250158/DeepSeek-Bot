@@ -21,7 +21,7 @@ function harness({ service, page } = {}) {
     on: (type, listener) => { if (type === 'session/event') listeners.push(listener) },
     get: name => (name === 'workspaceChanges' ? service : undefined),
     sessionController: {
-      page: async (request) => {
+      events: async (request) => {
         pages.push(request)
         return { records: (page ?? []).map(item => ({ event: item })), hasMore: false }
       },
@@ -101,7 +101,7 @@ test('the line keeps at most eight names and its totals count the rest', async (
 
 test('a paging failure adds no row rather than failing the turn', async () => {
   const { rt } = harness({ service: { summary: () => undefined } })
-  rt.ctx.sessionController.page = async () => { throw new Error('no session') }
+  rt.ctx.sessionController.events = async () => { throw new Error('no session') }
   assert.equal(await rt.turnChanges('s1'), undefined)
 })
 
@@ -166,7 +166,7 @@ test('live unchanged turns with explicit targetTurn return undefined with zero p
   emit({ id: 's1' }, { type: 'turn/start', seq: 10, data: { turn: 2 } })
   emit({ id: 's1' }, { type: 'turn/end', seq: 11, data: { turn: 2 } })
   assert.equal(await rt.turnChanges('s1', 2), undefined)
-  assert.equal(pages.length, 0, 'live unchanged turn must not trigger sessionController.page() I/O')
+  assert.equal(pages.length, 0, 'live unchanged turn must not trigger sessionController.events() I/O')
 
   // Turn 1 was never observed live (cold/pre-process) -> genuine cache miss falls back to page() once.
   const coldTurn1 = await rt.turnChanges('s1', 1)

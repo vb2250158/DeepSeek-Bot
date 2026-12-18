@@ -1197,7 +1197,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
   it('review R3 P1 #1: page-only fallback passes AbortSignal and refuses to requeue when 20-page history is truncated', async () => {
     const mainAgent = makeFakeAgent('sess-main')
     const workerAgent = makeFakeAgent('sess-worker')
-    // Remove snapshotEvents so queryDeliveryStatus must use sessionController.page fallback (cold session / rc.5).
+    // Remove snapshotEvents so queryDeliveryStatus must use sessionController.events fallback (cold session / rc.5).
     workerAgent.session = { id: 'sess-worker' }
     const agentsMap = new Map([['sess-main', mainAgent], ['sess-worker', workerAgent]])
     const env = makeHostStub('page-only-fallback', {
@@ -1224,7 +1224,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
 
     // Case 1: strict DSH rc.5 page() requiring an AbortSignal returns aborted / consumed: false.
     let signalCount = 0
-    env.ctx.sessionController.page = async (_req, signal) => {
+    env.ctx.sessionController.events = async (_req, signal) => {
       assert.ok(signal instanceof AbortSignal, 'page() must receive a real AbortSignal')
       signalCount += 1
       const msg = { id: 'm-page-1', source: { kind: 'bot', idempotencyKey: key1 } }
@@ -1245,7 +1245,7 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
     const key2 = env.rt.coordDb.getWork(delegated.childWork.workId).activeDeliveryKey
     assert.ok(key2 && key2 !== key1)
     let pageCalls = 0
-    env.ctx.sessionController.page = async ({ beforeSeq }, signal) => {
+    env.ctx.sessionController.events = async ({ beforeSeq }, signal) => {
       assert.ok(signal instanceof AbortSignal, 'page() must receive a real AbortSignal')
       pageCalls += 1
       const top = beforeSeq !== undefined ? beforeSeq - 1 : 5000

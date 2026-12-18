@@ -105,7 +105,7 @@ async function start({ services = {}, state: seed = TEAM, failArchive = false } 
       create: async () => ({ sessionId: `s${workspaces.size + agents.size}` }),
       resolveAgent: async (sessionId) => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

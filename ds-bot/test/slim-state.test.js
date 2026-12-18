@@ -131,7 +131,7 @@ async function bootHost(t, { home, seed, llmStream, measureTokens, pageEvents = 
     },
     resolveAgent: async id => ({ agent: getAgent(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, maxMessages = 60 }) => {
+    events: async ({ address, beforeSeq, maxMessages = 60 }) => {
       const list = pageEvents[address.sessionId] ?? []
       const end = beforeSeq === undefined ? list.length : list.findIndex(ev => ev.seq >= beforeSeq)
       const upto = end === -1 ? list.length : end

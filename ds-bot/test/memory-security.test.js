@@ -73,7 +73,7 @@ function start({ home = mkdtempSync(join(tmpdir(), 'ds-bot-memsec-')), replies =
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: (history[sessionId] ?? ownChat).at(-1).event.seq + 1 } } }),
       selectModel: async () => {},
-      page: async ({ address, beforeSeq, maxMessages }) => {
+      events: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? ownChat).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)
         return { records, hasMore: records.length < all.length }

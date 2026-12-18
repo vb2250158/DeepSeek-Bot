@@ -186,7 +186,7 @@ async function bootRealDshBot(t, {
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -550,7 +550,7 @@ test('P1-1: writeCheckpoint spreads extra route config fields (temperature, stop
     sessions: { messageProjections: [], flush: async () => {} },
     sessionController: {
       resolveAgent: async id => ({ agent: { id, session: { id, seq: 0 } } }),
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -980,7 +980,7 @@ test('P1-4: mid-turn condense prunes oversized tool result in retained tail befo
     sessions: { messageProjections: [], flush: async () => {} },
     sessionController: {
       resolveAgent: async id => ({ agent: { id, session: { id, seq: events.length } } }),
-      page: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
+      events: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
     },
     workspaceRegistry: {
       get: () => ({ id: 'ws-1', path: home }),
@@ -1323,7 +1323,7 @@ test('F7: part switch keeps state.switching and defers archiving while schedules
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home, scheduleAttachWaitMs: 30_000 })
@@ -1411,7 +1411,7 @@ test('F7: when schedule service never attaches (automation disabled), grace time
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   // Drive the grace window with fake Date + setTimeout so slow I/O on loaded CI runners
@@ -1528,7 +1528,7 @@ test('handOnHeld skips active switches (no duplicate forwards or premature archi
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home, scheduleAttachWaitMs: 30_000 })
@@ -1625,7 +1625,7 @@ test('joinSwitch-promoted mid-turn job restores PAUSE_NOTE and routing metadata 
     },
     resolveAgent: async () => ({ agent: s1 }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home })
@@ -1720,7 +1720,7 @@ test('startSwitch .finally kicks heldBack when schedule attaches right after sch
     },
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const rt = createRuntime(ctx, { home, scheduleAttachWaitMs: 30_000 })

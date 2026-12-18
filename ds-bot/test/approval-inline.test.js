@@ -35,6 +35,7 @@ const { outputFiles } = await build({
       bundler.onResolve({ filter: /dsh-primitives\.js$/ }, () => ({ path: 'dsh-primitives.js', namespace: 'c-stub' }))
       bundler.onLoad({ filter: /.*/, namespace: 'c-stub' }, () => ({
         contents: `
+          export const Button = null, Input = null, InlineEditor = null, Menu = null, Modal = null, Switch = null
           export const MarkdownText = ({ text }) => text ?? null
           export const writeClipboard = async () => true
           export const fileExtension = () => ''

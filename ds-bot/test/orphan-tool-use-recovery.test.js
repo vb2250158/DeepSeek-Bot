@@ -175,7 +175,7 @@ async function bootRealBotRuntime(t, {
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)

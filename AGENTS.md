@@ -30,7 +30,7 @@ For upstream merges and cross-machine sync, run the [maintained Web checks](docs
 
 ## Commands
 
-Use the current Windows source Web target in [docs/dev/testing.md](docs/dev/testing.md): Node `24.22.3`, npm `11.12.1`, pnpm `11.28.5`, Core `c2cdf419bb3a33e21dccc0879a1072cc2f5e9ac1` / `0.3.0-rc.2`. Set `DSH_HARNESS` to that independent Core source checkout. Prepare only the existing native Host, Host/Client library and Web build steps listed there; do not install older npm Core versions for compatibility or build SDK executables and desktop/mobile packages.
+Use the current Windows source Web target in [docs/dev/testing.md](docs/dev/testing.md): Node `24.22.3`, npm `11.12.1`, pnpm `11.28.5`, Core `9e7a0955611d0ce6ad198b8b750cbb90ee1d120b` / `0.3.0-rc.4`. Set `DSH_HARNESS` to that independent Core source checkout. Prepare only the existing native Host, Host/Client library and Web build steps listed there; do not install older npm Core versions for compatibility or build SDK executables and desktop/mobile packages.
 
 In `ds-bot/`:
 

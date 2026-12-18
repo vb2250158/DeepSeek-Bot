@@ -100,7 +100,7 @@ function createBotHarness(t) {
       }),
       selectModel: async () => {},
       prompt: async () => ({ accepted: true }),
-      page: async () => ({ records: [] }),
+      events: async () => ({ records: [] }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

@@ -869,7 +869,7 @@ test('#3204: profile updates survive the SQLite note fallback after a delegated 
   assert.equal(notes[0].kind, 'note')
   assert.equal(notes[0].payload.role, 'update')
 
-  ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+  ctx.sessionController.events = async () => ({ records: [], hasMore: false })
   const input = { role: 'user', content: [{ type: 'text', text: 'Open the new document.' }], source: { kind: 'user' } }
   const step = { agent: writer, step: 1, messages: [input], signal: AbortSignal.timeout(5_000) }
   const decide = (ctx.listeners.get('agent/pre-step') ?? [])

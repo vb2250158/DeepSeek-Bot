@@ -67,7 +67,7 @@ function startUnit(config = {}) {
       }),
       selectModel: async () => {},
       prompt: async () => ({ accepted: true }),
-      page: async ({ address, beforeSeq, throughSeq, maxMessages }, signal) => {
+      events: async ({ address, beforeSeq, throughSeq, maxMessages }, signal) => {
         const failure = pageErrors.get(address.sessionId)
         if (failure !== undefined) {
           throw typeof failure === 'function' ? failure({ address, beforeSeq, throughSeq, maxMessages }, signal) : failure
@@ -180,7 +180,7 @@ async function startRealDsh(t) {
 
   unit = startUnit()
   const origResolveAgent = unit.ctx.sessionController.resolveAgent
-  unit.ctx.sessionController.page = (req, signal) => root.sessionController.page(req, signal)
+  unit.ctx.sessionController.events = (req, signal) => root.sessionController.events(req, signal)
   unit.ctx.sessionController.resolveAgent = async (sessionId) => {
     if (String(sessionId).startsWith('s-real-')) {
       throw new RemoteError('session/not-found', 'cold archived part', { sessionId })

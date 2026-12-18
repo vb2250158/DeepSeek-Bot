@@ -168,7 +168,7 @@ async function start(t, { saved = team(), presets } = {}) {
         if (provider !== 'ds' && !llm.routes.has(provider)) throw new Error(`no adapter for ${provider}`)
         selected.push([sessionId, `${provider}/${model}`])
       },
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

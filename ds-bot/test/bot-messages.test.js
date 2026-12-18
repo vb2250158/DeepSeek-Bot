@@ -84,7 +84,7 @@ async function start(seed) {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [] },
@@ -1092,7 +1092,7 @@ test('Bots keep delegating and posting with no count of messages or rounds', asy
 function earlierParts(events) {
   const writer = { id: 'b', name: 'Writer', createdAt: 1, sessionId: 'b2', segments: [{ sessionId: 'b1', endedAt: 2 }] }
   const rt = {
-    ctx: { on() {}, effect() {}, get() {}, sessionController: { page: async () => ({ records: events.map(event => ({ event })), hasMore: false }) } },
+    ctx: { on() {}, effect() {}, get() {}, sessionController: { events: async () => ({ records: events.map(event => ({ event })), hasMore: false }) } },
     config: {},
     state: { exchangeTurns: {} },
     chatOwners: new Map([['b2', 'b']]),
@@ -1177,7 +1177,7 @@ test('earlierPage skips an empty intermediate part so two divider lines never st
     b2: [{ type: 'user/message', seq: 1, time: 150, data: { content: [{ type: 'text', text: '[Handoff · part 2]' }], source: { kind: 'bot', handoff: true } } }],
   }
   const rt = {
-    ctx: { on() {}, effect() {}, get() {}, sessionController: { page: async ({ address }) => ({ records: (byPart[address.sessionId] ?? []).map(event => ({ event })), hasMore: false }) } },
+    ctx: { on() {}, effect() {}, get() {}, sessionController: { events: async ({ address }) => ({ records: (byPart[address.sessionId] ?? []).map(event => ({ event })), hasMore: false }) } },
     config: {},
     state: { exchangeTurns: {} },
     chatOwners: new Map([['b3', 'b']]),
@@ -1214,7 +1214,7 @@ test('an agentless part keeps the turn that opened on an older page', async () =
     events.push({ seq, type: 'user/message', time: seq, data: { content: [{ type: 'text', text: `m${seq}` }], source: { kind: 'user' } } })
   }
   const rt = earlierParts([])
-  rt.ctx.sessionController.page = async ({ beforeSeq, maxMessages }) => {
+  rt.ctx.sessionController.events = async ({ beforeSeq, maxMessages }) => {
     let list = events.filter(event => !Number.isInteger(beforeSeq) || event.seq < beforeSeq)
     const hasMore = list.length > maxMessages
     if (hasMore) list = list.slice(-maxMessages)
@@ -1329,7 +1329,7 @@ test('one turn keeps its identity across two earlier pages', async (t) => {
   }
   ctx.sessionController = {
     resolveAgent: async (sessionId) => ({ agent: { id: sessionId, session: sessionId === 'cur' ? session : { id: sessionId, seq: 1, snapshotEvents: () => [] } } }),
-    page: async ({ address, throughSeq, beforeSeq, maxMessages }) => {
+    events: async ({ address, throughSeq, beforeSeq, maxMessages }) => {
       if (address.sessionId !== 'cur') return { records: [], hasMore: false }
       let list = log.filter(event => event.seq <= throughSeq && (!Number.isInteger(beforeSeq) || event.seq < beforeSeq))
       const hasMore = list.length > maxMessages
@@ -1548,7 +1548,7 @@ for (const id of ['b', 'gb']) {
       events.push(session.append(type, data, surface ? { surfaceOp: 'append' } : undefined))
       emit(id, type, data)
     }
-    ctx.sessionController.page = async ({ address, beforeSeq }) => ({
+    ctx.sessionController.events = async ({ address, beforeSeq }) => ({
       records: address.sessionId === id ? events.filter(event => beforeSeq === undefined || event.seq < beforeSeq).map(event => ({ event })) : [],
       hasMore: false,
     })
@@ -1672,7 +1672,7 @@ for (const id of ['b', 'gb']) {
         agent.session.seq = events.length
         emit(id, type, data)
       }
-      ctx.sessionController.page = async ({ address, beforeSeq }) => ({
+      ctx.sessionController.events = async ({ address, beforeSeq }) => ({
         records: address.sessionId === id ? events.filter(event => beforeSeq === undefined || event.seq < beforeSeq).map(event => ({ event })) : [],
         hasMore: false,
       })

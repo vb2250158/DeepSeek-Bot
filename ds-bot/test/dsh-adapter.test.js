@@ -918,7 +918,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
       ]],
     ])
     const ctx = makeFakeCtx({ sessionEvents: history })
-    ctx.sessionController.page = async () => ({ records: [], hasMore: false })
+    ctx.sessionController.events = async () => ({ records: [], hasMore: false })
     const bots = Object.fromEntries(['chat', 'stopped', 'uncertain'].map(id => [id, { id, sessionId: id }]))
     const rt = {
       ctx,
@@ -1842,7 +1842,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
             return { agent: agentsMap.get(sessionId) ?? makeFakeAgent(sessionId, { zeroWakeNote: true }) }
           },
           selectModel: async () => {},
-          page: async () => ({ records: [], hasMore: false }),
+          events: async () => ({ records: [], hasMore: false }),
         },
         sessionTitle: { rename: async () => {} },
         sessions: { flush: async () => {}, messageProjections: [], get: id => agentsMap.get(id)?.session },

@@ -1673,7 +1673,7 @@ test('plugin main host entry (plugin.js) mounts under strict sibling-fiber Cordi
       resolveAgent: async id => ({ agent: { session: { id, seq: 1 }, followup() {} } }),
       selectModel: async () => {},
       prompt: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

@@ -65,7 +65,7 @@ function start({ home = mkdtempSync(join(tmpdir(), 'ds-bot-mem-opt-')), replies 
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: 12 } } }),
       selectModel: async () => {},
-      page: async () => ({ records: ownChat, hasMore: false }),
+      events: async () => ({ records: ownChat, hasMore: false }),
     },
     sessions: { messageProjections: [] },
     workspaceRegistry: { archiveSession: async () => {} },

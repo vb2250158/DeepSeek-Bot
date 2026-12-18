@@ -44,7 +44,7 @@ function startApiServer() {
   let seq = 1
   ctx.sessionController = {
     resolveAgent: async sid => ({ agent: { id: sid, session: { id: sid, header: { cwd: home }, snapshotEvents: () => [] }, followup() {}, cancel() {} } }),
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     prompt: async ({ requestId, sessionId, content }) => {
       const text = (content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n')
       const session = { id: sessionId }

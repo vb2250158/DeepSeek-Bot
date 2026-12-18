@@ -149,7 +149,7 @@ function createHarness(initialState, { onPrompt, onUpload } = {}) {
       ensureSession(sid)
       return { agent: agents.get(sid) }
     },
-    page: async ({ address }) => {
+    events: async ({ address }) => {
       const s = ensureSession(address.sessionId)
       return { records: s.events.map(event => ({ event })), hasMore: false }
     },

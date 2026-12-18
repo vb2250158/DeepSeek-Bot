@@ -315,7 +315,7 @@ export function installReview(rt, memory) {
       usedWindow = true
       result = await collectWindow(windowMax)
       if (result.blocked) return
-      // If a sessionController.page implementation ignores `throughSeq` on a huge backlog,
+      // If a sessionController.events implementation ignores `throughSeq` on a huge backlog,
       // every returned page is filtered out; fall back once to a bounded scan from the tip.
       if (result.scan.capped === true && result.scan.complete !== true && result.scan.newestSeq === undefined) {
         usedWindow = false

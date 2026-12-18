@@ -142,7 +142,7 @@ const start = (team = TEAM, services = {}, globals = [], shared = {}) => {
       create: async () => ({ sessionId: `s${++sessions}` }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectSessionModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },

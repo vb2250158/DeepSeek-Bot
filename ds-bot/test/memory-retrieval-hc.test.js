@@ -140,7 +140,7 @@ test('applyTidy keeps cross-layer merge in MEMORY.md, preserves literal <think> 
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
     },
-    sessionController: { resolveAgent: async id => ({ agent: { session: { id, seq: 1 } } }), selectModel: async () => {}, page: async () => ({ records: [], hasMore: false }) },
+    sessionController: { resolveAgent: async id => ({ agent: { session: { id, seq: 1 } } }), selectModel: async () => {}, events: async () => ({ records: [], hasMore: false }) },
     sessions: { messageProjections: [] },
     workspaceRegistry: { archiveSession: async () => {} },
   })
@@ -229,7 +229,7 @@ test('chat-index and group-search recall long unsegmented Chinese & code identif
         if (typeof dispose === 'function') disposers.push(dispose)
       },
       sessionController: {
-        page: async (req) => {
+        events: async (req) => {
           const sid = req.address.sessionId
           const after = typeof req.cursor === 'number' ? req.cursor : -1
           return {

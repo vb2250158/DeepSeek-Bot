@@ -112,7 +112,7 @@ async function start({ services = {}, workspaces = [], llm, team: saved = TEAM, 
       prompt: async () => { if (ctx.__promptError !== undefined) throw ctx.__promptError; return { accepted: true } },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectSessionModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
@@ -1370,7 +1370,7 @@ test('a group\'s earlier parts page like a Bot\'s own chat', async (t) => {
     turn: 1, step: 2,
     message: createToolResultMessage({ callId: 'toolu_2', isError: false, content: [{ type: 'text', text: 'Saved to memory' }] }),
   }, { surfaceOp: 'append', sourceEventSeqs: [other.seq] })
-  ctx.sessionController.page = async ({ address }) => (address?.sessionId === 'r1'
+  ctx.sessionController.events = async ({ address }) => (address?.sessionId === 'r1'
     ? { records: events.map(event => ({ event })), hasMore: false }
     : { records: [], hasMore: false })
   assert.equal((await call('update-room', { id: 'r1', workDir: project })).ok, true)
@@ -1417,7 +1417,7 @@ test('compressed pre-ledger group replies are recovered from the migrated group 
     { seq: 4, type: 'tool/call', data: { name: 'group_relay', callId: 'relay' } },
     { seq: 5, type: 'tool/result', data: { message: { toolCallId: 'relay', content: [{ type: 'text', text }] } } },
   ]
-  ctx.sessionController.page = async ({ address }) => ({
+  ctx.sessionController.events = async ({ address }) => ({
     records: address.sessionId === 'r1' ? events.map(event => ({ event })) : [],
     hasMore: false,
   })

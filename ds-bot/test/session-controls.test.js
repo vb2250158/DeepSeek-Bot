@@ -358,7 +358,7 @@ function makeHarness({
       if (req.action.kind === 'remove' || req.action.kind === 'steer') rows.splice(idx, 1)
       else if (req.action.kind === 'edit') rows[idx] = { ...rows[idx], content: req.action.content }
     },
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
 
   const routes = {}

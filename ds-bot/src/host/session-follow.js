@@ -1,5 +1,5 @@
 // A Session's log for a window that draws the conversation itself (the desktop app's own
-// interface): DSH's `follow` and `page`, passed on through ds-bot's own channel so the
+// interface): DSH's `follow` and `events`, passed on through ds-bot's own channel so the
 // window never calls DSH's services. Alongside DS Bot's mention refs, the frames carry an opening
 // snapshot with its cursor, then every committed event in order, and the reply being
 // written (`assistant-stream`). A window that reconnects names the last committed seq it

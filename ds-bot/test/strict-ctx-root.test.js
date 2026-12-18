@@ -410,7 +410,7 @@ test('full createRuntime boots cleanly on a full-strict context that throws on c
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agents.get(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
       inspect: async () => ({ events: [] }),
     },
     sessionTitle: { rename: async () => {} },

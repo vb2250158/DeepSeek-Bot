@@ -366,7 +366,7 @@ test('plugin.js mounts code-mode when ptcRuntime arrives asynchronously and keep
   }))
   let route
   for (const [svc, impl] of Object.entries({
-    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async () => ({ agent: botAgent }), selectModel: async () => {}, page: async () => ({ records: [], hasMore: false }) },
+    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async () => ({ agent: botAgent }), selectModel: async () => {}, events: async () => ({ records: [], hasMore: false }) },
     sessionTitle: { rename: async () => {} },
     workspaceRegistry: { get: () => undefined, list: () => [], resolveByPath: async () => undefined, create: async path => ({ id: 'w1', path }), archiveSession: async () => {} },
     connection: { fetch: { register: def => { if (def.path === '/api/bot') route = def; return () => {} } } },
@@ -429,7 +429,7 @@ test('hideBotUnusedTools isolates scopeCodeMode errors without aborting team too
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: { get: () => undefined, list: () => [], resolveByPath: async () => undefined, create: async path => ({ id: 'w1', path }), archiveSession: async () => {} },
-    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async () => ({}), selectModel: async () => {}, page: async () => ({ records: [], hasMore: false }) },
+    sessionController: { create: async () => ({ sessionId: 's1' }), resolveAgent: async () => ({}), selectModel: async () => {}, events: async () => ({ records: [], hasMore: false }) },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {} },
   })

@@ -127,7 +127,7 @@ async function startHost(t, { team = makeTeam() } = {}) {
     sessionController: {
       resolveAgent: async sessionId => ({ agent: agents.get(sessionId) ?? makeAgent(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
       inspect: async sessionId => ({ events: agents.get(sessionId)?.session?.snapshotEvents?.() ?? [] }),
     },
     sessionTitle: { rename: async () => {} },
@@ -217,7 +217,7 @@ async function createRealAgentRig(t, { streamHandler, extraTool } = {}) {
       sessionController: {
         resolveAgent: async sessionId => ({ agent: agents.get(sessionId) ?? root.agents.get(sessionId) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         inspect: async sessionId => ({ events: (agents.get(sessionId) ?? root.agents.get(sessionId))?.session?.snapshotEvents?.() ?? [] }),
       },
       sessionTitle: { rename: async () => {} },

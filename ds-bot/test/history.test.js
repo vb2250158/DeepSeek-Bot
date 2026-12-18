@@ -245,7 +245,7 @@ test('a persisted say result projects on a page without the tool call and respec
     roomOf: () => undefined,
     resolveAgent: async () => undefined,
   })
-  rt.ctx.sessionController = { page: async ({ address, beforeSeq }) => {
+  rt.ctx.sessionController = { events: async ({ address, beforeSeq }) => {
     const events = address.sessionId !== 'direct' ? [] : beforeSeq === 20 ? [start, user] : [say]
     return { hasMore: events[0] === say, records: events.map(event => ({ event })) }
   } }

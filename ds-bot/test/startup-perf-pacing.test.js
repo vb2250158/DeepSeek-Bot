@@ -104,7 +104,7 @@ function makeMemoryHarness({
         return { agent: { id: sessionId, session: { id: sessionId, seq } } }
       },
       selectModel: async () => {},
-      page: async (args, signal) => {
+      events: async (args, signal) => {
         pageCalls.push({ sessionId: args.address.sessionId, throughSeq: args.throughSeq, beforeSeq: args.beforeSeq, signal })
         if (onPage) return onPage(args, signal)
         const sessionRecords = history[args.address.sessionId] ?? []
@@ -427,14 +427,14 @@ test('memory-review warns explicitly when a page() double ignores throughSeq and
   )
 })
 
-test('memory-review propagates reviewController abort signal to in-flight sessionController.page', async (t) => {
+test('memory-review propagates reviewController abort signal to in-flight sessionController.events', async (t) => {
   let capturedSignal
   let releasePage
   let pageDeadline
   // Keep a ref'd timer alive while awaiting the unref'd scheduleReview timer so
-  // Node 22 never exits the event loop before sessionController.page() begins.
+  // Node 22 never exits the event loop before sessionController.events() begins.
   const pageStarted = new Promise((resolve, reject) => {
-    pageDeadline = setTimeout(() => reject(new Error('timed out waiting for sessionController.page')), 5_000)
+    pageDeadline = setTimeout(() => reject(new Error('timed out waiting for sessionController.events')), 5_000)
     releasePage = () => {
       clearTimeout(pageDeadline)
       resolve()

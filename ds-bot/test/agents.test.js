@@ -122,7 +122,7 @@ test('agent-chat pages the newest Session of the DSH Agent and refuses an unknow
   const { call, stop, ctx } = start(TEAM)
   t.after(stop)
   const pages = []
-  ctx.sessionController.page = async (query) => { pages.push(query); return { records: [], hasMore: false } }
+  ctx.sessionController.events = async (query) => { pages.push(query); return { records: [], hasMore: false } }
   await call('state', {})
   const agent = (await call('add-agent')).value
   const second = (await call('agent-session', { agentId: agent.id })).value

@@ -82,7 +82,7 @@ function start(config = {}) {
         }
         return { accepted: true }
       },
-      page: async ({ address, beforeSeq, throughSeq, maxMessages }) => {
+      events: async ({ address, beforeSeq, throughSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? []).filter(event => (
           (throughSeq === undefined || event.seq <= throughSeq)
           && (beforeSeq === undefined || event.seq < beforeSeq)
@@ -755,7 +755,7 @@ test('stage-file validates inputs, uploads via fileUploads after handoffForegrou
   await stop()
 })
 
-test('image endpoint passes throughSeq from resolveAgent to sessionController.page for strict DSH compatibility', async () => {
+test('image endpoint passes throughSeq from resolveAgent to sessionController.events for strict DSH compatibility', async () => {
   const { ctx, call, history, stop } = start()
   const { chief } = await team(call)
   const sessionId = (await call('state', {})).value.bots.find(bot => bot.id === chief).sessionId
@@ -767,8 +767,8 @@ test('image endpoint passes throughSeq from resolveAgent to sessionController.pa
     { seq: 1, time: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'image', attachment: ref }] } },
   ]
   const pageRequests = []
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (req, signal) => {
     pageRequests.push(req)
     assert.equal(Number.isSafeInteger(req.throughSeq) && req.throughSeq >= -1, true, 'image must pass valid throughSeq')
     return origPage(req, signal)
@@ -815,8 +815,8 @@ test('image endpoint finds a spliced-only image in the claim-to-commit window an
     },
   ]
   const pageRequests = []
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (req, signal) => {
     pageRequests.push(req)
     return origPage(req, signal)
   }
@@ -1827,8 +1827,8 @@ test('file attachment ranges read each byte once and locate history once', async
   const ref = await attachments.saveFile({ data: bytes, name: 'ranges.bin' })
   history[sessionId] = [{ seq: 1, type: 'user/message', data: { content: [{ type: 'file', attachment: ref }] } }]
   let pages = 0
-  const page = ctx.sessionController.page
-  ctx.sessionController.page = (...args) => { pages++; return page(...args) }
+  const page = ctx.sessionController.events
+  ctx.sessionController.events = (...args) => { pages++; return page(...args) }
   const chunks = []
   for await (const part of fileChunks(async (endpoint, payload) => {
     const result = await call(endpoint, payload)
@@ -1889,8 +1889,8 @@ test('chat with steps computes thinking time from the loaded page without re-rea
   }
   history[sessionId] = events
   let pageCalls = 0
-  const basePage = ctx.sessionController.page
-  ctx.sessionController.page = async (args, signal) => {
+  const basePage = ctx.sessionController.events
+  ctx.sessionController.events = async (args, signal) => {
     pageCalls += 1
     return basePage(args, signal)
   }
@@ -2032,8 +2032,8 @@ test('image and file-download pass throughSeq, skip empty seq=0 parts, and roomI
   history[olderSession] = [{ seq: 1, time: 10, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'file', attachment: ref }] } }]
   ctx.sessions.get = (id) => (id === currentSession ? { seq: 0 } : { seq: 2 })
   const seenCalls = []
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (args) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (args) => {
     seenCalls.push(args)
     if (args.throughSeq !== undefined && args.throughSeq < 0) throw new Error('throughSeq must be >= 0')
     return origPage(args)
@@ -2240,8 +2240,8 @@ test('room-chat serves incremental deltas via `after` without re-reading the who
   })
 
   let pageCalls = 0
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (...args) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (...args) => {
     pageCalls += 1
     return origPage(...args)
   }
@@ -2254,11 +2254,11 @@ test('room-chat serves incremental deltas via `after` without re-reading the who
   assert.ok(first.items.every(i => i.sessionId === room.id), 'every room-chat item carries its part sessionId')
   assert.equal(pageCalls, 1)
 
-  // Quiescent poll (same session.seq, same room.seq, unchanged openCounts) skips sessionController.page completely.
+  // Quiescent poll (same session.seq, same room.seq, unchanged openCounts) skips sessionController.events completely.
   const quiescent = (await call('room-chat', { roomId: room.id, after: first.tip })).value
   assert.equal(quiescent.incremental, true)
   assert.deepEqual(quiescent.items, [])
-  assert.equal(pageCalls, 1, 'quiescent poll skips sessionController.page completely')
+  assert.equal(pageCalls, 1, 'quiescent poll skips sessionController.events completely')
 
   // Live round appends a second reply and bumps room.seq -> fail-closed fallback to full page.
   rt.roomProgress.get('call-1').replies.push({ botId: chief, name: 'Chief', text: 'second live reply', time: 120 })
@@ -2652,8 +2652,8 @@ test('room-chat bounds empty page scanning at ROOM_EMPTY_SCAN_PAGES and keeps cu
   history[room.id] = events
 
   let pageCalls = 0
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (req, signal) => {
     pageCalls += 1
     return origPage(req, signal)
   }
@@ -2676,8 +2676,8 @@ test('room-chat terminates cleanly on non-advancing page cursors and omits throu
 
   const seenRequests = []
   ctx.sessionController.resolveAgent = async sessionId => ({ agent: { session: { id: sessionId, seq: null } } })
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (req, signal) => {
     seenRequests.push(req)
     return origPage(req, signal)
   }
@@ -2688,7 +2688,7 @@ test('room-chat terminates cleanly on non-advancing page cursors and omits throu
 
   // Non-advancing page returning the same seq with hasMore: true must terminate instead of looping.
   let stuckCalls = 0
-  ctx.sessionController.page = async () => {
+  ctx.sessionController.events = async () => {
     stuckCalls += 1
     return { records: [{ event: { seq: 50, time: 50, type: 'step/end', data: {} } }], hasMore: true }
   }
@@ -2698,7 +2698,7 @@ test('room-chat terminates cleanly on non-advancing page cursors and omits throu
   assert.equal(stalled.cursor, null)
 })
 
-test('room-chat skips calling sessionController.page on a freshly empty live part (seq === 0) and uses earlier part throughSeq', async (t) => {
+test('room-chat skips calling sessionController.events on a freshly empty live part (seq === 0) and uses earlier part throughSeq', async (t) => {
   const { call, ctx, history, rt, stop } = start()
   t.after(stop)
   const { room } = await team(call)
@@ -2717,8 +2717,8 @@ test('room-chat skips calling sessionController.page on a freshly empty live par
     agent: { session: { id: sessionId, seq: sessionId === 's-room-zero' ? 0 : 10 } },
   })
   const calledSessions = []
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
+  const origPage = ctx.sessionController.events
+  ctx.sessionController.events = async (req, signal) => {
     calledSessions.push([req.address.sessionId, req.throughSeq])
     return origPage(req, signal)
   }

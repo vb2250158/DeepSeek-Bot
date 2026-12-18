@@ -33,7 +33,7 @@ test('the source Web gate pins and verifies the Windows x64 toolchain and Core c
   assert.equal(pnpm?.with.version, '11.28.5')
   assert.match(step(job, 'Pin npm').run, /npm@11\.12\.1\b/)
   const core = step(job, 'Check out the tested Core source')
-  assert.equal(core.with.repository, 'vb2250158/deepseek-harness')
+  assert.equal(core.with.repository, 'deepseek-ai/deepseek-harness')
   assert.equal(core.with.path, 'core')
   assert.match(core.with.ref, /^[a-f0-9]{40}$/)
   assert.equal(job.env.DSH_CORE_SHA, core.with.ref)
@@ -41,7 +41,7 @@ test('the source Web gate pins and verifies the Windows x64 toolchain and Core c
   assert.match(verify, /process\.platform !== 'win32' \|\| process\.arch !== 'x64'/)
   for (const command of ['node', 'npm', 'pnpm']) assert.ok(verify.includes(`(${command} --version)`))
   assert.match(verify, /git -C core rev-parse HEAD\) -ne \$env:DSH_CORE_SHA/)
-  assert.match(verify, /core\/package\.json'\)\.version !== '0\.2\.3-alpha\.4'/)
+  assert.match(verify, /core\/package\.json'\)\.version !== '0\.3\.0-rc\.4'/)
 })
 
 test('source Web builds Core and installs both dependency locks before its tests and smoke', () => {

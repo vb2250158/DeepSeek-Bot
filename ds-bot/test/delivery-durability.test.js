@@ -167,7 +167,7 @@ async function startHost(t, { home: existingHome, team, logs = new Map(), flushI
       },
       resolveAgent: async sessionId => ({ agent: agents.get(sessionId) ?? makeAgent(sessionId) }),
       selectModel: async () => {},
-      page: async ({ address }) => {
+      events: async ({ address }) => {
         const sid = address?.sessionId ?? address?.childSessionId
         const list = logs.get(sid) ?? agents.get(sid)?.session?.snapshotEvents?.() ?? []
         return { records: list.map((event, idx) => ({ event: { seq: idx + 1, ...event } })), hasMore: false }
@@ -266,7 +266,7 @@ async function createRealAgentRig(t, { streamHandler, team = makeTeam(), hasDshC
         },
         resolveAgent: async sid => ({ agent: agents.get(sid) ?? root.agents.get(sid) ?? await registerSession(sid) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         inspect: async sid => ({ events: (agents.get(sid) ?? root.agents.get(sid))?.session?.snapshotEvents?.() ?? [] }),
       },
       sessionTitle: { rename: async () => {} },

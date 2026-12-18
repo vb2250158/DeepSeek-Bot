@@ -2024,7 +2024,7 @@ async function createRealRelayRig(t, { streamHandler, team = structuredClone(REA
         },
         resolveAgent: async sid => ({ agent: await registerSession(sid) }),
         selectModel: async () => {},
-        page: async () => ({ records: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         inspect: async sid => ({ events: agents.get(sid)?.session?.snapshotEvents?.() ?? [] }),
       },
       sessionTitle: { rename: async () => {} },

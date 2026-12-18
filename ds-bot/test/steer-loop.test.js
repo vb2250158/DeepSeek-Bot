@@ -192,7 +192,7 @@ async function createSteerLoopRig(t, {
     resolveAgent: async () => ({ agent }),
     create: async () => ({ sessionId: 'dm-a' }),
     selectModel: async () => {},
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     async prompt(request) {
       if (typeof onPrompt === 'function') await onPrompt(request)
       const message = createUserMessage({

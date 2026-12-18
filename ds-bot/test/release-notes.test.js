@@ -262,7 +262,7 @@ function startHost({ home, appVersion = '0.3.10' }) {
       return { sessionId: id }
     },
     resolveAgent: async id => ({ agent: { session: sessions.get(id)?.session ?? { id }, setModel: async () => {} } }),
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
   const workspaces = new Map()
   const workspaceRegistry = {

@@ -341,7 +341,7 @@ test('the external HTTP gateway sanitizes unexpected exceptions into a generic 5
   ctx.sessions = { flush: async () => {}, rename: async () => {} }
   ctx.sessionController = {
     resolveAgent: async sid => ({ agent: { id: sid, session: { id: sid, header: { cwd: home }, snapshotEvents: () => [] }, followup() {}, cancel() {} } }),
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
     prompt: async () => {},
   }
   const rt = createRuntime(ctx, { home })

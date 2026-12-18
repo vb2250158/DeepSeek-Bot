@@ -202,7 +202,7 @@ function start(home, { listedExtra, logsExtra, subagentsExtra, background = fals
       ...(listedExtra ?? []),
     ] }),
     projections: async ({ sessionId }) => (logs[sessionId] ? { asOfSeq: logs[sessionId].length - 1, values: {} } : null),
-    page: async ({ address, throughSeq, beforeSeq }) => {
+    events: async ({ address, throughSeq, beforeSeq }) => {
       const sessionId = address.kind === 'session' ? address.sessionId : address.childSessionId
       if (address.kind === 'session' && sessionId in subagents) throw new Error('subagent Sessions require their durable parent address')
       if (address.kind === 'subagent' && subagents[sessionId] !== address.parentSessionId) throw new Error('subagent does not belong to the supplied parent')
@@ -373,8 +373,8 @@ test('usage diagnostics omit unavailable subagent descriptors but still report c
     ],
   })
   t.after(stop)
-  const page = ctx.sessionController.page
-  ctx.sessionController.page = async (request) => {
+  const page = ctx.sessionController.events
+  ctx.sessionController.events = async (request) => {
     const { childSessionId } = request.address
     if (childSessionId === 's-unsupported' || childSessionId === 's-corrupt') {
       const reason = childSessionId === 's-unsupported' ? 'unsupported' : 'corrupt'
@@ -469,8 +469,8 @@ test('a cached projection watermark beyond the log is not used as a page cursor'
     listedExtra: [{ sessionId: 's-x', projections: { kind: 'cached', asOfSeq: 202, values: {} } }],
   })
   t.after(stop)
-  const page = ctx.sessionController.page
-  ctx.sessionController.page = async (request) => {
+  const page = ctx.sessionController.events
+  ctx.sessionController.events = async (request) => {
     if (request.address.sessionId === 's-x' && request.throughSeq > 1) throw new Error(`session page through seq ${request.throughSeq} is past cursor 1`)
     return page(request)
   }
@@ -621,7 +621,7 @@ test('usage ledger does not open or leak usage.sqlite while or after disposing',
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-usage-dispose-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   const ctx = fakeContext()
-  ctx.sessionController = { list: async () => ({ items: [] }), page: async () => ({ records: [], hasMore: false }), projections: async () => null }
+  ctx.sessionController = { list: async () => ({ items: [] }), events: async () => ({ records: [], hasMore: false }), projections: async () => null }
   const rt = {
     ctx,
     home,
@@ -658,7 +658,7 @@ test('usage scan aborting on dispose never touches closed ledger or warns, and a
   ctx.sessionController = {
     list: async () => ({ items: [{ sessionId: 's-slow', projections: { kind: 'sequenced', asOfSeq: 1 } }] }),
     projections: async () => ({ asOfSeq: 1 }),
-    page: async (_req, signal) => new Promise((resolve, reject) => {
+    events: async (_req, signal) => new Promise((resolve, reject) => {
       releasePage = () => resolve({ records: [{ event: header('deepseek', 'v4') }, { event: message(1, 0, usage(50, 5), HOUR) }], hasMore: false })
       signal?.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), { once: true })
     }),
@@ -687,7 +687,7 @@ test('usage scan aborting on dispose never touches closed ledger or warns, and a
       await new Promise(resolve => { releaseStream = resolve })
     },
   )
-  // Kick off usageView() so openLedger() opens usage.sqlite and scan() blocks inside sessionController.page().
+  // Kick off usageView() so openLedger() opens usage.sqlite and scan() blocks inside sessionController.events().
   const scanning = rt.usageView({ timeZone: 'UTC' })
   const firstChunk = await stream.next()
   assert.equal(firstChunk.value.type, 'usage')
@@ -722,7 +722,7 @@ test('usage incrementally syncs a session on turn/end into usage.sqlite without 
   ctx.sessionController = {
     list: async () => ({ items: [] }),
     projections: async ({ sessionId }) => (sessionId === 's-live' ? { asOfSeq: 1 } : null),
-    page: async ({ address }) => {
+    events: async ({ address }) => {
       pageCalls += 1
       assert.equal(address.sessionId, 's-live')
       return {
@@ -766,7 +766,7 @@ test('usage incrementally syncs a session on turn/end into usage.sqlite without 
   let releaseSecondPage
   let inFlightCalls = 0
   ctx.sessionController.projections = async () => ({ asOfSeq: inFlightCalls === 0 ? 2 : 3 })
-  ctx.sessionController.page = async ({ throughSeq }) => {
+  ctx.sessionController.events = async ({ throughSeq }) => {
     inFlightCalls += 1
     if (inFlightCalls === 1) {
       await new Promise(resolve => { releaseSecondPage = resolve })
@@ -883,7 +883,7 @@ function startWithPersistence(home, { sessions, config = {}, liveIds = new Set()
       })),
     }),
     projections: async () => { controllerProjectionsCalls += 1; return null },
-    page: async () => { controllerPageCalls += 1; return { records: [], hasMore: false } },
+    events: async () => { controllerPageCalls += 1; return { records: [], hasMore: false } },
   }
   const rt = {
     ctx,
@@ -1329,7 +1329,7 @@ test('direct persistence+sessions listing skips redundant sessionController.list
   ctx.sessionController = {
     list: async () => { controllerListCalls += 1; return { items: [] } },
     projections: async () => null,
-    page: async () => ({ records: [], hasMore: false }),
+    events: async () => ({ records: [], hasMore: false }),
   }
   const rt = {
     ctx,
@@ -1533,7 +1533,7 @@ test('Cordis-style throwing optional service access falls back to sessionControl
       items: [{ sessionId: 's-ctrl', updatedAt: 1000, agentAvailable: false, running: false, blank: false }],
     }),
     projections: async () => ({ asOfSeq: 1, values: {} }),
-    page: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
+    events: async () => ({ records: events.map(event => ({ event })), hasMore: false }),
   }
   const rt = {
     ctx,

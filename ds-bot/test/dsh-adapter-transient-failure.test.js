@@ -1508,7 +1508,7 @@ async function makeFullProductionRuntime({ home = makeHome(), preserveState = fa
       resolveAgent: async (sessionId) => ({ agent: agentMap.get(sessionId) ?? makeProdAgent(sessionId) }),
       selectModel: async () => {},
       inspect: async (sessionId) => ({ events: agentMap.get(sessionId)?.session.snapshotEvents() ?? [] }),
-      page: async (sessionId) => ({ records: agentMap.get(sessionId)?.session.snapshotEvents() ?? [], hasMore: false }),
+      events: async (sessionId) => ({ records: agentMap.get(sessionId)?.session.snapshotEvents() ?? [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => true },

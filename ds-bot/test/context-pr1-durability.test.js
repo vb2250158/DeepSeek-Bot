@@ -168,7 +168,7 @@ async function bootRealDshBot(t, {
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -774,7 +774,7 @@ function makeSwitchFixture({ fail = {}, home: reuse } = {}) {
       },
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: {
@@ -1227,7 +1227,7 @@ test('undelivered resume handoff followed by non-resuming folder handoff preserv
   ]
   host.rt.chatOwners.set('s1', 'b')
   host.rt.chatOwners.set('s2', 'b')
-  host.ctx.sessionController.page = async (query) => (
+  host.ctx.sessionController.events = async (query) => (
     query?.address?.sessionId === 'b'
       ? { records: [{ kind: 'event', event: { seq: 42, time: 1_700_000_000_000, type: 'user/message', data: { content: [{ type: 'text', text: 'Original Planner prompt in part 1' }], source: { kind: 'user' } } } }], hasMore: false }
       : { records: [], hasMore: false }
@@ -1512,7 +1512,7 @@ test('recovery clears acknowledged originals after forward flush even when targe
     ]
     host.rt.chatOwners.set('s1', 'b')
     host.rt.chatOwners.set('s2', 'b')
-    host.ctx.sessionController.page = async (query) => {
+    host.ctx.sessionController.events = async (query) => {
       if (query?.address?.sessionId === 'b') {
         return {
           records: [
@@ -1877,7 +1877,7 @@ test('held recovery carries readable idle context despite an unrelated handoff r
       source: { kind: SOURCE_KIND, form: 'handoff', handoff: true, exchangeId: 'ex-unrelated' },
     },
   }]
-  host.ctx.sessionController.page = async ({ address }) => ({
+  host.ctx.sessionController.events = async ({ address }) => ({
     records: address.sessionId === 's1' ? [{
       kind: 'event',
       event: { seq: 42, time: 1_700_000_000_000, type: 'user/message', data: {
@@ -2298,7 +2298,7 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)
@@ -2477,7 +2477,7 @@ test('real DSH agent-loop paused after inbox.claim() keeps handoffPending set un
   root.provide('sessionController', {
     resolveAgent: async id => ({ agent: agents.get(id) }),
     selectModel: async () => {},
-    page: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
+    events: async ({ address, beforeSeq, throughSeq, maxMessages = 200 }) => {
       const events = agents.get(address.sessionId)?.session?.snapshotEvents?.() ?? []
       const filtered = events.filter(ev =>
         (throughSeq === undefined || ev.seq <= throughSeq)

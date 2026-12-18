@@ -14,7 +14,7 @@ function runtime(t) {
     home,
     ctx: {
       effect: fn => dispose.push(fn()),
-      sessionController: { page: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
+      sessionController: { events: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
     },
     partsOf: () => [{ sessionId: 's1', number: 1, startedAt: 0 }],
     resolveAgent: async () => ({ session: { seq: events.length } }),
@@ -65,7 +65,7 @@ test('v5 sealed index rebuilds so legacy assistant replies and scheduled reminde
     home,
     ctx: {
       effect: fn => dispose.push(fn()),
-      sessionController: { page: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
+      sessionController: { events: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
     },
     partsOf: () => [{ sessionId: 's1', number: 1, startedAt: 0 }],
     resolveAgent: async () => ({ session: { seq: events.length } }),
@@ -142,7 +142,7 @@ test('chat index does not open or leak chat-index.sqlite while or after disposin
     home,
     ctx: {
       effect: fn => disposers.push(fn()),
-      sessionController: { page: async () => ({ records: [], hasMore: false }) },
+      sessionController: { events: async () => ({ records: [], hasMore: false }) },
     },
     partsOf: () => [{ sessionId: 's1', number: 1, startedAt: 0 }],
     partLines: async function* () {},
@@ -176,7 +176,7 @@ test('disposing during in-flight multi-part catchUp never touches the closed dat
     ctx: {
       effect: fn => disposers.push(fn()),
       sessionController: {
-        page: async () => {
+        events: async () => {
           pageCalls += 1
           if (pageCalls === 1) await new Promise(resolve => { releasePage = resolve })
           return { records: [{ event: { seq: 0, time: 1, text: 'hello' } }], hasMore: false }
@@ -195,7 +195,7 @@ test('disposing during in-flight multi-part catchUp never touches the closed dat
   }
   install(rt)
   const pending = rt.latestOwnChat('b', { limit: 5 })
-  // Wait until openIndex() succeeded and part 1 is blocked inside sessionController.page().
+  // Wait until openIndex() succeeded and part 1 is blocked inside sessionController.events().
   while (releasePage === undefined) await new Promise(resolve => setTimeout(resolve, 5))
   await Promise.all(disposers.map(fn => fn()))
   releasePage()
@@ -212,7 +212,7 @@ async function runtimeWithEvents(t, events) {
     home,
     ctx: {
       effect: fn => dispose.push(fn()),
-      sessionController: { page: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
+      sessionController: { events: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
     },
     partsOf: () => [{ sessionId: 's1', number: 1, startedAt: 0 }],
     resolveAgent: async () => ({ session: { seq: events.length } }),
@@ -369,8 +369,8 @@ test('browseOwnChat does not touch a closed SQLite handle if disposed during bac
   `)
   old.close()
 
-  const origPage = rt.ctx.sessionController.page
-  rt.ctx.sessionController.page = async (...args) => {
+  const origPage = rt.ctx.sessionController.events
+  rt.ctx.sessionController.events = async (...args) => {
     pageEntered()
     await pageGate
     return origPage(...args)

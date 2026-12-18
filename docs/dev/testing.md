@@ -8,13 +8,13 @@ This fork tests its current DS Bot behavior on one source Web host. It does not 
 | Node.js | `24.22.3` |
 | npm, plugin tools | `11.12.1` |
 | pnpm, Core source dependencies | `11.28.5` |
-| Core source | [`vb2250158/deepseek-harness@c2cdf419bb3a33e21dccc0879a1072cc2f5e9ac1`](https://github.com/vb2250158/deepseek-harness/commit/c2cdf419bb3a33e21dccc0879a1072cc2f5e9ac1) |
-| Core host version | `0.3.0-rc.2` |
+| Core source | [`deepseek-ai/deepseek-harness@9e7a0955611d0ce6ad198b8b750cbb90ee1d120b`](https://github.com/deepseek-ai/deepseek-harness/commit/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b) |
+| Core host version | `0.3.0-rc.4` |
 | Runtime entry | Source `dsh` Web profile through `@deepseek-ai/dsh/profile-boot` |
 
 This table declares the source verification target; it does not report a production installation. DS Bot source releases remain candidates until its actual profile installation, loaded source and Web behavior are verified. Production switching belongs to the environment-maintenance owner.
 
-The source target matches Core `0.3.0-rc.2`. The environment owner records formal plugin adoption after verifying the installed combination.
+The source target matches Core `0.3.0-rc.4`. The environment owner records formal plugin adoption after verifying the installed combination.
 
 ## Prepare the source host
 

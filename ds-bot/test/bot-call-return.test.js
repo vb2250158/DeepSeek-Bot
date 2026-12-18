@@ -86,7 +86,7 @@ async function start(seed = team()) {
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [], get: id => agentOf(id).session },
@@ -1048,7 +1048,7 @@ test('P0 #3: reload reconciliation keeps need_input work open instead of prematu
       create: async () => ({ sessionId: 's1' }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
       inspect: async (sessionId) => ({
         events: sessionId === 'b' ? [
           { type: 'turn/start', seq: 1, data: { turn: 1 } },

@@ -72,7 +72,7 @@ function start({ replies = [], config = {}, history = {}, seed = TEAM, learningS
         },
       }),
       selectModel: async () => {},
-      page: async ({ address, beforeSeq, maxMessages }) => {
+      events: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? ownChat).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)
         return { records, hasMore: records.length < all.length }

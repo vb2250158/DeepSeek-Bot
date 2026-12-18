@@ -690,7 +690,7 @@ test('paired phones and browsers transfer images and files over binary relay + D
       sessionEvents.set(request.sessionId, list)
       return { accepted: true }
     },
-    page: async ({ address, beforeSeq, maxMessages }) => {
+    events: async ({ address, beforeSeq, maxMessages }) => {
       const all = (sessionEvents.get(address.sessionId) ?? []).filter(event => beforeSeq === undefined || event.seq < beforeSeq)
       const events = maxMessages === undefined ? all : all.slice(-maxMessages)
       return { records: events.map(event => ({ event })), hasMore: events.length < all.length }

@@ -41,7 +41,7 @@ test('all DSH peers match the supported source Web releases and the locked manif
   assert.deepEqual(peers, readJson(join(here, '..', 'package-lock.json')).packages[''].peerDependencies)
   for (const [name, range] of Object.entries(peers)) {
     if (!name.startsWith('@deepseek-ai/dsh-')) continue
-    assert.equal(range, '0.3.0-rc.2 || 0.3.0-rc.3', name)
+    assert.equal(range, '0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4', name)
     assert.ok(semver.satisfies(harnessDshVersion(), range), name)
   }
 })

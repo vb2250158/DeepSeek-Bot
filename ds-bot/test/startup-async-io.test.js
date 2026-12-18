@@ -285,7 +285,7 @@ test('chat-index and usage SQLite configure WAL pragmas, checkpoint cleanly on m
       home,
       ctx: {
         effect: fn => { const d = fn(); if (typeof d === 'function') disposers.push(d) },
-        sessionController: { page: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
+        sessionController: { events: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
       },
       partsOf: () => [{ sessionId: 's1', number: 1, startedAt: 0 }],
       resolveAgent: async () => ({ session: { seq: events.length } }),
@@ -1748,7 +1748,7 @@ test('Review fix 2: SQLite sets journal_size_limit, shrinks oversized WAL after 
       home,
       ctx: {
         effect: fn => { const d = fn(); if (typeof d === 'function') disposers.push(d) },
-        sessionController: { page: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
+        sessionController: { events: async () => ({ records: events.map(event => ({ event })), hasMore: false }) },
       },
       partsOf: () => [{ sessionId: 's-busy', number: 1, startedAt: 0 }],
       historyEntry: event => ({ text: event.text, who: 'user', keepAnswers: true }),

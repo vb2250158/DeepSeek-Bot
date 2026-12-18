@@ -160,7 +160,7 @@ function start({ home = mkdtempSync(join(tmpdir(), 'ds-bot-memory-')), replies =
     sessionController: {
       resolveAgent: async sessionId => ({ agent: { session: { id: sessionId, seq: (history[sessionId] ?? ownChat).at(-1).event.seq + 1 } } }),
       selectSessionModel: async ({ sessionId, ...selected }) => ({ selected, asOfSeq: (history[sessionId] ?? ownChat).at(-1).event.seq + 1 }),
-      page: async ({ address, beforeSeq, maxMessages }) => {
+      events: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? ownChat).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)
         return { records, hasMore: records.length < all.length }
@@ -3714,8 +3714,8 @@ async function startWithTransientGroupHistoryError(t, failures = 1) {
   t.after(() => runtime.stop())
   await runtime.call('state', {})
   const { sessionController } = runtime.ctx
-  const page = sessionController.page
-  sessionController.page = async (args, signal) => {
+  const page = sessionController.events
+  sessionController.events = async (args, signal) => {
     if (args.address.sessionId === 'r1' && failures > 0) {
       failures -= 1
       throw new Error('temporary history read failure')
@@ -3775,7 +3775,7 @@ test('when a group Session is gone, an old pre-ledger gap warns instead of silen
     if (sessionId === 'r1') throw gone()
     return { agent: { session: { id: sessionId, seq: ownChat.at(-1).event.seq + 1 } } }
   }
-  ctx.sessionController.page = async ({ address }) => {
+  ctx.sessionController.events = async ({ address }) => {
     if (address.sessionId === 'r1') throw gone()
     return { records: ownChat, hasMore: false }
   }
@@ -3983,7 +3983,7 @@ test('backfill still reads archived parts when the current group Session is gone
     if (sessionId === 'r1-part1') return { agent: { session: { id: 'r1-part1', seq: archived.at(-1).event.seq + 1 } } }
     return { agent: { session: { id: sessionId, seq: ownChat.at(-1).event.seq + 1 } } }
   }
-  ctx.sessionController.page = async ({ address, beforeSeq, maxMessages }) => {
+  ctx.sessionController.events = async ({ address, beforeSeq, maxMessages }) => {
     if (address.sessionId === 'r1') throw gone()
     const all = (address.sessionId === 'r1-part1' ? archived : ownChat).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
     const records = maxMessages === undefined ? all : all.slice(-maxMessages)

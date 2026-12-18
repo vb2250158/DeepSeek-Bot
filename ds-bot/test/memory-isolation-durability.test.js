@@ -74,7 +74,7 @@ function start({ home = mkdtempSync(join(tmpdir(), 'ds-bot-mem-dur-')), replies 
         return { agent: { id: sessionId, session: { id: sessionId, seq } } }
       },
       selectModel: async () => {},
-      page: async ({ address, beforeSeq, maxMessages }) => {
+      events: async ({ address, beforeSeq, maxMessages }) => {
         const all = (history[address.sessionId] ?? defaultChat).filter(record => beforeSeq === undefined || record.event.seq < beforeSeq)
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)
         return { records, hasMore: records.length < all.length }
@@ -712,8 +712,8 @@ test('P1-5 + G-10: group review fails closed on ledger errors, retries malformed
     config: { memoryReviewCatchupDelayMs: 20, memoryReviewCatchupSpacingMs: 0, memoryReviewCatchupProbePauseMs: 0 },
   })
   t.after(() => rCaughtUp.stop())
-  const origPage = rCaughtUp.ctx.sessionController.page
-  rCaughtUp.ctx.sessionController.page = async (args) => {
+  const origPage = rCaughtUp.ctx.sessionController.events
+  rCaughtUp.ctx.sessionController.events = async (args) => {
     pageCalls += 1
     return origPage(args)
   }
