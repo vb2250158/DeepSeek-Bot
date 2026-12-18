@@ -96,10 +96,9 @@ const UNREADABLE_HISTORY_NAMES = new Set([
   'SessionFormatError',
   'SessionFormatUnsupportedError',
 ])
-// Permanent on-disk header/identity corruption messages that DSH 0.2.2-rc.5
-// `dsh-session-persistence-jsonl` throws as plain `Error` (no errno/code),
-// which `dsh-session-query` wraps in `SESSION_QUERY_PERSISTENCE_FAILED`.
-const PERMANENT_PERSISTENCE_CAUSE_RE = /^(?:corrupt session log\b|session generation filename identifies v\d+, but its header identifies v\d+|session header uses retired policy baseline fields)/i
+// During migration, generic header failures may come from a sibling log.
+// Only the direct lookup error identifies the requested Session.
+const REQUESTED_ID_MISMATCH_RE = /^corrupt session log "[\s\S]+": requested id "([\s\S]+)" does not match header id "[\s\S]*"$/
 const DUPLICATE_SESSION_ID_RE = /^duplicate JSONL session id "([\s\S]+)" appears in multiple project directories$/
 const LEGACY_FLAT_LAYOUT_RE = /^session artifact "(?:\\.|[^"\\])+" uses the unsupported flat-file layout\b/
 const ENCODING_MISMATCH_RE = /^session artifact "(?:\\.|[^"\\])+" uses \.jsonl(?:\.zstd)?, but this backend is configured for compression\b/
@@ -227,7 +226,8 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
       if (typeof cause.code === 'string' && UNREADABLE_HISTORY_CODES.has(cause.code)) return true
       if (cause.code === undefined) {
         const causeMsg = String(cause.message ?? '')
-        if (PERMANENT_PERSISTENCE_CAUSE_RE.test(causeMsg)) return true
+        const mismatch = REQUESTED_ID_MISMATCH_RE.exec(causeMsg)
+        if (mismatch !== null) return mismatch[1] === sessionId
         const dupMatch = DUPLICATE_SESSION_ID_RE.exec(causeMsg)
         if (dupMatch !== null && (typeof sessionId !== 'string' || sessionId === '' || dupMatch[1] === sessionId)) {
           return true

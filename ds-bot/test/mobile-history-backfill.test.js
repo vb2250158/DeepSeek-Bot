@@ -176,7 +176,7 @@ async function startRealDsh(t) {
     processPath: p => p,
     resolve: async p => p,
   })
-  await root.plugin(SessionController, { nativeOpen: false })
+  await root.plugin(SessionController)
 
   unit = startUnit()
   const origResolveAgent = unit.ctx.sessionController.resolveAgent
@@ -212,7 +212,7 @@ async function startRealDsh(t) {
 }
 
 test('isUnreadableHistoryPartError accepts only permanent DSH missing/corrupt errors and rejects aborts, timeouts, OS errno, and unknown failures', () => {
-  // Permanent DSH 0.2.2-rc.5 unreadable-log contract errors -> true.
+  // Permanent errors for the requested log -> true.
   const permanent = [
     new RemoteError('session/not-found', 'session "s1" not found', { sessionId: 's1' }),
     new SessionQueryError('session "s1" not found', 'SESSION_QUERY_SESSION_NOT_FOUND'),
@@ -231,22 +231,25 @@ test('isUnreadableHistoryPartError accepts only permanent DSH missing/corrupt er
     new SessionQueryError('failed to observe session "s1": corrupt session log', 'SESSION_QUERY_PERSISTENCE_FAILED', {
       cause: new Error('corrupt session log "/tmp/s1": requested id "s1" does not match header id "s2"'),
     }),
+    new SessionQueryError('invalid session surface', 'SESSION_QUERY_INVALID_SURFACE'),
+    new SessionQueryError('source conflict', 'SESSION_QUERY_SOURCE_CONFLICT'),
+    Object.assign(new Error('unreadable log'), { code: 'session/log_unreadable' }),
+  ]
+  for (const error of permanent) {
+    assert.equal(isUnreadableHistoryPartError(error, undefined, 's1'), true, `expected permanent unreadable: ${error.name} / ${error.code} / ${error.message}`)
+  }
+
+  // Anti-contract: aborts, timeouts, OS I/O errors, transient/unknown failures -> false.
+  const transient = [
     new SessionQueryError('failed to observe session "s1": version mismatch', 'SESSION_QUERY_PERSISTENCE_FAILED', {
       cause: new Error('session generation filename identifies v4, but its header identifies v99'),
     }),
     new SessionQueryError('failed to observe session "s1": retired', 'SESSION_QUERY_PERSISTENCE_FAILED', {
       cause: new Error('session header uses retired policy baseline fields'),
     }),
-    new SessionQueryError('invalid session surface', 'SESSION_QUERY_INVALID_SURFACE'),
-    new SessionQueryError('source conflict', 'SESSION_QUERY_SOURCE_CONFLICT'),
-    Object.assign(new Error('unreadable log'), { code: 'session/log_unreadable' }),
-  ]
-  for (const error of permanent) {
-    assert.equal(isUnreadableHistoryPartError(error), true, `expected permanent unreadable: ${error.name} / ${error.code} / ${error.message}`)
-  }
-
-  // Anti-contract: aborts, timeouts, OS I/O errors, transient/unknown failures -> false.
-  const transient = [
+    new SessionQueryError('failed to observe session "s1"', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+      cause: new Error('corrupt session log "/tmp/s2": requested id "s2" does not match header id "s3"'),
+    }),
     new DOMException('aborted', 'AbortError'),
     new DOMException('timed out', 'TimeoutError'),
     new RemoteError('gateway/cancelled', 'session observation was aborted', {}, {
@@ -277,7 +280,7 @@ test('isUnreadableHistoryPartError accepts only permanent DSH missing/corrupt er
     new TypeError('cannot read property of undefined'),
   ]
   for (const error of transient) {
-    assert.equal(isUnreadableHistoryPartError(error), false, `must NOT swallow transient error: ${error.name} / ${error.code} / ${error.message}`)
+    assert.equal(isUnreadableHistoryPartError(error, undefined, 's1'), false, `must NOT swallow transient error: ${error.name} / ${error.code} / ${error.message}`)
   }
 
   // When the shared deadline signal has already aborted, even a permanent error must not be swallowed.
@@ -286,7 +289,7 @@ test('isUnreadableHistoryPartError accepts only permanent DSH missing/corrupt er
   assert.equal(isUnreadableHistoryPartError(new SessionQueryError('stored session "s1" is corrupt', 'SESSION_QUERY_CORRUPT_SESSION'), aborted), false)
 })
 
-test('real DSH 0.2.2-rc.5 contract: room-chat skips on-disk missing and corrupt parts to backfill earlier intact history, while propagating real EACCES', async (t) => {
+test('real DSH history: room-chat skips on-disk missing and corrupt parts to backfill earlier intact history, while propagating real EACCES', async (t) => {
   const { call, rt, persistSession, makeHeaderLine } = await startRealDsh(t)
   const { room } = await createTeam(call)
 
@@ -778,17 +781,16 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
 
   await assert.rejects(
     rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
-    error => error?.code === 'SESSION_QUERY_CORRUPT_SESSION' && /retired policy baseline fields/.test(String(error?.cause?.message ?? error?.message ?? '')),
+    error => error?.code === 'SESSION_QUERY_PERSISTENCE_FAILED' && /retired policy baseline fields/.test(String(error?.cause?.message ?? error?.message ?? '')),
     'v3 migration failure caused by a sibling bad v4 retired-policy header must propagate rather than skipping the intact v3 part',
   )
 
   // Replace sibling v4 with mismatched header id (directory says badSiblingV4, header says s-different-id):
-  // DSH listArtifacts() throws `corrupt session log ... header id ... and cwd identify ...` wrapped in
-  // v3's SessionPersistenceCorruptionError — MUST ALSO propagate, not skip intact v3!
+  // The catalog scan reports a persistence failure without blaming the requested v3 log.
   writeFileSync(join(siblingDir, 'session.v4.jsonl.zstd'), zstdFrame(makeHeaderLine('s-different-id', 4)))
   await assert.rejects(
     rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
-    error => error?.code === 'SESSION_QUERY_CORRUPT_SESSION' && /corrupt session log/.test(String(error?.cause?.message ?? error?.message ?? '')),
+    error => error?.code === 'SESSION_QUERY_PERSISTENCE_FAILED' && /corrupt session log/.test(String(error?.cause?.message ?? error?.message ?? '')),
     'v3 migration failure caused by a sibling bad v4 mismatched header id must propagate rather than skipping the intact v3 part',
   )
 
