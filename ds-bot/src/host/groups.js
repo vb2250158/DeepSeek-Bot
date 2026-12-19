@@ -949,6 +949,7 @@ export function install(rt) {
   }
   const rewakeAfterStrippedPreStep = new Map()
   const ROOM_LEDGER_RETRY_DELAYS_MS = [200, 400, 800, 1_600, 3_000, 5_000, 10_000, 30_000]
+  const ROOM_LEDGER_RETRY_MAX_ATTEMPTS = ROOM_LEDGER_RETRY_DELAYS_MS.length
   const pendingRoomLedgerRetries = new Map()
   const activeRoomLedgerRecoveries = new Map()
 
@@ -981,15 +982,24 @@ export function install(rt) {
     }
     let entry = pendingRoomLedgerRetries.get(roomId)
     if (entry === undefined) {
-      entry = { timer: undefined, attempts: 0, inFlight: false, pendingReschedule: false }
+      entry = { timer: undefined, attempts: 0, inFlight: false, pendingReschedule: false, exhausted: false }
       pendingRoomLedgerRetries.set(roomId, entry)
     }
-    if (resetBackoff) entry.attempts = 0
+    if (resetBackoff) {
+      entry.attempts = 0
+      entry.exhausted = false
+    }
+    if (entry.exhausted) return
     if (entry.inFlight) {
       entry.pendingReschedule = true
       return
     }
     if (entry.timer !== undefined) return
+    if (entry.attempts >= ROOM_LEDGER_RETRY_MAX_ATTEMPTS) {
+      entry.exhausted = true
+      rt.warn?.('ds-bot: stopping room %s ledger recovery after %d retries; pending inputs remain queued until a new wake or manual recovery', roomId, entry.attempts)
+      return
+    }
     const delayMs = ROOM_LEDGER_RETRY_DELAYS_MS[Math.min(entry.attempts, ROOM_LEDGER_RETRY_DELAYS_MS.length - 1)]
     entry.attempts += 1
     if (entry.attempts === 5 || (entry.attempts > 5 && entry.attempts % 10 === 0)) {
