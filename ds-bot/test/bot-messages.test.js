@@ -330,8 +330,11 @@ test('a request from a name with brackets keeps its body when replayed after the
 })
 
 test('a busy worker admits each unread assignment separately and in order', async (t) => {
-  const { rt, ctx, agentOf, emit, tool, exchanges, stop } = await start(team())
+  const { rt, ctx, agents, agentOf, emit, tool, exchanges, stop } = await start(team())
   t.after(stop)
+  // Reconciliation must see the same live inbox as sessionController.resolveAgent.
+  const get = ctx.get.bind(ctx)
+  ctx.get = name => name === 'agents' ? agents : get(name)
   // Writer runs task 1 while tasks 2..12 queue separately and in FIFO order in SQLite `ready`.
   const writer = agentOf('b')
   writer.followup = (message) => { writer.calls.push(['followup', message]); writer.inbox.nextTurn.push(message) }
@@ -356,6 +359,12 @@ test('a busy worker admits each unread assignment separately and in order', asyn
   const dispatchedGoals = []
   for (let index = 1; index <= 12; index += 1) {
     await settled(() => writer.inbox.nextTurn.length >= 1)
+    if (index === 2) {
+      const workId = writer.inbox.nextTurn[0].source.coordWorkId
+      const recovery = await rt.recoverStrandedRunningWorkAsync(workId, { reason: 'periodic_reconcile', kick: true })
+      assert.equal(recovery.reason, 'session_active')
+      assert.equal(writer.inbox.nextTurn.length, 1)
+    }
     const msg = writer.inbox.nextTurn.shift()
     dispatchedGoals.push(textOf(msg.content).split('\n').at(-1))
     if (index > 1) emit('b', 'turn/start', { turn: index })
