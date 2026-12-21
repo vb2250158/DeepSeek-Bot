@@ -183,7 +183,8 @@ test('deferred idle-prune fires inside next open turn in the 80%-94% dead-zone w
         }
       }
       if (step === 2) {
-        return { text: 'TURN1_ANALYZED', usage: { inputTokens: 32_000, outputTokens: 80 } }
+        // A warm prefix keeps cold-cache cleanup from pruning before the deferred pass.
+        return { text: 'TURN1_ANALYZED', usage: { inputTokens: 32_000, cacheReadTokens: 1_200, outputTokens: 80 } }
       }
       return { text: 'TURN2_SHORT_REPLY', usage: { inputTokens: 3_000, outputTokens: 50 } }
     },

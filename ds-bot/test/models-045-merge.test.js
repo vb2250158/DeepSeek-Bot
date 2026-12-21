@@ -98,6 +98,8 @@ test('real Core create then session-only selection keeps a synthetic WorkBuddy r
   }
   const commands = new SessionCommandController(rt.ctx,owner,'/synthetic/workbuddy')
   rt.ctx.sessionController = commands
+  // RC4 selectModel also changes the profile default. Session-only selection resolves the created Agent.
+  rt.resolveAgent = async id => (await owner.resolveAgent(id)).agent
   const result = await commands.create({cwd:'/synthetic/workbuddy'})
   assert.equal(created[0].cwd,'/synthetic/workbuddy')
   assert.equal(result.sessionId,agent.id)

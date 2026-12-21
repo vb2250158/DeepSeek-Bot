@@ -63,8 +63,9 @@ function start({ seed = BASE_TEAM, home = mkdtempSync(join(tmpdir(), 'ds-bot-mem
         },
       }),
       selectModel: async () => {},
-      page: async ({ address, beforeSeq, maxMessages }) => {
-        const all = (history[address.sessionId] ?? []).filter(r => beforeSeq === undefined || r.event.seq < beforeSeq)
+      events: async ({ address, throughSeq, beforeSeq, maxMessages }) => {
+        const all = (history[address.sessionId] ?? []).filter(r =>
+          (throughSeq === undefined || r.event.seq <= throughSeq) && (beforeSeq === undefined || r.event.seq < beforeSeq))
         const records = maxMessages === undefined ? all : all.slice(-maxMessages)
         return { records, hasMore: records.length < all.length }
       },

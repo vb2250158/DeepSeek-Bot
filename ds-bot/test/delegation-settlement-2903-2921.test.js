@@ -29,7 +29,7 @@ import { install as installTools } from '../src/host/tools.js'
 import { install as installTurns } from '../src/host/turns.js'
 import { install as installChannel } from '../src/host/channel.js'
 import { createRuntime } from '../index.js'
-import { fakeContext } from './fake-ctx.js'
+import { fakeContext, makeFakeInbox } from './fake-ctx.js'
 import { REPLY_KIND, SOURCE_KIND } from '../src/host/constants.js'
 import { textOf } from '../src/host/text.js'
 
@@ -131,7 +131,7 @@ function makeFakeAgent(sessionId, { status = 'idle' } = {}) {
     id: sessionId,
     status,
     session: { id: sessionId, snapshotEvents: () => [] },
-    inbox: { nextStep: [], nextTurn: [], remove: () => false },
+    inbox: makeFakeInbox(),
     capabilities: { zeroWakeNote: false },
     followup(msg, opts) { followups.push({ msg, opts }) },
     steer(msg, opts) { followups.push({ msg, opts, steer: true }) },
@@ -2271,7 +2271,7 @@ describe('PR #2951 concurrency review regressions', () => {
           session: { id: sessionId, requestHeader: () => undefined, snapshotEvents: () => [] },
           status: 'idle',
           calls,
-          inbox: { nextStep: [], nextTurn: [], remove: () => false },
+          inbox: makeFakeInbox(),
           followup(message) { calls.push(message); this.inbox.nextTurn.push(message) },
           steer(message) { calls.push(message); this.inbox.nextStep.push(message) },
           cancel() {},
@@ -2866,6 +2866,7 @@ describe('PR #2951 concurrency review regressions', () => {
     assert.equal(adopted.adopted, true)
     assert.equal(adopted.woken, true, 'adoptActiveDelivery must find and wake the parked retry via its rotated activeDeliveryKey')
     assert.equal(agent.calls.length, callsBeforeAdopt + 1)
+    assert.deepEqual(agent.inbox.nextTurn, [agent.calls.at(-1)], 'the wake must replace the parked retry without duplicating it')
     assert.equal(agent.calls.at(-1).source.idempotencyKey, beforeAdopt.activeDeliveryKey)
   })
 

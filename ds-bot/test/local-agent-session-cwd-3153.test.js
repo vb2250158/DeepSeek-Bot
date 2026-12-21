@@ -33,9 +33,15 @@ async function boot(t, { args = [], cwdFor, idleCloseMs } = {}) {
     toolsFor: () => [],
     ...(idleCloseMs === undefined ? {} : { idleCloseMs }),
   })
+  t.after(async () => {
+    try {
+      await adapter.dispose()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
   ctx.llm.registerAdapter(['local-acp-fake'], adapter)
   await mountAgentLoopTestHarness(ctx)
-  t.after(() => ctx.fiber.dispose())
   const agent = await ctx.agentLoop.create(SessionId('s1'), { provider: 'local-acp-fake', model: 'default' })
   return { ctx, agent, adapter, records }
 }

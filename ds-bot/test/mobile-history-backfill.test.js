@@ -690,7 +690,7 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   })
   assert.equal(isUnreadableHistoryPartError(encodingMismatch, undefined, 's-1'), false)
 
-  // 4. Real DSH 0.2.2-rc.5:
+  // 4. Real DSH session history:
   //    - Older duplicate JSONL session ID part (behind an intact empty head) IS skipped cleanly.
   //    - Older intact v3 part beside a bad sibling v4 (retired policy OR mismatched header id) MUST propagate.
   const { call, rt, sessionsRoot, projectDir, persistSession, makeHeaderLine, warnings } = await startRealDsh(t)
@@ -779,18 +779,35 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   await rt.save()
   await rt.load()
 
+  // RC.4 can report the failed catalog scan directly or wrap it in the
+  // requested v3 migration. Either path must keep the concrete sibling error.
+  function rejectsSiblingHeader(reason) {
+    return error => {
+      assert.ok(error instanceof SessionQueryError)
+      assert.ok(error.message.includes(v3Part))
+      if (error.code === 'SESSION_QUERY_PERSISTENCE_FAILED') {
+        assert.match(error.message, /failed to observe session/)
+      } else {
+        assert.equal(error.code, 'SESSION_QUERY_CORRUPT_SESSION')
+        assert.match(error.message, /stored log is corrupt/)
+        assert.match(error.message, /session\.v3\.jsonl\.zstd/)
+      }
+      assert.match(error.message, reason)
+      return true
+    }
+  }
   await assert.rejects(
     rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
-    error => error?.code === 'SESSION_QUERY_PERSISTENCE_FAILED' && /retired policy baseline fields/.test(String(error?.cause?.message ?? error?.message ?? '')),
+    rejectsSiblingHeader(/retired policy baseline fields/),
     'v3 migration failure caused by a sibling bad v4 retired-policy header must propagate rather than skipping the intact v3 part',
   )
 
   // Replace sibling v4 with mismatched header id (directory says badSiblingV4, header says s-different-id):
-  // The catalog scan reports a persistence failure without blaming the requested v3 log.
+  // A sibling failure during migration must still surface to the caller.
   writeFileSync(join(siblingDir, 'session.v4.jsonl.zstd'), zstdFrame(makeHeaderLine('s-different-id', 4)))
   await assert.rejects(
     rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
-    error => error?.code === 'SESSION_QUERY_PERSISTENCE_FAILED' && /corrupt session log/.test(String(error?.cause?.message ?? error?.message ?? '')),
+    rejectsSiblingHeader(/corrupt session log/),
     'v3 migration failure caused by a sibling bad v4 mismatched header id must propagate rather than skipping the intact v3 part',
   )
 

@@ -13,6 +13,10 @@ import { fakeAttachments, fakeContext } from './fake-ctx.js'
 // This budget covers fixture startup, state I/O, and listener teardown on Windows.
 const GROUP_RUN_FIXTURE_TIMEOUT_MS = 30_000
 
+function emitRelayRoot(emit, sessionId, nextSeq, callId, name = 'group_relay', step = 1) {
+  emit(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { turn: 1, step, callId, name } })
+}
+
 function createHarness(initialState, { onPrompt, onUpload } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-extapi-'))
   const workDir = join(home, 'work')
@@ -1364,7 +1368,7 @@ test('group chat multi-member batch settlement collects ordered replies', async 
       let activeFlag = true
       rt.roomActive = () => activeFlag
       rt.roomWorkView = () => (activeFlag ? { [room.id]: [{ botId: 'b1' }] } : {})
-      emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_1', name: 'group_relay' } })
+      emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_1')
       // The real `group_relay` execution drains `rt.roomInbox` before the round
       // starts, and the orchestrator turn ends right after it yields the relay.
       rt.roomInbox.delete(room.id)
@@ -1975,7 +1979,7 @@ test('a group run settles and does not wedge follow-up runs when the orchestrato
       // The happy path: `group_relay` drains `rt.roomInbox` while the orchestrator
       // turn is still live, and `startRound` registers room progress synchronously
       // in that same turn.
-      emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_1', name: 'group_relay' } })
+      emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_1')
       rt.roomInbox.delete(room.id)
       rt.roomActive = roomId => roomId === 'r1' && roundOpen
       roundOpen = true
@@ -2034,7 +2038,7 @@ test('a group run settles on the live feed signal when a silent round finishes a
     async onPrompt({ sessionId, rt, emitSessionEvent, nextSeq }) {
       const room = rt.roomOf(sessionId)
       if (!room) return
-      emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_1', name: 'group_relay' } })
+      emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_1')
       rt.roomInbox.delete(room.id)
       rt.roomActive = roomId => roomId === 'r1' && roundOpen
       roundOpen = true
@@ -2085,7 +2089,7 @@ test('a group run does not settle while the rotated-out room part still has a li
       // `group_relay` executes mid-turn and drains `rt.roomInbox` while the turn is
       // still live. Its (silent) round has already closed, so nothing but the live
       // turn itself proves work is still ahead while the orchestrator finishes it.
-      emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_1', name: 'group_relay' } })
+      emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_1')
       rt.roomInbox.delete(room.id)
       liveResolve = () => {
         // The prior part's orchestrator turn finally ends.
@@ -2247,7 +2251,7 @@ test('a group run whose orchestrator turn fails before group_relay fails with th
       // exactly what it delivers to the members, synchronously inside the live turn.
       const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
       const agent = h.agents.get(sessionId) ?? (h.ensureSession(sessionId), h.agents.get(sessionId))
-      emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_1', name: 'group_relay' } })
+      emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_1')
       await relay.execute({ roundId: 'round-2' }, { agent, callId: 'rel_1', concludeTurn: () => {} })
       emitSessionEvent(sessionId, { type: 'turn/end', seq: nextSeq(), time: Date.now(), data: { turn: 1, reason: { kind: 'completed' } } })
     },
@@ -2285,8 +2289,8 @@ test('a group run whose orchestrator turn fails before group_relay fails with th
   const secondRes = await fetch(`${view.baseUrl}/v1/groups/r1/messages`, {
     method: 'POST', headers, body: JSON.stringify({ text: 'Real request', wait: 0 }),
   })
-  assert.equal(secondRes.status, 202)
   const second = await secondRes.json()
+  assert.equal(secondRes.status, 202, JSON.stringify(second))
   await until(() => h.rt.roomOf('r1').log.some(line => line.who === 'User' && typeof line.text === 'string' && line.text.includes('Real request')))
   const room = h.rt.roomOf('r1')
   const userLines = room.log.filter(line => line.who === 'User')
@@ -2405,10 +2409,15 @@ test('a group run relayed through run_code\'s programmatic dispatch is not faile
       // The programmatic dispatch of `group_relay` inside run_code: no direct
       // `tool/call` for it exists. The real tool drains `rt.roomInbox` and opens the
       // round synchronously, exactly like the direct call does.
+      emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rc_ptc_1', 'run_code')
       emitSessionEvent(sessionId, { type: 'tool/ptc-dispatch-start', seq: nextSeq(), time: Date.now(), data: { subCallId: 'ptc_rel_1', name: 'group_relay' } })
       const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
       const agent = h.agents.get(sessionId) ?? (h.ensureSession(sessionId), h.agents.get(sessionId))
-      await relay.execute({ roundId: 'round-ptc' }, { agent, callId: 'ptc_rel_1', concludeTurn: () => {} })
+      await relay.execute({ roundId: 'round-ptc' }, {
+        agent, callId: 'ptc_rel_1', rootCallId: 'rc_ptc_1', parent: { callId: 'rc_ptc_1' },
+        toolStep: { turn: 1, step: 1 }, concludeTurn: () => {},
+      })
+      assert.deepEqual(rt.coordDb.toolYieldsForTurn(sessionId, 1).map(row => [row.callId, row.name]), [['rc_ptc_1', 'run_code']])
       emitSessionEvent(sessionId, { type: 'tool/ptc-dispatch', seq: nextSeq(), time: Date.now(), data: { subCallId: 'ptc_rel_1', name: 'group_relay', content: '{"from":1,"anchor":"a"}' } })
       // The orchestrator turn itself dies right after the relay ran (the provider
       // error hits the run_code step): the prompt is already with the members, so
@@ -2483,6 +2492,7 @@ test('group runs attribute errors to the admitted part and relay attempt', async
         // Prompt must still be in roomInbox and survive to be relayed.
         const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
         const agent = h.agents.get(sessionId) ?? (h.ensureSession(sessionId), h.agents.get(sessionId))
+        emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'c_same_ms')
         await relay.execute({ roundId: 'round-same-ms' }, { agent, callId: 'c_same_ms', concludeTurn: () => {} })
         emitSessionEvent(sessionId, { type: 'turn/end', seq: nextSeq(), time: sameMs + 1, data: { turn: 1 } })
       },
@@ -2538,6 +2548,7 @@ test('group runs attribute errors to the admitted part and relay attempt', async
           inboxCountBeforeRelay = (rt.roomInbox.get('r1') ?? []).length
           const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
           const agent = h.agents.get(sessionId) ?? (h.ensureSession(sessionId), h.agents.get(sessionId))
+          emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'c_hist_post')
           await relay.execute({ roundId: 'round-hist-post' }, { agent, callId: 'c_hist_post', concludeTurn: () => {} })
           relayFinished = true
           emitSessionEvent(sessionId, { type: 'turn/end', seq: nextSeq(), time: Date.now(), data: { turn: 1, reason: { kind: 'completed' } } })
@@ -2710,6 +2721,7 @@ test('group runs attribute errors to the admitted part and relay attempt', async
           // Dispatch `group_relay` through `r1-part2`'s REAL tool registry (not bypassing it).
           const relayTool = registeredBySession.get('r1-part2')?.get('group_relay')
           assert.notEqual(relayTool, undefined, 'group_relay must stay registered on live rotated intermediate part')
+          emitRelayRoot(emitSessionEvent, 'r1-part2', nextSeq, 'c_mid_part')
           relayResultJson = JSON.parse(await relayTool.execute({ roundId: 'round-mid-part' }, { agent: part2Agent, callId: 'c_mid_part', concludeTurn: () => {} }))
           emitSessionEvent('r1-part2', { type: 'turn/end', seq: nextSeq(), time: Date.now(), data: { turn: 1, reason: { kind: 'completed' } } })
         }
@@ -2752,7 +2764,7 @@ test('group runs attribute errors to the admitted part and relay attempt', async
       async onPrompt({ sessionId, rt, emitSessionEvent, nextSeq }) {
         const room = rt.roomOf(sessionId)
         if (!room) return
-        emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_json_err', name: 'group_relay' } })
+        emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_json_err')
         emitSessionEvent(sessionId, {
           type: 'tool/result', seq: nextSeq(), time: Date.now(),
           data: { message: { source: { callId: 'rel_json_err' }, isError: false, content: [{ type: 'text', text: JSON.stringify({ error: 'Not a group chat' }) }] } },
@@ -2827,7 +2839,7 @@ test('group runs attribute errors to the admitted part and relay attempt', async
       async onPrompt({ sessionId, text, rt, emitSessionEvent, nextSeq }) {
         const room = rt.roomOf(sessionId)
         if (!room) return
-        emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_sdk_1', name: 'group_relay' } })
+        emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_sdk_1')
         emitSessionEvent(sessionId, {
           type: 'tool/result', seq: nextSeq(), time: Date.now(),
           data: {
@@ -2838,7 +2850,7 @@ test('group runs attribute errors to the admitted part and relay attempt', async
         if (text === 'Direct fail then retry') {
           const relay = rt.teamTools.find(tool => tool.name === 'group_relay')
           const agent = h.agents.get(sessionId) ?? (h.ensureSession(sessionId), h.agents.get(sessionId))
-          emitSessionEvent(sessionId, { type: 'tool/call', seq: nextSeq(), time: Date.now(), data: { callId: 'rel_sdk_2', name: 'group_relay' } })
+          emitRelayRoot(emitSessionEvent, sessionId, nextSeq, 'rel_sdk_2', 'group_relay', 2)
           await relay.execute({ roundId: 'round-retry-ok' }, { agent, callId: 'rel_sdk_2', concludeTurn: () => {} })
           emitSessionEvent(sessionId, {
             type: 'tool/result', seq: nextSeq(), time: Date.now(),

@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
+import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { LlmRuntime, createUserMessage } from '@deepseek-ai/dsh-llm'
 import * as PiAiPlugin from '@deepseek-ai/dsh-llm-pi-ai'
 import { Config as PiAiConfig } from '@deepseek-ai/dsh-llm-pi-ai'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { install as installModels } from '../src/host/models.js'
 import { builtinPresets } from '../src/host/provider-presets.js'
@@ -249,7 +252,16 @@ test('existing custom routes and custom-endpoint catalog routes backfill missing
   assert.deepEqual(writes, [])
 })
 
-test('local OpenAI-compatible routes keep images inline in PNG/JPEG instead of WebP (#3964)', async () => {
+// pi-ai applies an omitted byte cap when it resolves request images, after schema validation.
+async function imageByteLimit(t, provider, profile) {
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await root.plugin(LlmRuntime)
+  await root.plugin(PiAiPlugin, { providers: { [provider]: profile } })
+  return root.llm.imageRequestTarget(provider, profile.models[0].id, { width: 128, height: 128, bytes: 2048 }).maxImageBytes
+}
+
+test('local OpenAI-compatible routes keep images inline in PNG/JPEG instead of WebP (#3964)', async (t) => {
   const user = {
     providers: {
       // llama.cpp on loopback: stb_image there cannot decode WebP, so the route
@@ -297,7 +309,11 @@ test('local OpenAI-compatible routes keep images inline in PNG/JPEG instead of W
   const validated = PiAiConfig(section.value).providers.get()
   assert.equal(validated['mini-local'].requestImageMaxBytes, 4 * 1024 * 1024)
   assert.equal(validated['lan-box'].requestImageMaxBytes, 2 * 1024 * 1024)
-  assert.equal(validated['relay'].requestImageMaxBytes, 1024 * 1024)
+  assert.equal(validated.relay.requestImageMaxBytes, undefined)
+  // The 1 MiB per-image cap applies before the default 20 shares of the
+  // 20 MiB base64 payload limit each image to 768 KiB of raw data.
+  assert.equal(await imageByteLimit(t, 'relay', { ...validated.relay, requestImageBudgetCount: 1 }), 1024 * 1024)
+  assert.equal(await imageByteLimit(t, 'relay', validated.relay), 768 * 1024)
 })
 
 test('a local custom route saved without a protocol still keeps images inline (#3964)', async () => {
@@ -570,18 +586,19 @@ test('a local endpoint inherited only from base still gets the image budget back
   ]]])
 })
 
-test('schema-expanded inherited defaults never masquerade as explicit image budgets (#3964)', async () => {
-  // Real DSH SettingsForms.describe() validates `base` through PiAiConfig, which injects
-  // requestImageMaxBytes: 1 MiB even when the raw inherited config never set it. Both the
-  // startup scan and saveProvider must read configEditor's raw inherited config for explicit
-  // provenance; otherwise the schema default is mistaken for a user choice and 4 MiB is skipped.
+test('schema-expanded inherited defaults never masquerade as explicit image budgets (#3964)', async (t) => {
+  // A settings view can include the effective image cap even when the inherited
+  // configuration omitted it. Both writes must consult the raw inherited entry.
   const rawInheritedProviders = {
     'mini-local': {
       baseURL: 'http://127.0.0.1:8686/v1',
       models: [{ id: 'qwen-vl' }],
     },
   }
-  const expandedBase = PiAiConfig({ providers: structuredClone(rawInheritedProviders) }).providers.get()
+  const expandedBase = structuredClone(PiAiConfig({ providers: rawInheritedProviders }).providers.get())
+  expandedBase['mini-local'].requestImageMaxBytes = await imageByteLimit(t, 'mini-local', {
+    api: 'openai-completions', ...expandedBase['mini-local'], requestImageBudgetCount: 1,
+  })
   assert.equal(expandedBase['mini-local'].requestImageMaxBytes, 1024 * 1024)
   const build = () => {
     const stack = dsh({
@@ -2013,38 +2030,54 @@ test('every built-in preset model satisfies real dsh-compaction-basic budget on 
     builtProfiles[preset.id] = f.writes[0][1][0].value
   }
   const root = new Context()
+  t.after(() => root.fiber.dispose())
+  const measured = []
   root.provide('tokenMeter', {
-    measure: () => ({ totalTokens: 100, nodes: [] }),
+    measure: (_session, header) => {
+      measured.push([header.config.provider, header.config.model])
+      return { totalTokens: 100, nodes: [] }
+    },
     estimateMessage: message => TokenMeter.prototype.estimateMessage(message),
   })
   root.provide('sessions', { flush: async () => {} })
   await root.plugin(LlmRuntime)
   await root.plugin(PiAiPlugin, { providers: builtProfiles })
+  await root.plugin(PersistedSessionDataService)
+  await root.plugin(SessionProjectionRegistry)
   await root.plugin(BasicCompactionEngine)
   await new Promise(resolve => root.inject(['llm', 'compaction'], resolve))
-  t.after(() => root.fiber.dispose())
 
+  // Use a distinct previous route so every preset triggers model-switch pressure.
+  const previous = { provider: 'previous', model: 'previous' }
   const agent = {
-    options: { provider: 'deepseek-official', model: 'deepseek-flash' },
+    options: previous,
     session: {
       id: 'preset-compaction-check',
       seq: 0,
       surface: { nodes: [], replaceGeneration: 0 },
-      requestHeader: () => ({ config: { provider: 'deepseek-official', model: 'deepseek-flash' } }),
+      requestHeader: () => ({ config: previous }),
     },
   }
   const signal = new AbortController().signal
   const failures = []
+  const expected = []
   for (const [provider, profile] of Object.entries(builtProfiles)) {
     for (const model of profile.models) {
+      expected.push([provider, model.id])
       try {
-        await root.waterfall('agent/request', { agent, signal }, () => ({ provider, model: model.id }))
+        await agentEvents(root, agent).waterfall(
+          'agent/pre-step',
+          { turn: 1, step: 1, signal, messages: [], modelSelection: { provider, model: model.id } },
+          async () => ({ kind: 'enter', messages: [] }),
+        )
       } catch (error) {
         failures.push(`${provider}/${model.id} (W=${model.contextWindow}, maxTokens=${model.maxTokens}): ${error?.code ?? ''} ${error?.message ?? error}`)
       }
     }
   }
   assert.deepEqual(failures, [])
+  assert.ok(expected.length > 0)
+  assert.deepEqual(measured, expected)
 })
 
 test('maxTokensFitsWindow and sanitizeMaxTokens match compaction-basic budget boundaries', () => {

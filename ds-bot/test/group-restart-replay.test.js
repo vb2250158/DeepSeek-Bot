@@ -1412,7 +1412,10 @@ test('unclosed pre-0.4.10 asyncRelay turn before a later legacy completed round 
   const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
   assert.equal(opened, 1, 'only the post-legacy modern turn should recover')
   await waitFor(() => delivered.length >= 1, 3000, 'delivery of modern post-upgrade turn')
-  await waitFor(() => ![...rt.roomProgress.values()].some(r => r.roomId === room.id), 3000, 'modern round finish')
+  await waitFor(() => ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+    && rt.roomRounds(room.id).length === 0, 3000, 'modern round finish')
+  // Progress disappears before the final round record and the state save.
+  await rt.ledger.written(book)
 
   assert.equal(delivered.length, 1)
   assert.ok(delivered[0].text.includes('Modern post-upgrade turn'))

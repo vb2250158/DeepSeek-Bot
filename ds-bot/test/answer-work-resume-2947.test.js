@@ -14,6 +14,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { install as installCoordDb, openCoordinationDb } from '../src/host/coordination-db.js'
 import { install as installAdapter } from '../src/host/dsh-adapter.js'
 import { install as installDelivery } from '../src/host/delivery.js'
+import { makeFakeInbox } from './fake-ctx.js'
 import { install as installHandoffs } from '../src/host/handoffs.js'
 import { install as installLedger } from '../src/host/ledger.js'
 import { install as installTools } from '../src/host/tools.js'
@@ -255,7 +256,7 @@ function makeFakeAgent(sessionId, { status = 'idle' } = {}) {
     id: sessionId,
     status,
     session: { id: sessionId, snapshotEvents: () => [] },
-    inbox: { nextStep: [], nextTurn: [], remove: () => false },
+    inbox: makeFakeInbox(),
     capabilities: { zeroWakeNote: false },
     followup(msg, opts) { followups.push({ msg, opts }) },
     steer(msg, opts) { followups.push({ msg, opts, steer: true }) },
@@ -1024,6 +1025,8 @@ describe('#2947 answer_work reliable resume and stranded running work recovery',
     assert.equal(adopted.woken, true)
     // Original delivery was woken exactly once (no duplicate dispatch of Original prompt).
     assert.equal(workerAgent.followups.length, 1)
+    assert.equal(workerAgent.inbox.nextTurn.length, 0)
+    assert.equal(workerAgent.followups[0].msg.id, 'parked-orig')
     // Second scenario: claim is superseded externally while adoptActiveDelivery awaits resolveAgent.
     const delegated2 = env.rt.createCall({
       workId: 'w-adopt-superseded',

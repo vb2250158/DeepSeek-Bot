@@ -2470,9 +2470,15 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
   await mountAgentLoopTestHarness(root)
   const { agents, sessionPersistence } = await new Promise(resolve => root.inject(['agents', 'sessionPersistence'], resolve))
 
-  // Inject real persistence write failures inside JsonlSessionHandle.persistContiguous for part-1's
-  // handoff batch so JsonlSessionHandle enters genuine `drainPaused = true` and retains buffered events
-  // without background 200ms auto-drain until explicit sessions.flush() succeeds.
+  // JSONL can start its 200ms batch before the turn ends. Hold the first
+  // handoff write until the turn-end flush joins that drain, so the second
+  // failure is still pending for the first explicit heldBack retry.
+  const turnEndFlush = Promise.withResolvers()
+  const offTurnEndFlush = root.on('session/flush', (session) => {
+    if (session.id === 'part-1' && session.snapshotEvents().some(event => event.type === 'turn/end')) {
+      turnEndFlush.resolve()
+    }
+  })
   let handoffPersistAttempts = 0
   let failHandoffPersists = 2
   let part1Handle
@@ -2489,6 +2495,7 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
           && ev.data.inserted.some(m => m?.source?.handoff === true))
         if (hasHandoff) {
           handoffPersistAttempts += 1
+          if (handoffPersistAttempts === 1) await turnEndFlush.promise
           if (failHandoffPersists > 0) {
             failHandoffPersists -= 1
             throw new Error('simulated JSONL disk write failure')
@@ -2568,7 +2575,11 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
 
   // This test drives both retries explicitly. The startup sweep can otherwise
   // flush the pending handoff while the test reads back the first failed write.
-  const rt = createRuntime(root, { home, checkRatio: 0.4, scheduleAttachWaitMs: 0, heldBackStartupDelayMs: null })
+  const rt = createRuntime(root, {
+    home, checkRatio: 0.4, scheduleAttachWaitMs: 0, heldBackStartupDelayMs: null,
+    // The adapter models a handoff, not background memory reviews.
+    memory: false,
+  })
   await rt.load()
   const { agent: oldAgent } = await agents.create({
     sessionId: 'm1',
@@ -2576,6 +2587,8 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
     meta: { cwd: home },
   })
 
+  await rt.syncModels()
+  await oldAgent.whenIdle()
   // Run one idle turn above check line so DS Bot switches m1 -> part-1 with zero held input.
   const turnDone = new Promise((resolve) => {
     const off = root.on('agent/status', ({ agent: a, status }) => {
@@ -2587,7 +2600,14 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
 
   // Wait for pointer flip m1 -> part-1, real persistContiguous failure #1, runSwitch cleanup,
   // and part-1 finishing its quick idle turn (so user/message is logged in memory, unflushed).
-  assert.equal(await waitFor(() => rt.chatOf('m1') === 'part-1' && handoffPersistAttempts === 1 && !rt.isSwitchingPart('m1') && agents.get('part-1')?.status === 'idle', 5_000), true, 'switch must create part-1 and fail initial JSONL persist')
+  try {
+    const failed = await waitFor(() => rt.chatOf('m1') === 'part-1' && handoffPersistAttempts === 1
+      && part1Handle?.drainPaused === true && !rt.isSwitchingPart('m1') && agents.get('part-1')?.status === 'idle', 5_000)
+    assert.equal(failed, true, 'switch must create part-1 and fail initial JSONL persist')
+  } finally {
+    turnEndFlush.resolve()
+    offTurnEndFlush()
+  }
   assert.equal(part1Handle?.drainPaused, true, 'real JsonlSessionHandle must enter drainPaused=true after persistContiguous fails')
   assert.equal(rt.state.switching.m1?.handoffPending, true, 'handoffPending must remain set after initial JSONL flush failure')
   assert.deepEqual(archived, [], 'old part must not be archived after failed handoff flush')
@@ -3386,7 +3406,7 @@ async function bootEffortRecovery(t) {
   const failure = { code: 'INVALID_REQUEST', status: 400, message: 'claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort' }
   const route = { provider: 'mock', model: 'm' }
   const { root, rt, agent } = await bootRealDshBot(t, {
-    config: { memoryReview: false },
+    config: { memory: false, heldBackStartupDelayMs: null },
     withReasoning: true,
     effortsList: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
     onTurn: async (_step, req) => (req.reasoningEffort === 'off' ? { error: failure } : { text: 'recovered' }),
@@ -3534,110 +3554,90 @@ test('#4057 review P1-3: summaryThrough splits offRetried from sizeRetried, and 
   const off400 = { code: 'INVALID_REQUEST', status: 400, message: 'claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort' }
   const size413 = { code: 'REQUEST_TOO_LARGE', status: 413, message: 'request entity too large' }
 
+  // Keep the four turn histories independent without installing and disposing
+  // four complete Hosts. Only the active Bot uses the mock adapter.
+  let scenario
+  const { rt, agents, agent, calls, runTurn, home } = await bootRealDshBot(t, {
+    contextWindow: 50_000,
+    defaultMaxTokens: 4_000,
+    checkRatio: 0.4,
+    withPruner: false,
+    config: { memory: false, heldBackStartupDelayMs: null },
+    onSteward: async record => {
+      scenario.stewardEfforts.push(record.reasoningEffort)
+      if (scenario.stewardError && record.reasoningEffort === 'off') return { error: scenario.stewardError }
+      return { text: JSON.stringify({ action: 'compact', reason: 'continue' }) }
+    },
+    onCheckpoint: async record => {
+      scenario.checkpointEfforts.push(record.reasoningEffort)
+      const error = scenario.checkpointErrors.shift()
+      return error ? { error } : { text: scenario.summary }
+    },
+    onTurn: () => {
+      if (++scenario.step === 1) {
+        return {
+          toolCall: { id: scenario.callId, name: 'inspect_file', args: { path: 'a.js' } },
+          usage: { inputTokens: 44_500, outputTokens: 100 },
+        }
+      }
+      return { text: 'TURN_DONE', usage: { inputTokens: 8_000, outputTokens: 100 } }
+    },
+  })
+  await rt.syncModels()
+  async function exercise(sessionId, callId, summary, { stewardError, checkpointErrors = [], selectOff, knownRefusal } = {}) {
+    scenario = { sessionId, callId, summary, stewardError, checkpointErrors, step: 0, stewardEfforts: [], checkpointEfforts: [] }
+    let target = agent
+    if (sessionId !== agent.id) {
+      rt.state.bots[sessionId] = {
+        id: sessionId, sessionId, name: sessionId, role: 'Chief', instructions: '', createdAt: 1, model: 'mock/m',
+      }
+      rt.chatOwners.set(sessionId, sessionId)
+      target = (await agents.create({
+        sessionId,
+        agentOptions: { provider: 'mock', model: 'm', maxTokens: 4_000, reasoningEffort: 'high' },
+        meta: { cwd: home },
+      })).agent
+    }
+    rt.noteUserEffortEdit('mock/m')
+    if (knownRefusal) rt.state.effortRefusals = { 'mock/m': { at: Date.now(), adaptive: true, fingerprint: null } }
+    if (selectOff) target.model.select({ provider: 'mock', model: 'm', reasoningEffort: 'off' })
+    const offset = calls.length
+    await runTurn(`Continue work: ${big}`, target)
+    await target.whenIdle()
+    assert.equal(rt.chatOwners.get(target.id), sessionId)
+    assert.equal(scenario.step, 2, 'the tool step and reply ran in the current scenario')
+    return { ...scenario, calls: calls.slice(offset) }
+  }
+
   // 1. summaryThrough: call 1 carries 'off' -> fails with offRejection -> offRetried retries at 'high' ->
   //    fails with 413 sizeFailure -> sizeRetried MUST STILL fire (compacted/shorter at 'high') and succeed!
   {
-    const checkpointEfforts = []
-    let checkpointCall = 0
-    const { root, rt, agent, runTurn } = await bootRealDshBot(t, {
-      contextWindow: 50_000,
-      defaultMaxTokens: 4_000,
-      checkRatio: 0.4,
-      withPruner: false,
-      onSteward: async () => ({ text: JSON.stringify({ action: 'compact', reason: 'continue' }) }),
-      onCheckpoint: async (record) => {
-        checkpointCall += 1
-        checkpointEfforts.push(record.reasoningEffort)
-        if (checkpointCall === 1) return { error: off400 }
-        if (checkpointCall === 2) return { error: size413 }
-        return { text: '- Done: compacted after off then size retry' }
-      },
-      onTurn: (step) => {
-        if (step === 1) return { toolCall: { id: 'tc-os1', name: 'inspect_file', args: { path: 'a.js' } }, usage: { inputTokens: 44_500, outputTokens: 100 } }
-        return { text: 'TURN_DONE', usage: { inputTokens: 8_000, outputTokens: 100 } }
-      },
+    const { checkpointEfforts } = await exercise('m1', 'tc-os1', '- Done: compacted after off then size retry', {
+      checkpointErrors: [off400, size413], selectOff: true,
     })
-    agent.model.select({ provider: 'mock', model: 'm', reasoningEffort: 'off' })
-    await runTurn(`Continue work: ${big}`)
-    await rt.ctx.get('agents').get('m1').whenIdle()
     assert.deepEqual(checkpointEfforts, ['off', 'high', 'high'], 'first-round offRejection must not consume sizeFailure retry budget in summaryThrough')
-    await root.fiber.dispose()
   }
 
   // 2. askSteward preserves structured param="thinking" (even with generic message) -> retries at 'high'
   {
-    const stewardEfforts = []
-    const { root, rt, calls, runTurn } = await bootRealDshBot(t, {
-      contextWindow: 50_000,
-      defaultMaxTokens: 4_000,
-      checkRatio: 0.4,
-      withPruner: false,
-      onSteward: async (record) => {
-        stewardEfforts.push(record.reasoningEffort)
-        if (record.reasoningEffort === 'off') {
-          return { error: { code: 'INVALID_REQUEST', status: 400, param: 'thinking', message: 'unsupported parameter value' } }
-        }
-        return { text: JSON.stringify({ action: 'compact', reason: 'continue' }) }
-      },
-      onCheckpoint: async () => ({ text: '- Done: compacted after structured param steward retry' }),
-      onTurn: (step) => {
-        if (step === 1) return { toolCall: { id: 'tc-sp1', name: 'inspect_file', args: { path: 'a.js' } }, usage: { inputTokens: 44_500, outputTokens: 100 } }
-        return { text: 'TURN_DONE', usage: { inputTokens: 8_000, outputTokens: 100 } }
-      },
+    const { stewardEfforts, calls } = await exercise('m2', 'tc-sp1', '- Done: compacted after structured param steward retry', {
+      stewardError: { code: 'INVALID_REQUEST', status: 400, param: 'thinking', message: 'unsupported parameter value' },
     })
-    await runTurn(`Continue work: ${big}`)
-    await rt.ctx.get('agents').get('m1').whenIdle()
     assert.deepEqual(stewardEfforts, ['off', 'high'], 'askSteward must preserve structured param so off refusal retries at positive level')
     assert.ok(calls.some(c => c.kind === 'checkpoint'))
-    await root.fiber.dispose()
   }
 
   // 3. askSteward preserves structured pointer="/messages/0/content/0" exclusion -> must NOT retry
   {
-    const stewardEfforts = []
-    const { root, rt, runTurn } = await bootRealDshBot(t, {
-      contextWindow: 50_000,
-      defaultMaxTokens: 4_000,
-      checkRatio: 0.4,
-      withPruner: false,
-      onSteward: async (record) => {
-        stewardEfforts.push(record.reasoningEffort)
-        return { error: { code: 'INVALID_REQUEST', status: 400, pointer: '/messages/0/content/0', message: 'invalid thinking block' } }
-      },
-      onCheckpoint: async () => ({ text: '- Done: fallback' }),
-      onTurn: (step) => {
-        if (step === 1) return { toolCall: { id: 'tc-sp2', name: 'inspect_file', args: { path: 'a.js' } }, usage: { inputTokens: 44_500, outputTokens: 100 } }
-        return { text: 'TURN_DONE', usage: { inputTokens: 8_000, outputTokens: 100 } }
-      },
+    const { stewardEfforts } = await exercise('m3', 'tc-sp2', '- Done: fallback', {
+      stewardError: { code: 'INVALID_REQUEST', status: 400, pointer: '/messages/0/content/0', message: 'invalid thinking block' },
     })
-    await runTurn(`Continue work: ${big}`)
-    await rt.ctx.get('agents').get('m1').whenIdle()
     assert.deepEqual(stewardEfforts, ['off'], 'askSteward must preserve pointer exclusion and avoid false off retry')
-    await root.fiber.dispose()
   }
 
   // 4. notePlan reads rt.offRefusalOf: when mock/m already has a recorded refusal, askSteward skips doomed 'off' hop directly
   {
-    const stewardEfforts = []
-    const { root, rt, runTurn } = await bootRealDshBot(t, {
-      contextWindow: 50_000,
-      defaultMaxTokens: 4_000,
-      checkRatio: 0.4,
-      withPruner: false,
-      onSteward: async (record) => {
-        stewardEfforts.push(record.reasoningEffort)
-        return { text: JSON.stringify({ action: 'compact', reason: 'continue' }) }
-      },
-      onCheckpoint: async () => ({ text: '- Done: skipped doomed off' }),
-      onTurn: (step) => {
-        if (step === 1) return { toolCall: { id: 'tc-sp3', name: 'inspect_file', args: { path: 'a.js' } }, usage: { inputTokens: 44_500, outputTokens: 100 } }
-        return { text: 'TURN_DONE', usage: { inputTokens: 8_000, outputTokens: 100 } }
-      },
-    })
-    rt.state.effortRefusals = { 'mock/m': { at: Date.now(), adaptive: true, fingerprint: null } }
-    await runTurn(`Continue work: ${big}`)
-    await rt.ctx.get('agents').get('m1').whenIdle()
+    const { stewardEfforts } = await exercise('m4', 'tc-sp3', '- Done: skipped doomed off', { knownRefusal: true })
     assert.deepEqual(stewardEfforts, ['high'], 'known off-refusing route must skip doomed off first hop in askSteward via notePlan')
-    await root.fiber.dispose()
   }
 })

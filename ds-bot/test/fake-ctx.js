@@ -1,6 +1,23 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+// A delivery wake removes the parked message by ID before reusing its identity.
+export function makeFakeInbox() {
+  return {
+    nextStep: [],
+    nextTurn: [],
+    remove(id) {
+      for (const queue of [this.nextTurn, this.nextStep]) {
+        const index = queue.findIndex(message => message.id === id)
+        if (index < 0) continue
+        queue.splice(index, 1)
+        return true
+      }
+      return false
+    },
+  }
+}
+
 // DSH's `attachments` service (dsh-attachment-local), in memory. A file ref has a
 // name and is read as a stream, in small chunks that split characters as a stream
 // may. An image ref, as a prompt's image block stores it, has no name: only
