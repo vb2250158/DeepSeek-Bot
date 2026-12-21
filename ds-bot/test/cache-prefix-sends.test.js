@@ -23,6 +23,10 @@ const SEND_BYTES = count => (count + 1) * 12 + 256
 const ENTRY_BYTES = 256
 const BASELINE_BYTES = 192
 
+// A fresh write lets readers reach the retention vote without adding a cache
+// hit to the route. Keep the prompt total at 120k for both warm and cold cases.
+const readerUsage = { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 120_000 }
+
 // Every test tracks byte accounting as a delta from the footprint before it ran:
 // the module-level evidence is shared, so each test cleans up exactly what it noted.
 const request = (provider, model, count) => ({
@@ -274,7 +278,7 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
   const controlReader = {
     id: 'sends-obr-control-reader',
     seq: 1,
-    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider: 'sends-obr-control', model: 'm' } }, usage: { inputTokens: 120_000 } } } : undefined),
+    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider: 'sends-obr-control', model: 'm' } }, usage: readerUsage } } : undefined),
   }
   assert.equal(isSessionPrefixWarm(controlReader, { now: t0 + 45 * MIN }), false, 'control: two unchanged misses vote the route cold')
   // Tombstoned: the retry's answer matches the tombstone, never the failed shorter
@@ -283,7 +287,7 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
   const reader = {
     id: 'sends-obr-tombstoned-reader',
     seq: 1,
-    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider: 'sends-obr-tombstoned', model: 'm' } }, usage: { inputTokens: 120_000 } } } : undefined),
+    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider: 'sends-obr-tombstoned', model: 'm' } }, usage: readerUsage } } : undefined),
   }
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 45 * MIN }), true, 'a miss whose request is unknown never votes cold')
   releaseSentRequests('sends-obr-sends-obr-control')
@@ -398,7 +402,7 @@ test('an idle unload mid-evidence keeps the baseline so expiry votes still fire 
   const reader = {
     id: 'sends-unload-reader',
     seq: 1,
-    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source }, usage: { inputTokens: 120_000 } } } : undefined),
+    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source }, usage: readerUsage } } : undefined),
   }
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 45 * MIN }), false, 'both expiry votes fired across the idle unload')
   releaseSentRequests(session.id)
@@ -441,7 +445,7 @@ test('a permanent release drops the baseline too, so a reloaded session cannot v
   const reader = {
     id: 'sends-release-reader',
     seq: 1,
-    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source }, usage: { inputTokens: 120_000 } } } : undefined),
+    eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source }, usage: readerUsage } } : undefined),
   }
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 45 * MIN }), true, 'one vote short of cold: the stale baseline did not vote')
   releaseSentRequests(session.id)
@@ -500,7 +504,7 @@ test('healthy steps keep their voting evidence while failed turns lose their dig
     id: 'sends-wired-reader',
     seq: 1,
     eventAt: seq => (seq === 0
-      ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source }, usage: { inputTokens: 120_000 } } }
+      ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source }, usage: readerUsage } }
       : undefined),
   }
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 45 * MIN }), false, 'voting evidence survived the sweep intact')
@@ -575,7 +579,7 @@ test('peak budget evicts older digests before allocating the next request, caps 
     id: 'sends-surrogate-reader',
     seq: 1,
     eventAt: seq => (seq === 0
-      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: readerUsage } }
       : undefined),
   }
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 50 * MIN }), true, 'distinct emoji across chunk boundary must not collide into false cold votes')
@@ -603,7 +607,7 @@ test('peak budget evicts older digests before allocating the next request, caps 
     id: 'sends-lone-surrogate-reader',
     seq: 1,
     eventAt: seq => (seq === 0
-      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider: loneProvider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider: loneProvider, model: 'm' } }, usage: readerUsage } }
       : undefined),
   }
   assert.equal(isSessionPrefixWarm(loneReader, { now: t0 + 50 * MIN }), true, 'distinct lone surrogates must never collide into false cold votes')
@@ -747,7 +751,7 @@ test('ordinary session/disposed releases the full entry (including baseline), wh
     id: 'sends-idle-reload-reader',
     seq: 1,
     eventAt: seq => (seq === 0
-      ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: readerUsage } }
       : undefined),
   }
   assert.equal(isSessionPrefixWarm(reloadReader, { now: t0 + 45 * MIN }), false, 'baseline preserved across idle-unload survived fresh Session object replay and voted cold')
@@ -821,7 +825,7 @@ test('wall-clock step-back with same-step retry matches by causal atSeq (not sta
     id: 'sends-clock-retry-seq-reader',
     seq: 1,
     eventAt: seq => (seq === 0
-      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider: providerSeq, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider: providerSeq, model: 'm' } }, usage: readerUsage } }
       : undefined),
   }
   assert.equal(isSessionPrefixWarm(readerSeq, { now: t0 + 50 * MIN }), true, 'causal atSeq matched B across clock step-back so only one A->A miss voted')
@@ -874,7 +878,7 @@ test('wall-clock step-back with same-step retry matches by causal atSeq (not sta
     id: 'sends-clock-stepback-reader',
     seq: 1,
     eventAt: seq => (seq === 0
-      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: readerUsage } }
       : undefined),
   }
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 50 * MIN }), true, 'clock step-back cleared stale A baseline so only one genuine A->A miss voted')

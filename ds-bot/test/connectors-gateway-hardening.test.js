@@ -51,7 +51,7 @@ const waitUntil = async (condition, { timeoutMs = 3000, stepMs = 10, message = '
   }
 }
 
-const post = (gw, id, rpc) => fetch(gw.urlFor(id), {
+const post = (gw, id, rpc, send = fetch) => send(gw.urlFor(id), {
   method: 'POST',
   headers: { ...gw.headers(), accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
   body: JSON.stringify(rpc),
@@ -243,9 +243,23 @@ test('the gateway itself refuses a connector address that is not https or strict
   await gw.listen()
   t.after(() => gw.close())
 
+  // Keep the loopback connection pool scoped to this gateway's ephemeral port.
+  const { Agent, fetch: clientFetch } = await import('undici')
+  const client = new Agent({ connections: 1 })
+  t.after(() => client.destroy())
+  const send = (url, options) => clientFetch(url, { ...options, dispatcher: client })
+  const ping = async id => {
+    try {
+      return await post(gw, 'svc', { jsonrpc: '2.0', id, method: 'ping' }, send)
+    } catch (error) {
+      throw new Error(`Gateway ping ${id} failed (${error.cause?.code ?? error.cause?.name ?? error.name})`, { cause: error })
+    }
+  }
+
   // Control: a genuine loopback address is proxied.
-  const ok = await post(gw, 'svc', { jsonrpc: '2.0', id: 1, method: 'ping' })
+  const ok = await ping(1)
   assert.equal(ok.status, 200)
+  assert.deepEqual(await ok.json(), {})
   assert.equal(hits, 1)
 
   for (const bad of [
@@ -256,7 +270,7 @@ test('the gateway itself refuses a connector address that is not https or strict
     'definitely not a url',
   ]) {
     url = bad
-    const response = await post(gw, 'svc', { jsonrpc: '2.0', id: 2, method: 'ping' })
+    const response = await ping(2)
     assert.equal(response.status, 502, bad)
     assert.deepEqual(await response.json(), { error: 'connector address must be https' })
   }
@@ -264,8 +278,9 @@ test('the gateway itself refuses a connector address that is not https or strict
 
   // The gateway recovers for the next well-formed address.
   url = `http://127.0.0.1:${upstream.address().port}/mcp`
-  const after = await post(gw, 'svc', { jsonrpc: '2.0', id: 3, method: 'ping' })
+  const after = await ping(3)
   assert.equal(after.status, 200)
+  assert.deepEqual(await after.json(), {})
   assert.equal(hits, 2)
 })
 

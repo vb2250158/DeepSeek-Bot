@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime, defineBrowserProvider } from '../index.js'
@@ -75,10 +76,10 @@ async function startRealContract({ config = {}, services = {}, profileName = 'de
     return response.json()
   }
 
-  const toolNames = () => root.tools.schemas(agent).map(schema => schema.name)
+  const toolNames = () => ToolStep.capture(root.tools, agent).declarations.map(tool => tool.name)
 
   const stop = async () => {
-    scope.dispose()
+    await scope.dispose()
     await root.fiber.dispose()
     rmSync(home, { recursive: true, force: true, maxRetries: 5 })
   }
@@ -194,7 +195,17 @@ test('standalone DS Bot desktop app (DS_BOT_APP=1 + process.send) preserves cont
   const prevApp = process.env.DS_BOT_APP
   const prevSend = process.send
   process.env.DS_BOT_APP = '1'
-  process.send = () => true
+  // The desktop Host probes ChatGPT status on startup. Reply on the same
+  // IPC channel so the request releases its listener and timeout.
+  const previousListeners = process.listenerCount('message')
+  process.send = message => {
+    if (message.type === 'ds-bot:chatgpt' && message.method === 'chatgpt:status') {
+      queueMicrotask(() => process.emit('message', {
+        type: 'ds-bot:chatgpt-response', id: message.id, result: { state: 'signed-out' },
+      }))
+    }
+    return true
+  }
   t.after(() => {
     if (prevApp === undefined) delete process.env.DS_BOT_APP
     else process.env.DS_BOT_APP = prevApp
@@ -202,7 +213,10 @@ test('standalone DS Bot desktop app (DS_BOT_APP=1 + process.send) preserves cont
   })
 
   const { rt, call, toolNames, stop } = await startRealContract()
-  t.after(stop)
+  t.after(async () => {
+    await stop()
+    assert.equal(process.listenerCount('message'), previousListeners)
+  })
 
   let observedConnectCdp
   rt.plugins.registerNative(defineBrowserProvider({

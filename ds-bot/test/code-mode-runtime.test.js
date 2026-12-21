@@ -316,20 +316,30 @@ test('dispatcher: parallel glob/grep concurrency and per-file canonical write ba
 
   const dir = makeTempDir('ds-bot-disp-')
   try {
-    const realFile = join(dir, 'target.txt')
-    const linkFile = join(dir, 'target-link.txt')
+    const realDir = join(dir, 'files')
+    mkdirSync(realDir)
+    const realFile = join(realDir, 'target.txt')
+    let alias = 'target-link.txt'
     const otherFile = join(dir, 'other.txt')
     writeFileSync(realFile, 'initial', 'utf8')
     writeFileSync(otherFile, 'other', 'utf8')
-    symlinkSync(realFile, linkFile)
+    try {
+      symlinkSync(realFile, join(dir, alias))
+    } catch (error) {
+      // A Windows account without file symlink privileges can still exercise a real path alias.
+      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error
+      symlinkSync(realDir, join(dir, 'alias'), 'junction')
+      alias = 'alias/target.txt'
+    }
 
     // Verify extractMutatedPaths canonicalizes symlinks & apply_patch headers
-    const p1 = extractMutatedPaths('edit', { path: 'target.txt' }, dir)
-    const p2 = extractMutatedPaths('write', { file_path: 'target-link.txt' }, dir)
+    const p1 = extractMutatedPaths('edit', { path: 'files/target.txt' }, dir)
+    const p2 = extractMutatedPaths('write', { file_path: alias }, dir)
+    assert.equal(p1.length, 1)
     assert.deepEqual(p1, p2)
 
     const patchPaths = extractMutatedPaths('apply_patch', {
-      input: '*** Begin Patch\n*** Update File: target-link.txt\n*** Add File: new-dir/created.txt\n*** End Patch',
+      input: '*** Begin Patch\n*** Update File: ' + alias + '\n*** Add File: new-dir/created.txt\n*** End Patch',
     }, dir)
     assert.equal(patchPaths.length, 2)
     assert.equal(patchPaths.includes(p1[0]), true)
@@ -364,7 +374,7 @@ test('dispatcher: parallel glob/grep concurrency and per-file canonical write ba
     assert.equal(parallelDispatcher.inFlightCount, 0)
     assert.ok(parallelDispatcher.lastSettled)
 
-    // Per-file write barrier: target.txt + target-link.txt serialize, while other.txt overlaps!
+    // The canonical path and the alias serialize while other.txt overlaps.
     const events = []
     let activeOnTarget = 0
     let maxOverlapOnTarget = 0
@@ -392,9 +402,9 @@ test('dispatcher: parallel glob/grep concurrency and per-file canonical write ba
     })
 
     await Promise.all([
-      barrierDispatcher.dispatch({ id: 'w1', toolName: 'edit', input: { path: 'target.txt' } }),
-      barrierDispatcher.dispatch({ id: 'w2', toolName: 'write', input: { path: 'target-link.txt' } }),
-      barrierDispatcher.dispatch({ id: 'w3', toolName: 'apply_patch', input: '*** Begin Patch\n*** Update File: target.txt\n*** End Patch' }),
+      barrierDispatcher.dispatch({ id: 'w1', toolName: 'edit', input: { path: 'files/target.txt' } }),
+      barrierDispatcher.dispatch({ id: 'w2', toolName: 'write', input: { path: alias } }),
+      barrierDispatcher.dispatch({ id: 'w3', toolName: 'apply_patch', input: '*** Begin Patch\n*** Update File: files/target.txt\n*** End Patch' }),
       barrierDispatcher.dispatch({ id: 'other', toolName: 'edit', input: { path: 'other.txt' } }),
     ])
 

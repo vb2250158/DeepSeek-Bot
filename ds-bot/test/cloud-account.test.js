@@ -6,8 +6,9 @@ const code = await loadClientBundle(`
   export { CloudAccountPage } from './src/client/cloud-account.js'
 `)
 
-function loadCloudAccount() {
+function loadCloudAccount(t) {
   const fake = makeStatefulReact()
+  t.after(fake.unmount)
   const mod = { exports: {} }
   const fn = new Function('module', 'exports', 'require', code)
   fn(mod, mod.exports, () => fake.React)
@@ -32,8 +33,8 @@ function textOf(node) {
   return (node.children ?? []).map(textOf).join('')
 }
 
-test('CloudAccountPage waits for initial cloudAuthStatus instead of flashing unconfigured providers', async () => {
-  const { render } = loadCloudAccount()
+test('CloudAccountPage waits for initial cloudAuthStatus instead of flashing unconfigured providers', async (t) => {
+  const { render } = loadCloudAccount(t)
   const deferred = Promise.withResolvers()
   const props = {
     roster: { cloudAuth: { signedIn: false, user: null, providers: null } },
@@ -69,8 +70,8 @@ test('CloudAccountPage waits for initial cloudAuthStatus instead of flashing unc
   assert.doesNotMatch(textOf(readyTree), /Zhihu/)
 })
 
-test('CloudAccountPage falls back to default providers when initial status fetch fails', async () => {
-  const { render } = loadCloudAccount()
+test('CloudAccountPage falls back to default providers when initial status fetch fails', async (t) => {
+  const { render } = loadCloudAccount(t)
   const deferred = Promise.withResolvers()
   const props = {
     roster: { cloudAuth: null },
@@ -92,8 +93,8 @@ test('CloudAccountPage falls back to default providers when initial status fetch
   assert.deepEqual(buttons.map(b => textOf(b)), ['Google', 'GitHub', 'Zhihu'])
 })
 
-test('CloudAccountPage renders cached providers immediately without loading placeholder', () => {
-  const { render } = loadCloudAccount()
+test('CloudAccountPage renders cached providers immediately without loading placeholder', (t) => {
+  const { render } = loadCloudAccount(t)
   const tree = render({
     roster: {
       cloudAuth: {
@@ -115,8 +116,8 @@ test('CloudAccountPage renders cached providers immediately without loading plac
   assert.doesNotMatch(textOf(tree), /Loading…/)
 })
 
-test('CloudAccountPage respects empty providers array when auth server is reachable', async () => {
-  const { render } = loadCloudAccount()
+test('CloudAccountPage respects empty providers array when auth server is reachable', async (t) => {
+  const { render } = loadCloudAccount(t)
   const deferred = Promise.withResolvers()
   const props = {
     roster: { cloudAuth: { signedIn: false, user: null, providers: null } },
@@ -142,8 +143,8 @@ test('CloudAccountPage respects empty providers array when auth server is reacha
   assert.doesNotMatch(textOf(tree), /Google|GitHub|Zhihu/)
 })
 
-test('CloudAccountPage requests remote sign-in when accessed from a non-loopback origin and shows device confirmation code', async () => {
-  const { render } = loadCloudAccount()
+test('CloudAccountPage requests remote sign-in when accessed from a non-loopback origin and shows device confirmation code', async (t) => {
+  const { render } = loadCloudAccount(t)
   const prevWindow = globalThis.window
   const calls = []
   const opened = []
@@ -199,7 +200,7 @@ test('CloudAccountPage requests remote sign-in when accessed from a non-loopback
     // Custom desktop app scheme (dsh-app://) must stay local (no remote flag).
     globalThis.window.location = { protocol: 'dsh-app:', hostname: 'app' }
     const localCalls = []
-    const localDesktop = loadCloudAccount()
+    const localDesktop = loadCloudAccount(t)
     const desktopTree = localDesktop.render({
       roster: { cloudAuth: { signedIn: false, user: null, providers: [{ id: 'github', label: 'GitHub' }] } },
       actions: {
@@ -219,8 +220,8 @@ test('CloudAccountPage requests remote sign-in when accessed from a non-loopback
   }
 })
 
-test('CloudAccountPage opens manual callback URL paste automatically on remote fallback and on demand for loopback', async () => {
-  const { render } = loadCloudAccount()
+test('CloudAccountPage opens manual callback URL paste automatically on remote fallback and on demand for loopback', async (t) => {
+  const { render } = loadCloudAccount(t)
   const completed = []
   const baseActions = {
     cloudAuthStatus: () => new Promise(() => {}),
@@ -259,7 +260,7 @@ test('CloudAccountPage opens manual callback URL paste automatically on remote f
   assert.deepEqual(completed, ['http://127.0.0.1:41234/callback?code=c1&state=s1'])
 
   // Local loopback keeps the manual paste collapsed behind "Did not come back here?".
-  const local = loadCloudAccount()
+  const local = loadCloudAccount(t)
   const localProps = {
     roster: {
       cloudAuth: {

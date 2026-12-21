@@ -712,6 +712,9 @@ test('real DSH ToolsService + SystemPromptService + Cordis provide contract', as
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-real-contract-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
+    // Exercise the read-only browser before the first model step. Interactive
+    // Playwright runs in an external window in a shared DSH profile (#3543).
+    plugins: { slots: { browser: 'builtin:readonly' } },
     mainBotIds: ['bot-1'],
     bots: {
       'bot-1': { id: 'bot-1', name: 'Chief', role: 'Lead', capabilities: [], packs: [] },
@@ -754,6 +757,8 @@ test('real DSH ToolsService + SystemPromptService + Cordis provide contract', as
   await rt.load()
   await rt.plugins.buildPluginsView({ refreshCatalog: true })
   await rt.reconcilePlugins()
+
+  assert.equal(rt.plugins.getSlotActiveId('browser'), 'builtin:readonly')
 
   // 1. Real Cordis `provide` exposes dsBotPlugins and dsBotBrowser.
   assert.ok(root.get('dsBotPlugins'))

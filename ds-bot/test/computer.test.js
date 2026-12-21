@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { dshVersion } from '../src/host/diagnostics.js'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { BlockAssembler } from '@deepseek-ai/dsh-llm'
@@ -547,6 +548,9 @@ function withCompositionLoader(services, entries) {
   }
 }
 
+const nativeProvider = { darwin: '@deepseek-ai/dsh-cua-macos', win32: '@deepseek-ai/dsh-cua-windows' }[process.platform]
+const providerPackage = nativeProvider ?? '@deepseek-ai/dsh-experimental-computer-use-cua-driver-native'
+
 test('the provider mounts when the switch comes on and reports its status', async (t) => {
   const { ctx, home, rt } = setup()
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
@@ -563,7 +567,8 @@ test('the provider mounts when the switch comes on and reports its status', asyn
   assert.deepEqual(rt.computerStatus(), { state: 'ready', name: 'fake-provider' })
   // registry + provider fibers mounted, provider with the platform config
   assert.equal(fibers.length, 2)
-  assert.deepEqual(fibers[1].config, process.platform === 'darwin' ? { agentPreset: false } : {})
+  assert.equal(fibers[1].module.name, providerPackage)
+  assert.deepEqual(fibers[1].config, nativeProvider ? { agentPreset: false, blockSystemInput: false } : {})
   // switching off disposes the provider
   await rt.computerEndpoint('set-enabled', { enabled: false })
   assert.deepEqual(rt.computerStatus(), { state: 'off' })
@@ -595,7 +600,9 @@ test('provider status: occupied, missing, unsupported, error and retry', async (
   // the status says what to install, at the running DSH's version (#1050)
   const { install } = rt.computerStatus()
   assert.equal(install.packages.length, 1)
-  assert.match(install.packages[0], /^@deepseek-ai\/dsh-experimental-[\w-]+@\d/)
+  const version = dshVersion()
+  assert.match(version, /^\d+\.\d+\.\d+/)
+  assert.equal(install.packages[0], `${providerPackage}@${version}`)
   assert.equal(install.command, `pnpm add ${install.packages[0]}`)
   // without the registry both packages are missing, and the profile folder is named
   services.profileContext = { dir: '/profiles/desktop' }
@@ -604,6 +611,7 @@ test('provider status: occupied, missing, unsupported, error and retry', async (
   const both = rt.computerStatus().install
   assert.match(both.packages[0], /^@deepseek-ai\/dsh-computer-use@/)
   assert.equal(both.packages.length, 2)
+  assert.deepEqual(both.packages, [`@deepseek-ai/dsh-computer-use@${version}`, install.packages[0]])
   assert.equal(both.command, `pnpm --dir "/profiles/desktop" add ${both.packages.join(' ')}`)
   services.computerUse = { providerName: undefined }
   // error: any other import failure

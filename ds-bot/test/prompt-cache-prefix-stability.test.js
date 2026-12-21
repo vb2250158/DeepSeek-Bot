@@ -814,6 +814,10 @@ test('cache-aware pruning gate blocks warm mid-prefix thrashing and allows cold-
   assert.equal(impact.invalidatedSuffix, 21_000)
 })
 
+// A miss can still write the whole prompt. This makes the next wakeup depend
+// on retention evidence without teaching the route that it has seen a hit.
+const cacheWriteUsage = cacheWriteTokens => ({ inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens })
+
 test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only on repeated evidence of an expired unchanged prefix', () => {
   const MIN = 60_000
   const t0 = 1_650_000_000_000
@@ -844,7 +848,10 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
     }
     return { id, seq: events.length, eventAt: seq => events[seq] }
   }
-  const answer = (minutes, inputTokens, cacheReadTokens = 0, sent) => ['assistant/message', minutes, { usage: { inputTokens, cacheReadTokens }, ...(sent ? { sent } : {}) }]
+  const answer = (minutes, inputTokens, cacheReadTokens = 0, sent) => {
+    const usage = cacheReadTokens === 0 ? cacheWriteUsage(inputTokens) : { inputTokens, cacheReadTokens }
+    return ['assistant/message', minutes, { usage, ...(sent ? { sent } : {}) }]
+  }
   // A wakeup the way DSH logs it: the input, the turn, then the step whose request follows.
   const wake = minutes => [['user/message', minutes], ['turn/start', minutes], ['step/start', minutes]]
   const at = (session, minutes) => isSessionPrefixWarm(session, { now: t0 + Math.round(minutes * MIN) })
@@ -1108,11 +1115,11 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
 
   // An answer without a route yields no evidence and stays warm past the floor.
   const routeless = sessionOf('retention-routeless', [
-    ['assistant/message', 0, { message: {}, usage: { inputTokens: 100_000 } }],
+    ['assistant/message', 0, { message: {}, usage: cacheWriteUsage(100_000) }],
     ...wake(7),
-    ['assistant/message', 7.1, { message: {}, usage: { inputTokens: 100_400 } }],
+    ['assistant/message', 7.1, { message: {}, usage: cacheWriteUsage(100_400) }],
     ...wake(15.1),
-    ['assistant/message', 15.2, { message: {}, usage: { inputTokens: 100_800 } }],
+    ['assistant/message', 15.2, { message: {}, usage: cacheWriteUsage(100_800) }],
   ])
   assert.equal(at(routeless, 15.2 + 20), true)
 
@@ -1185,13 +1192,19 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   // cache use: such misses count only on a route seen reporting cache reads.
   const silent = (minutes, inputTokens) => ['assistant/message', minutes, { usage: { inputTokens } }]
   const silentRows = [silent(0, 100_000), ...wake(6), silent(6.1, 100_400), ...wake(13.1), silent(13.2, 100_800)]
-  assert.equal(at(sessionOf('retention-unreported', silentRows), 13.2 + 10), true, 'no cache-read count is not a miss')
+  // The silent session has no cache signal of its own. Probe the route from a
+  // fresh write to distinguish that case from two actual expiry votes.
+  const unreported = sessionOf('retention-unreported', silentRows)
+  assert.equal(at(unreported, 13.2 + 10), false, 'input tokens alone do not establish a warm prefix')
+  const probe = provider => sessionOf(provider, [answer(13.2, 100_800)], { id: provider + '-probe' })
+  assert.equal(at(probe('retention-unreported'), 13.2 + 10), true, 'no cache-read count is not a miss')
   const reporting = sessionOf('retention-reporting', [...silentRows, ...wake(13.5), answer(13.6, 1_000, 100_800)])
   assert.equal(at(reporting, 13.6 + 10), false, 'the route reports cache reads, so a missing count is a zero')
   // A cache read dated in the future (the clock moved back) still shows the route
   // reports cache reads.
   observeCacheRetention(sessionOf('retention-reads-ahead', [answer(2_000, 1_000, 100_000)], { id: 'reads-ahead' }))
   assert.equal(at(sessionOf('retention-reads-ahead', silentRows, { id: 'reads-ahead-now' }), 13.2 + 10), false)
+  assert.equal(at(probe('retention-reads-ahead'), 13.2 + 10), false, 'the route reports reads despite the clock step-back')
   // An answer dated in the future means the clock moved back: it is recent.
   assert.equal(at(sessionOf('retention-clock-back', [answer(10, 120_000)]), 9), true)
 
@@ -1312,7 +1325,7 @@ test('requests seen by the last llm/stream listener and answers seen by the part
       write('assistant/message', { message: { source: { provider, model: 'm' } }, usage: { inputTokens, cacheReadTokens: 0 } })
     }
   }
-  const later = provider => ({ id: `${provider}-reader`, seq: 1, eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } } : undefined) })
+  const later = provider => ({ id: `${provider}-reader`, seq: 1, eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: cacheWriteUsage(120_000) } } : undefined) })
 
   // Two misses after unchanged prefixes: no check ever ran on the writer, yet another
   // Session on the route now counts as cold.

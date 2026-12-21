@@ -2566,7 +2566,9 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
     questions: {},
   }))
 
-  const rt = createRuntime(root, { home, checkRatio: 0.4, scheduleAttachWaitMs: 0 })
+  // This test drives both retries explicitly. The startup sweep can otherwise
+  // flush the pending handoff while the test reads back the first failed write.
+  const rt = createRuntime(root, { home, checkRatio: 0.4, scheduleAttachWaitMs: 0, heldBackStartupDelayMs: null })
   await rt.load()
   const { agent: oldAgent } = await agents.create({
     sessionId: 'm1',

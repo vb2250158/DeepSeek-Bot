@@ -235,6 +235,21 @@ async function createPersistedSession(ctx, sessionId) {
   return handle
 }
 
+// Flush after synchronous event dispatch so the JSONL listener has seen the boundary.
+// A crash before that event reaches disk would exercise a different recovery path.
+async function flushCrashEvents(ctx, home, session) {
+  const expected = session.snapshotEvents().map(({ seq, type }) => [seq, type])
+  assert.equal(await ctx.sessions.flush(session), true)
+  for (const file of walkFiles(join(home, 'sessions'))) {
+    if (!file.endsWith('.jsonl')) continue
+    const [header, ...events] = readFileSync(file, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line))
+    if (header.id !== session.id) continue
+    assert.deepEqual(events.map(({ seq, type }) => [seq, type]), expected)
+    return events
+  }
+  assert.fail(`Missing persisted crash boundary for ${session.id}`)
+}
+
 async function runWorker() {
   const scenario = process.env.DSB_CRASH_SCENARIO
   const phase = process.env.DSB_CRASH_PHASE
@@ -328,10 +343,10 @@ async function runWorker() {
       })
       const sid = 'sess-b2b-task'
       await createPersistedSession(ctx, sid)
-      ctx.on('agent/pre-step', async ({ agent }) => {
-        await ctx.sessions.flush(agent.session)
-        // Hard crash after inbox.claim inside turn/start, BEFORE user/message commits!
-        process.exit(137)
+      const claimed = Promise.withResolvers()
+      ctx.on('agent/pre-step', ({ agent }) => {
+        claimed.resolve(agent.session)
+        return new Promise(() => {}) // Hold the claim before user/message until the crash.
       })
       const { work } = rt.coordDb.createWork({
         workId: 'work-b2b',
@@ -348,7 +363,12 @@ async function runWorker() {
         wake: true,
       })
       await rt.kickScheduler({ workId: work.workId })
-      await new Promise(() => {})
+      const events = await flushCrashEvents(ctx, home, await claimed.promise)
+      assert.equal(events.at(-2).type, 'turn/start')
+      assert.equal(events.at(-1).type, 'agent/inbox/spliced')
+      assert.equal(events.at(-1).data.removedCount, 1)
+      assert.ok(!events.some(event => event.type === 'user/message'))
+      process.exit(137)
     }
     const { ctx, rt } = await bootRealWorkerRuntime(home, {
       llmHandler: () => textStream('b2b-completed'),
@@ -853,6 +873,7 @@ async function runWorker() {
       installGroups(rt)
     }
     if (phase === 'crash') {
+      const ended = Promise.withResolvers()
       const { ctx, rt } = await bootRealWorkerRuntime(home, {
         llmHandler: () => toolCallStream('call-yield-1', 'group_yield_tool', {}),
         registerTools: (c) => {
@@ -873,9 +894,7 @@ async function runWorker() {
         },
         onSessionEvent: (session, event) => {
           if (session.id === 'sess-b7c-bob' && event.type === 'turn/end') {
-            void ctx.sessions.flush(session).then(() => {
-              process.exit(137)
-            })
+            ended.resolve(session)
             return 'skip-notify'
           }
           return undefined
@@ -897,7 +916,13 @@ async function runWorker() {
         content: [{ type: 'text', text: '[Group chat "Review" · delegated]\nAsk approval then continue' }],
         source: { kind: 'ds-bot', form: 'relay', role: 'room', roomId: room.id, exchangeId: 'ex-b7c-1', idempotencyKey: deliveryKey },
       }), { idempotencyKey: deliveryKey })
-      await new Promise(() => {})
+      const events = await flushCrashEvents(ctx, home, await ended.promise)
+      assert.equal(events.at(-1).type, 'turn/end')
+      assert.ok(events.some(event => event.type === 'tool/result'))
+      const yielded = events.at(-1).data.reason.kind === 'yielded'
+        || events.some(event => event.type === 'ds-bot/fallback-tool-yield')
+      assert.equal(yielded, scenario === 'B7c')
+      process.exit(137)
     }
     const { ctx, rt } = await bootRealWorkerRuntime(home, {
       llmHandler: () => textStream('a new turn completes normally'),
@@ -1907,7 +1932,7 @@ if (process.env.DSB_CRASH_WORKER === '1') {
         try {
           const work = db.listWorks({ kind: 'room_work', limit: 20 }).find(row => row.botId === 'botB')
           assert.equal(work?.status, 'needs_verification')
-          assert.equal(work.pauseReason, 'yielded_before_restart')
+          assert.equal(work.pauseReason, 'yielded_before_restart', `${phase}: ${work.pauseReason} (${work.pauseDetail?.error ?? 'no error'})`)
           assert.equal(db.listWaits({ workId: work.workId, status: 'open' }).length, 0)
         } finally {
           db.close()
