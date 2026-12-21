@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { AcpEngine, modelsFromProbe } from '../src/host/local-agents/acp.js'
-import { probeSignIn } from '../src/host/local-agents/discover.js'
+import { PROBE_FORCE_KILL_AFTER_MS, probeSignIn } from '../src/host/local-agents/discover.js'
 import { ENGINES } from '../src/host/local-agents/engines.js'
 import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 
@@ -114,6 +114,22 @@ test('a peer that dies mid-probe settles fast instead of hanging for the probe b
   const started = Date.now()
   await adapter.probeModels(ROUTE).catch(() => [])
   assert.ok(Date.now() - started < 2_000, `probe settled in ${Date.now() - started}ms`)
+})
+
+test('closing an ACP engine uses the probe deadline only for temporary probe workers (#2564)', async () => {
+  for (const override of [undefined, 100]) {
+    const engine = new AcpEngine(ROUTE, { name: 'OpenCode Fake', kind: 'acp', command: 'x', args: [] }, { findExecutable: path => path })
+    const calls = []
+    const worker = kind => ({
+      closeRetainedMcps() {},
+      async close({ forceKillAfterMs }) { calls.push([kind, forceKillAfterMs]) },
+    })
+    engine.probeWorkers.add(worker('probe'))
+    engine.workers.set('workspace', worker('session'))
+
+    await engine.close({ forceKillAfterMs: override })
+    assert.deepEqual(calls, [['probe', override ?? PROBE_FORCE_KILL_AFTER_MS], ['session', override]])
+  }
 })
 
 test('disposing the adapter mid-probe settles fast instead of hanging for the probe budget (#2564)', async (t) => {

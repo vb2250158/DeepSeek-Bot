@@ -216,7 +216,10 @@ test('probeTailscale injects TERM=dumb for the CLI when the environment has no t
     },
     networkInterfacesFn: () => ({}),
   })
-  assert.equal(nullEnvSeen.PATH, process.env.PATH, 'env: null preserves process.env')
+  // Windows preserves the original spelling (often Path) when process.env is copied.
+  const pathKey = Object.keys(process.env).find(key => process.platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH')
+  assert.ok(pathKey && Object.hasOwn(nullEnvSeen, pathKey), 'env: null preserves the search path key')
+  assert.ok(nullEnvSeen[pathKey] === process.env[pathKey], 'env: null preserves the search path value')
   assert.ok(typeof nullEnvSeen.TERM === 'string' && nullEnvSeen.TERM.trim() !== '', 'env: null still guarantees TERM')
 
   // On win32, case-insensitive Term/term keys are deduplicated so neither duplicates nor

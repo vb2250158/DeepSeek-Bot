@@ -2,6 +2,7 @@ import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, chmodSync, readdirSync, readFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
@@ -4058,6 +4059,129 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     ctxFallback.dispose()
   })
 
+  const yieldFixture = () => {
+    const home = makeHome()
+    const start = { seq: 0, type: 'turn/start', data: { turn: 1 } }
+    const call = { seq: 1, time: 1234, type: 'tool/call', data: { turn: 1, step: 1, callId: 'root', name: 'run_code' } }
+    const message = { isError: false, source: { callId: 'root', toolName: 'run_code' } }
+    const result = { seq: 2, sourceEventSeqs: [1], type: 'tool/result', data: { turn: 1, step: 1, message } }
+    const end = { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }
+    const events = [start, call, result, end]
+    const sessionEvents = new Map([['s', events], ['other', events]])
+    const session = { id: 's', snapshotEvents: () => [start, call] }
+    const exec = {
+      agent: { id: 'agent', session }, toolStep: {}, token: {}, parent: { token: {} },
+      callId: 'inner', name: 'child', rootCallId: 'root', concludeTurn() {},
+    }
+    const open = (readOnly = false) => {
+      const ctx = makeFakeCtx({ sessionEvents })
+      const rt = { ctx, home, readOnly: () => readOnly ? 'locked' : undefined, warn() {} }
+      installCoordDb(rt)
+      installAdapter(rt)
+      return rt
+    }
+    return { home, open, sessionEvents, exec, start, call, result, end }
+  }
+
+  it('D4 nested yields persist once and require successful matching root evidence after restart', async () => {
+    const { open, sessionEvents, exec, start, call, result, end } = yieldFixture()
+    const writer = open()
+    try {
+      writer.yieldToolTurn(exec, 'waiting_child')
+      writer.yieldToolTurn({ ...exec, callId: 'another-child' }, 'second')
+      const rows = writer.coordDb.toolYieldsForTurn('s', 1)
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].callId, 'root')
+      assert.equal(rows[0].reason, 'waiting_child')
+      assert.throws(() => writer.coordDb.recordToolYield('s', { ...call, time: 1235 }, 'other'), { code: 'coordination/conflict' })
+    } finally { writer.ctx.dispose() }
+
+    const reader = open(true)
+    try {
+      const status = id => reader.queryDeliveryStatus(id, { turn: 1 })
+      assert.equal(reader.coordDb.readonly, true)
+      assert.equal((await status('s')).yieldReason, 'waiting_child')
+      assert.equal((await status('other')).yielded, false)
+      assert.throws(() => reader.yieldToolTurn({ ...exec, concludeTurn: () => assert.fail('read-only yield') }), { code: 'coordination/readonly' })
+      for (const events of [
+        [start, { ...call, time: 1235 }, result, end],
+        [start, { ...call, seq: 99 }, result, end],
+        [start, { ...call, data: { ...call.data, name: 'other_tool' } }, result, end],
+        [start, call, { ...result, sourceEventSeqs: [0] }, end],
+        [start, call, { ...result, data: { ...result.data, step: 2 } }, end],
+        [start, call, { ...result, data: { ...result.data, error: { code: 'TOOL_NOT_STARTED' } } }, end],
+        [start, call, { ...result, data: { ...result.data, message: { ...result.data.message, isError: true } } }, end],
+        [start, call, end],
+        [start, call, result, { ...end, data: { turn: 2, reason: { kind: 'completed' } } }],
+        [start, call, result, { ...end, data: { turn: 1, reason: { kind: 'error' } } }],
+      ]) {
+        sessionEvents.set('s', events)
+        assert.ok(!(await status('s')).yielded, JSON.stringify(events))
+      }
+    } finally { reader.ctx.dispose() }
+  })
+
+  it('D4 refuses a missing or closed model root and isolates registry calls outside a model step', () => {
+    const { open, exec, start, call, result } = yieldFixture()
+    const rt = open()
+    try {
+      let concluded = 0
+      let warned = 0
+      rt.warn = () => { warned++ }
+      exec.concludeTurn = () => { concluded++ }
+      assert.throws(() => rt.yieldToolTurn({ ...exec, sessionId: 'other' }), /different Session/)
+      assert.throws(() => rt.yieldToolTurn({ ...exec, rootCallId: 'missing' }), /open root call/)
+      assert.throws(() => rt.yieldToolTurn({ ...exec, parent: undefined }), /does not match/)
+      exec.agent.session.snapshotEvents = () => [start, call, result]
+      assert.throws(() => rt.yieldToolTurn(exec), /already completed/)
+      assert.equal(concluded, 0)
+      exec.agent.session.snapshotEvents = () => [start, call]
+      rt.yieldToolTurn({ ...exec, toolStep: undefined })
+      assert.equal(concluded, 1)
+      assert.equal(warned, 1)
+      assert.equal(rt.hasExistingCoordDb(), false)
+      assert.equal(rt.wasFallbackYielded('s', 1), false)
+    } finally { rt.ctx.dispose() }
+  })
+
+  it('D4 reads old Session markers without migrating a read-only database and retires unclaimed old turns', async () => {
+    const { home, open, sessionEvents, exec, start, call, result, end } = yieldFixture()
+    const initial = open()
+    try { assert.ok(initial.coordDb) } finally { initial.ctx.dispose() }
+    const path = join(home, 'coordination.sqlite')
+    const db = new DatabaseSync(path)
+    try { db.exec('DROP TABLE tool_yields') } finally { db.close() }
+    const old = { type: 'ds-bot/fallback-tool-yield', seq: 2, data: { callId: 'root', reason: 'legacy' } }
+    sessionEvents.set('s', [start, call, old, { ...result, seq: 3 }, { ...end, seq: 4 }])
+    const reader = open(true)
+    try {
+      assert.equal((await reader.queryDeliveryStatus('s', { turn: 1 })).yieldReason, 'legacy')
+      assert.deepEqual(reader.coordDb.toolYieldsForTurn('s', 1), [])
+    } finally { reader.ctx.dispose() }
+    const check = new DatabaseSync(path, { readOnly: true })
+    try { assert.equal(check.prepare("SELECT 1 FROM sqlite_master WHERE name = 'tool_yields'").get(), undefined) }
+    finally { check.close() }
+    const writer = open()
+    try {
+      writer.yieldToolTurn(exec)
+      assert.equal(writer.coordDb.toolYieldsForTurn('s', 1).length, 1)
+      writer.coordDb.recordToolYield('s', { ...call, seq: 5, data: { ...call.data, turn: 2 } }, 'next')
+      assert.equal(writer.coordDb.toolYieldsForTurn('s', 1).length, 0)
+      assert.equal(writer.coordDb.toolYieldsForTurn('s', 2).length, 1)
+
+      const db = writer.coordDb
+      const { work } = db.createWork({ botId: 'bot', kind: 'task', sessionId: 's' })
+      db.recordDirectDeliveryAttempt({ workId: work.workId, idempotencyKey: 'unsettled', sessionId: 's' })
+      db.recordActiveTurn(work.workId, 2)
+      for (const turn of [3, 4]) {
+        db.recordToolYield('s', { ...call, seq: turn * 4 - 3, data: { ...call.data, turn } }, 'next')
+      }
+      assert.equal(db.toolYieldsForTurn('s', 2).length, 1)
+      assert.equal(db.toolYieldsForTurn('s', 3).length, 0)
+      assert.equal(db.toolYieldsForTurn('s', 4).length, 1)
+    } finally { writer.ctx.dispose() }
+  })
+
   it('D4 fallback yieldToolTurn concludes turn and breaks step > 1 cleanly with enter []', async () => {
     const home = makeHome()
     const agent = makeFakeAgent('sess-yield')
@@ -4675,6 +4799,57 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     }
     assert.equal(db.getForegroundWork('chat').meta?.directTurn, undefined)
     ctx.dispose()
+  })
+
+  it('a restored delivery keeps its id and queue position, and never retries a rejected native resume', async () => {
+    for (const kind of ['native', 'stale', 'changed', 'busy', 'missing', 'throw', 'fallback']) {
+      const sid = 'sess-restore-' + kind
+      const id = 'original-' + kind
+      const key = 'dlv-' + kind
+      const workId = 'work-' + kind
+      const agent = makeFakeAgent(sid)
+      const parked = { id, content: [{ type: 'text', text: 'original' }], source: { kind: SOURCE_KIND, idempotencyKey: key, coordWorkId: workId } }
+      const other = { id: 'later', source: { kind: 'user' } }
+      agent.inbox.nextTurn.push(parked)
+      if (kind === 'native' || kind === 'busy') agent.inbox.nextTurn.push(other)
+      const before = [...agent.inbox.nextTurn]
+      const resumes = []
+      if (kind === 'native' || kind === 'stale') agent.continueInterrupted = seq => { resumes.push(seq); return kind === 'native' }
+      if (kind === 'missing') agent.inbox.remove = () => false
+      if (kind === 'throw') {
+        agent.followup = () => { throw new Error('Could not append to session') }
+        agent.inbox.prepend = (target, message) => {
+          assert.equal(target, 'next-turn')
+          agent.inbox.nextTurn.unshift(message)
+        }
+      }
+      const ctx = makeFakeCtx({ agentsMap: new Map([[sid, agent]]) })
+      const rt = { ctx, home: makeHome(), state: { bots: {}, rooms: {}, works: {} }, readOnly: () => undefined, warn: () => {}, resolveAgent: async () => agent }
+      installCoordDb(rt)
+      installAdapter(rt)
+      try {
+        rt.coordDb.createWork({ workId, botId: 'botA', kind: 'task', sessionId: sid })
+        rt.coordDb.receiveMessage({ workId, kind: 'request', bodyPreview: workId, wake: true })
+        const claim = rt.coordDb.claimReady({ workId })
+        rt.coordDb.beginDeliveryAttempt({ workId, claimToken: claim.claimToken, throughSeq: claim.claimedInboxSeq, sessionId: sid, idempotencyKey: key })
+        const outcome = await rt.adoptActiveDelivery(rt.coordDb.getWork(workId), sid, {
+          status: 'queued', messageId: kind === 'changed' ? 'older-id' : id, restoredTurnStartSeq: 42,
+        })
+        assert.equal(outcome.woken, kind === 'native' || kind === 'fallback', kind)
+        assert.deepEqual(resumes, kind === 'native' || kind === 'stale' ? [42] : [], kind)
+        if (kind === 'fallback') {
+          assert.equal(agent.followups.length, 1)
+          assert.equal(agent.followups[0].msg, parked)
+          assert.deepEqual(agent.inbox.nextTurn, [])
+        } else {
+          assert.equal(agent.followups.length, 0, kind)
+          assert.deepEqual(agent.inbox.nextTurn, before, kind)
+          if (kind !== 'native') assert.equal(rt.coordDb.getWork(workId).status, 'needs_verification', kind)
+        }
+      } finally {
+        ctx.dispose()
+      }
+    }
   })
 
   it('B2a adoptLiveWork wakes parked queued delivery without duplicating and settles on turn/ended (native & fallback)', async () => {

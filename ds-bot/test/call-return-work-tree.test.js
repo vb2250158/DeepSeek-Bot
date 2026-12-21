@@ -323,12 +323,9 @@ async function createRealAgentRig(t, { bots, rooms, prefs = {}, streamHandler, p
     })
   }
   root.on('agent/pre-step', async (payload, next) => {
-    if (typeof preStepHook === 'function') {
-      const res = await preStepHook(payload, next)
-      if (res !== undefined) return res
-    }
     const chain = ctx.listeners.get('agent/pre-step') ?? []
     const run = index => (index < chain.length ? chain[index](payload, () => run(index + 1)) : next())
+    if (typeof preStepHook === 'function') return preStepHook(payload, () => run(0))
     return run(0)
   })
 
@@ -874,6 +871,32 @@ test('real Core pre-step failure of a user turn does not settle a Bot delivery p
   assert.equal(rig.rt.coordDb.getWork(queued.workId).status, 'running')
   assert.equal(rig.rt.coordDb.listInbox(queued.workId, { unreadOnly: true }).length, 1)
   assert.ok(writer.session.snapshotEvents().some(event => event.type === 'turn/end' && event.data.reason.error?.code === 'AUTH'))
+})
+
+test('a failed pre-step drops only its returned Bot claim and preserves the next user input', async t => {
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  t.after(() => release.resolve())
+  const rig = await createRealAgentRig(t, {
+    async preStepHook(payload, next) {
+      if (payload.agent.id !== 'dm-b') return next()
+      entered.resolve(payload.messages)
+      await release.promise
+      throw new LlmError('Unavailable CLI', 'LOCAL_AGENT_MISSING')
+    },
+    async *streamHandler() { yield { type: 'finish', reason: { kind: 'stop' } } },
+  })
+  const writer = rig.agents.get('dm-b')
+  await rig.tool('delegate_work', { to: 'Writer', goal: 'One failed request' }, 'dm-a')
+  const [claimed] = await entered.promise
+  const later = createUserMessage({ content: textBlock('Do not send twice'), source: { kind: 'user' } })
+  writer.inbox.append('next-turn', later)
+  release.resolve()
+  await writer.whenIdle()
+  await settle(() => rig.rt.coordDb.getWork(claimed.source.coordWorkId)?.status === 'failed', 4000, 'claim must settle')
+  assert.deepEqual(writer.inbox.nextTurn.map(m => m.id), [later.id])
+  assert.equal(writer.inbox.nextStep.length, 0)
+  assert.equal(writer.session.snapshotEvents().some(e => e.type === 'user/message'), false)
 })
 
 test('a parked delivery without matching claim events is not proof of pre-step failure ownership', async (t) => {

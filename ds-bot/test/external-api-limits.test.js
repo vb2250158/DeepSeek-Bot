@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHook } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -204,7 +205,11 @@ test('legacy raw sha256 tokens still verify asynchronously', async t => {
 test('staged uploads enforce per-token count and byte budgets', async t => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-api-uploads-'))
   const routes = createApiRoutes({ home, ctx: {}, state: {} }, { auth: {}, runs: {}, sseClients: new Set() })
-  t.after(() => { routes.dispose(); rmSync(home, { recursive: true, force: true }) })
+  t.after(async () => {
+    await routes.dispose()
+    // Expired uploads are removed in the background and can briefly hold Windows file handles.
+    await rm(home, { recursive: true, force: true, maxRetries: 5 })
+  })
   const upload = async (keyId, bytes) => {
     const req = Readable.from([bytes])
     req.method = 'POST'

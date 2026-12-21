@@ -1404,6 +1404,29 @@ test('STEER_CUT during a private reply turn preserves userInput, ordinary user t
   emit('a', 'turn/end', { turn: 5, reason: { kind: 'completed' } })
 })
 
+test('ordinary foreground steering still dispatches during a user turn without a released hold', async t => {
+  const { rt, agentOf, emit, stop } = await start()
+  t.after(stop)
+  const { work } = rt.coordDb.ensureForegroundWork({ botId: 'a', sessionId: 'a' })
+  emit('a', 'turn/start', { turn: 1 })
+  emit('a', 'user/message', { content: textBlock('waiting for an update'), source: { kind: 'user' } })
+  rt.coordDb.receiveMessage({
+    workId: work.workId,
+    kind: 'result',
+    dedupKey: 'ordinary-steer',
+    bodyPreview: 'ordinary update',
+    payload: { renderedText: 'ORDINARY_STEER', steer: true },
+    wake: true,
+  })
+  await rt.kickScheduler({ workId: work.workId })
+  const calls = agentOf('a').calls
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], 'steer')
+  assert.match(textOf(calls[0][1].content), /ORDINARY_STEER/)
+  emit('a', 'user/message', { content: calls[0][1].content, source: calls[0][1].source })
+  emit('a', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+})
+
 test('user message releases held foreground work safely without replaying unverified deliveries, re-running paused children, or surfacing inbox pause cards', async (t) => {
   const { rt, agents, emit, tool, stop } = await start()
   t.after(stop)
@@ -1465,6 +1488,10 @@ test('user message releases held foreground work safely without replaying unveri
   const unreadAfter = rt.coordDb.listInbox(fg.workId, { unreadOnly: true, limit: 10 })
   assert.deepEqual(unreadAfter.map(m => m.seq), [newerMsg.message.seq], 'only post-pause unread message remains')
   assert.equal(rt.coordDb.getWork(child.workId).status, 'needs_verification', 'paused child work must not auto-rerun on user message')
+  // Force the periodic scheduler tick while this user turn is still open.
+  rt.reconcileScheduler({ reason: 'periodic_reconcile' })
+  await rt.kickScheduler({ workId: fg.workId })
+  assert.equal(rt.coordDb.getWork(fg.workId).status, 'queued')
   await new Promise(resolve => setTimeout(resolve, 25))
   assert.equal(agents.get('a')?.calls.length ?? 0, callsBeforeUserTurn, 'must not kick scheduler mid-user-turn')
 
@@ -1472,6 +1499,7 @@ test('user message releases held foreground work safely without replaying unveri
   emit('a', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   await settled(() => (agents.get('a')?.calls.length ?? 0) > callsBeforeUserTurn)
   const deliveredTexts = (agents.get('a')?.calls ?? []).slice(callsBeforeUserTurn).map(([, msg]) => JSON.stringify(msg))
+  assert.equal(deliveredTexts.length, 1, 'the held foreground result must be delivered once')
   assert.equal(deliveredTexts.some(txt => txt.includes('OLD_UNVERIFIED_PAYLOAD')), false, 'unverified old delivery must not be replayed')
   assert.equal(deliveredTexts.some(txt => txt.includes('FRESH_POST_PAUSE_RESULT')), true, 'post-pause result must wake foreground work')
 

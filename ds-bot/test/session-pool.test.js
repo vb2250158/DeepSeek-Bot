@@ -858,10 +858,12 @@ test('real DSH SessionController: idle unload restores cold SessionSummary via a
 
   // 5. A bounded cold resume cancels the shared single-flight instead of letting one
   // hung activation pin every later wake-up for the same Session.
+  const entered = Promise.withResolvers()
   let resumeCalls = 0
   root.agents.resume = async (options) => {
     resumeCalls += 1
     if (resumeCalls > 1) return origResume(options)
+    entered.resolve(options.signal)
     return new Promise((resolve, reject) => {
       if (options?.signal?.aborted) {
         reject(options.signal.reason)
@@ -871,11 +873,21 @@ test('real DSH SessionController: idle unload restores cold SessionSummary via a
     })
   }
   try {
-    await assert.rejects(
-      () => rt.resolveAgent(sid, { activationTimeoutMs: 1000, activationCancelTimeoutMs: 30 }),
-      err => err?.code === 'session/activation-timeout' && /did not finish within 30ms/.test(err?.message ?? ''),
-      'bounded cold resume must time out explicitly',
-    )
+    // Cold observation may itself exceed 30ms. Join the same activation once
+    // the stalled resume has started, so the cancellation reaches its signal.
+    const cold = rt.resolveAgent(sid, { activationTimeoutMs: 1000 })
+    const signal = await Promise.race([entered.promise, cold])
+    const cancelled = err => err?.code === 'session/activation-timeout' && /did not finish within 30ms/.test(err?.message ?? '')
+    await Promise.all([
+      assert.rejects(cold, cancelled, 'the original caller must see the shared cancellation'),
+      assert.rejects(
+        () => rt.resolveAgent(sid, { activationTimeoutMs: 1000, activationCancelTimeoutMs: 30 }),
+        cancelled,
+        'bounded cold resume must time out explicitly',
+      ),
+    ])
+    assert.equal(signal.aborted, true)
+    assert.equal(resumeCalls, 1, 'both callers shared the stalled resume')
     const recovered = await rt.resolveAgent(sid, { activationTimeoutMs: 1000, activationCancelTimeoutMs: 1000 })
     assert.ok(recovered, 'a later retry starts a fresh activation instead of rejoining the hung one')
     assert.equal(resumeCalls, 2, 'the timed-out single-flight did not pin the retry')

@@ -159,7 +159,7 @@ Team data lives in `config.home` (default `$DSH_HOME/bot`, i.e. `~/.dsh/bot/` on
 | Path | Content |
 |---|---|
 | `state.json` | Team roster, groups, preferences, open requests, recent message previews |
-| `coordination.sqlite` | Durable SQLite coordination store for deliveries, handoffs, and run state |
+| `coordination.sqlite` | Deliveries, handoffs and run state. The optional `tool_yields` table records a request to pause a turn. Recovery checks the original tool call and its successful result. Older databases can be opened read-only without this table. |
 | `state.lock` | Active host lock (`pid`, host, heartbeat); second DSH opens read-only (`bot/read-only`) until lock releases |
 | `ledger/`, `handoff-results/`, `segment-notes/` | Append-only group ledgers (`group-<id>.jsonl`), long handoff payloads, and segment handoff notes |
 | `chat-index.sqlite`, `usage.sqlite` | FTS5 chat search index and token usage DB (rebuildable from Sessions) |

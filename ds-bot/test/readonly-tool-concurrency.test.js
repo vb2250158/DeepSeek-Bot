@@ -88,7 +88,6 @@ function makePipeline(rt, overrides = {}) {
   }
   const ctx = {
     tools: {
-      executable: name => byName.get(name),
       checkGuards: () => undefined,
     },
     waterfall: async (...args) => args.at(-1)(),
@@ -96,7 +95,7 @@ function makePipeline(rt, overrides = {}) {
     logger: { warn() {} },
     get: () => undefined,
   }
-  return new ToolExecutionPipeline(ctx)
+  return new ToolExecutionPipeline(ctx, byName)
 }
 
 const call = (id, name, args = {}) => ({ type: 'tool-call', id, name, arguments: JSON.stringify(args) })

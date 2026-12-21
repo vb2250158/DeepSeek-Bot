@@ -239,6 +239,8 @@ test('PR #3128 R16 P1-2: failed pre-relay turn followed by pending ledger append
   releaseAppendA.resolve()
   host.holdGate.resolve()
   await settle(() => eioCount === 1 && !host.rt.roomActive(room.id), 6000, 'appendFile EIO and orphan recovery did not settle')
+  // The fault counter advances inside appendFile, before the ledger rolls the record back.
+  await host.rt.ledger.flush(book)
   assert.equal(host.rt.ledger.records(book).some(r => r.dispatch === 'pending' && r.rpcId === ridA), false, 'rolled-back ledger row must not exist')
 
   // Send B normally + retry A twice with same requestId: member must receive both A and B strictly once.

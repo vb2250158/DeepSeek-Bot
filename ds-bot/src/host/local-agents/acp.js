@@ -2383,7 +2383,8 @@ export class AcpEngine {
   async close({ forceKillAfterMs } = {}) {
     this.launchProbe?.abort(new Error(`${this.engine.name} closed`))
     this.closeRetainedMcps()
-    const toClose = new Set(this.probeWorkers)
+    const probes = new Set(this.probeWorkers)
+    const toClose = new Set()
     this.probeWorkers.clear()
     for (const pending of this.pendingOpens.values()) {
       for (const token of pending) {
@@ -2424,6 +2425,8 @@ export class AcpEngine {
     this.peer = undefined
     this.starting = undefined
     peer?.close?.(new Error(`${this.engine.name} closed`))
+    // An interrupted probe gets the same shutdown budget as a completed model listing.
+    for (const worker of probes) this.closeWorkerTracked(worker, { forceKillAfterMs: forceKillAfterMs ?? PROBE_FORCE_KILL_AFTER_MS })
     for (const worker of toClose) this.closeWorkerTracked(worker, { forceKillAfterMs })
     const childClose = closeAcpChild(child, forceKillAfterMs === undefined ? undefined : { forceKillAfterMs })
     if (childClose !== undefined) this.trackClosing(childClose)

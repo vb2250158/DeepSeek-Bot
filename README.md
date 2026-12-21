@@ -358,6 +358,10 @@ DS Bot is an independent community project. **It is not an official DeepSeek pro
 
 Bots use your own model quota, and they read and write files and run commands when you ask them to. Check important actions yourself.
 
+## Recovering interrupted Bot conversations
+
+DS Bot resumes an interrupted delivery with its original message ID. If the host cannot wake it in place and another input is waiting, DS Bot keeps the queue intact for review. Background dispatch waits for the current reply to finish before delivering the work that reply resumed. Other incoming messages can still guide the active turn.
+
 ## Rabi Assistant chat
 
 Rabi Assistant sessions use the persisted ignorable `rabiroute/assistant-mode` event with `{ version: 1 }` to begin explicit chat presentation. Earlier assistant messages remain readable. After that marker, successful `rabiroute_assistant_say` results with matching text and execution metadata appear as chat bubbles. A scheduled run without a visible reply can record a chat status through the ignorable `rabiroute/assistant-schedule-reply` event with `{ turn, text }`. The chat gives explicit speech priority. For older runs without a chat reply, the Bot avatar opens the run record, including any saved final text. Refresh, earlier parts, previews and chat search rebuild from the recorded messages.

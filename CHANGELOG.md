@@ -2,6 +2,13 @@
 
 All notable changes to DS Bot are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor version can contain breaking changes.
 
+## [0.4.15-rabi.2] - 2026-12-21
+
+- Keep queued messages in order and retain the original message ID when resuming an interrupted delivery.
+- Wait for the current reply to finish before dispatching work that the reply just resumed.
+- Recover group handoffs after a restart on DSH RC.4, including calls that paused to wait for another Bot.
+- Use the model discovery timeout when closing a temporary local agent probe. An open conversation keeps its usual shutdown time.
+
 ## [0.4.8-rabi.1] - 2026-12-09
 
 - Merge upstream DS Bot 0.4.8, including faster model discovery, connector recovery and scheduled delivery handling.

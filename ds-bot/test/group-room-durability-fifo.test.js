@@ -225,19 +225,19 @@ test('PR #3128 R28 P1: consecutive opening state.json EIOs preserve bound laterP
         eioFired.has('P') && eioFired.has('E')
         && !host.rt.roomActive(room.id)
         && deliveryOrder.includes('D') && deliveryOrder.includes('E') && deliveryOrder.includes('F') && deliveryOrder.includes('Q')
-      ), 12000, `p-and-e-eio did not finish (eio=${[...eioFired].join(',')}, seen=${deliveryOrder.join(',')})`)
+      ), 12000, () => `p-and-e-eio did not finish (eio=${[...eioFired].join(',')}, seen=${deliveryOrder.join(',')})`)
     } else if (mode === 'interleaved-p-and-d-eio') {
       await settle(() => (
         eioFired.has('P') && eioFired.has('D')
         && !host.rt.roomActive(room.id)
         && deliveryOrder.includes('D') && deliveryOrder.includes('Q1') && deliveryOrder.includes('E') && deliveryOrder.includes('Q2')
-      ), 12000, `interleaved-p-and-d-eio did not finish (eio=${[...eioFired].join(',')}, seen=${deliveryOrder.join(',')})`)
+      ), 12000, () => `interleaved-p-and-d-eio did not finish (eio=${[...eioFired].join(',')}, seen=${deliveryOrder.join(',')})`)
     } else {
       await settle(() => (
         eioFired.has('P')
         && !host.rt.roomActive(room.id)
         && deliveryOrder.includes('D') && deliveryOrder.includes('E') && deliveryOrder.includes('Q')
-      ), 12000, `join-during-p-eio did not finish (eio=${[...eioFired].join(',')}, seen=${deliveryOrder.join(',')})`)
+      ), 12000, () => `join-during-p-eio did not finish (eio=${[...eioFired].join(',')}, seen=${deliveryOrder.join(',')})`)
     }
 
     for (const bot of [chief, writer]) {
@@ -627,7 +627,7 @@ test('PR #3128 R29 P1-1: temporarily unready head D (appendFile EIO or timed col
       && deliveryOrder.includes('Q1')
       && deliveryOrder.includes('E')
       && deliveryOrder.includes('Q2')
-    ), 15000, `${mode}: automatic recovery did not complete (pEio=${pEioCount}, dEio=${dAppendEioCount}, readHits=${readFaultHits}, seen=${deliveryOrder.join(',')})`)
+    ), 15000, () => `${mode}: automatic recovery did not complete (pEio=${pEioCount}, dEio=${dAppendEioCount}, readHits=${readFaultHits}, seen=${deliveryOrder.join(',')})`)
 
     for (const bot of [chief, writer, reviewer]) {
       const mSid = host.rt.roomOf(room.id).sessions[bot.id]
@@ -1877,7 +1877,7 @@ test('PR #3128 R32 P1-1: late external Bot postToRoom during partial head D cann
     assert.equal(await host.root.sessions.flush(agent.session), true)
 
     goFinalB.resolve()
-    await Promise.race([atDWriter.promise, delay(8000).then(() => assert.fail(`${mode}: D(Writer) did not start`))])
+    await Promise.race([atDWriter.promise, delay(8000).then(() => assert.fail(`${mode}: D(Writer) did not start (failedP=${failedP}, readHits=${readFaultHits}, seen=${deliveryOrder.join(',')})`))])
 
     const q3Promise = host.rt.postToRoom(host.rt.roomOf(room.id), host.rt.botOf(writer.id), markerQ3, { externalPost: true, route: { kind: 'call', to: [chief.id] } })
     if (mode === 'write-after-close') {

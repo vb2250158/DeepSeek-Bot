@@ -35,6 +35,28 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.4.15-rabi.2",
+    "date": "2026-12-21",
+    "notes": {
+      "zh": {
+        "items": [
+          "恢复投递时沿用原消息编号，其他待发消息仍按原顺序排列。",
+          "当前回复结束后，再投递本轮恢复的任务。",
+          "修复重启后部分群聊无法继续传递任务的问题。"
+        ],
+        "intro": "恢复中断的对话时，保留消息顺序。"
+      },
+      "en": {
+        "items": [
+          "A resumed delivery keeps its original message ID and its place in the queue.",
+          "The Bot finishes its current reply before delivering the work it just resumed.",
+          "Group tasks can continue after a restart when a Bot paused to wait for another Bot."
+        ],
+        "intro": "Interrupted conversations keep their message order."
+      }
+    }
+  },
+  {
     "version": "0.4.14",
     "date": "2026-12-19",
     "notes": {

@@ -1295,6 +1295,8 @@ test('R1 P0-2b (#3770): post-commit stalled switch preserves parked coordination
   refuseNewPart = false
   const retryRes = await host.call('resume', { botId: 'b1', roomId: 'r1', sessionId: 'g-b1-2' })
   assert.equal(retryRes.ok, true, JSON.stringify(retryRes))
+  // Retry returns before the background handoff removes the persisted switch.
+  await waitFor(() => host.readDiskState().switching['g-b1-1'] === undefined, 3000, 'retried switch persisted')
   await settle(40)
 
   const deliveredWorkCalls = host.agentOf('g-b1-2').calls

@@ -1941,8 +1941,12 @@ export function install(rt) {
       })
       if (!res?.resumed || res.queuedWorkIds.length === 0) return
       const currentSession = rt.chatOf?.(botId)
-      const hasLiveTurn = (sid) => typeof sid === 'string' && sid !== '' && rt.live?.get?.(sid)?.turn !== undefined
-      if (!hasLiveTurn(currentSession) && !hasLiveTurn(releasedSession)) {
+      const current = rt.live?.get?.(currentSession)
+      const active = current?.turn !== undefined ? current : rt.live?.get?.(releasedSession)
+      if (active?.turn !== undefined) {
+        // A periodic sweep can claim the newly ready work even without an explicit kick.
+        active.deferredForeground = { workId: res.work.workId, turn: active.turn }
+      } else {
         void rt.kickScheduler?.({ workId: res.work?.workId }).catch(() => {})
       }
     } catch (error) {

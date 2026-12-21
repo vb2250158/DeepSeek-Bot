@@ -557,6 +557,23 @@ CREATE INDEX IF NOT EXISTS idx_external_group_invites_room_status
 `
 const HAS_EXTERNAL_GROUP_INVITES_SQL = "SELECT 1 FROM sqlite_schema WHERE name = 'external_group_invites' AND type = 'table'"
 
+// Optional v4 evidence, like external_group_invites. Old readers ignore the
+// table and a read-only handle on a database predating it needs no migration.
+const HAS_TOOL_YIELDS_SQL = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tool_yields'"
+const TOOL_YIELDS_SQL = `
+CREATE TABLE IF NOT EXISTS tool_yields (
+  session_id TEXT NOT NULL,
+  turn INTEGER NOT NULL,
+  call_seq INTEGER NOT NULL,
+  call_id TEXT NOT NULL,
+  call_time INTEGER NOT NULL,
+  step INTEGER NOT NULL,
+  tool_name TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  PRIMARY KEY (session_id, turn, call_seq)
+) WITHOUT ROWID
+`
+
 export function openCoordinationDb({
   path: explicitPath,
   home,
@@ -935,6 +952,9 @@ export function openCoordinationDb({
                 )
             `)
           })
+        }
+        if (!conn.prepare(HAS_TOOL_YIELDS_SQL).get()) {
+          schemaTransaction(() => conn.exec(TOOL_YIELDS_SQL))
         }
         if (!conn.prepare(HAS_EXTERNAL_GROUP_INVITES_SQL).get()) {
           schemaTransaction(() => conn.exec(EXTERNAL_GROUP_INVITES_SQL))
@@ -1844,6 +1864,46 @@ export function openCoordinationDb({
     return transaction(() => {
       db.prepare('UPDATE works SET api_idempotency_key = NULL, updated_at = ? WHERE work_id = ?').run(now(), workId)
     })
+  }
+
+  // One row per root, even if multiple nested calls ask to yield. Keep the
+  // first reason. An unresolved claim can still require a previous turn after
+  // a restart, so only retire older turns once that Session has no such claim.
+  function recordToolYield(sessionId, call, reason) {
+    nonEmptyString(sessionId, 'sessionId')
+    nonEmptyString(reason, 'reason')
+    const { turn, step, callId, name } = call.data
+    return transaction(() => {
+      const inserted = prepareCached(`
+        INSERT INTO tool_yields (session_id, turn, call_seq, call_id, call_time, step, tool_name, reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (session_id, turn, call_seq) DO NOTHING
+      `).run(sessionId, turn, call.seq, callId, call.time, step, name, reason)
+      if (!inserted.changes) {
+        const saved = toolYieldsForTurn(sessionId, turn).find(row => row.seq === call.seq)
+        if (!saved || saved.callId !== callId || saved.time !== call.time || saved.step !== step || saved.name !== name) {
+          throw new CoordinationError('coordination/conflict', 'A different tool call already requested a yield at this Session position')
+        }
+        return saved.reason
+      }
+      prepareCached(`
+        DELETE FROM tool_yields WHERE session_id = ? AND turn < ?
+        AND NOT EXISTS (
+          SELECT 1 FROM works WHERE session_id = ? AND active_delivery_key IS NOT NULL
+            AND (active_turn IS NULL OR active_turn = tool_yields.turn)
+        )
+      `).run(sessionId, turn, sessionId)
+      return reason
+    })
+  }
+
+  function toolYieldsForTurn(sessionId, turn) {
+    ensureOpen()
+    if (readonly && !prepareCached(HAS_TOOL_YIELDS_SQL).get()) return []
+    return prepareCached(`
+      SELECT call_seq AS seq, call_id AS callId, call_time AS time, step, tool_name AS name, reason
+      FROM tool_yields WHERE session_id = ? AND turn = ?
+    `).all(sessionId, turn)
   }
 
   function updateWorkMeta(workId, patch) {
@@ -5872,6 +5932,8 @@ export function openCoordinationDb({
     updateApiMeta,
     clearApiIdempotencyKey,
     updateWorkMeta,
+    recordToolYield,
+    toolYieldsForTurn,
     receiveMessage,
     addWait,
     createCall,

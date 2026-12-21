@@ -32,7 +32,28 @@ const isNotFoundSessionError = (error) => (
   || error?.name === 'WorkspaceUnknownSessionError'
 )
 
+// Read logs written by older forks. RC.4 has no public append API for
+// third-party events; new yield requests live in the coordination database.
 const FALLBACK_YIELD_EVENT = 'ds-bot/fallback-tool-yield'
+
+// A PTC child requests a yield on its outer model call. Never bind a missing
+// or already completed root to a reused call ID in an earlier step or turn.
+function pendingYieldCall(session, callId) {
+  const bySeq = Number.isSafeInteger(session?.seq) && typeof session.eventAt === 'function'
+  const events = bySeq ? undefined : session?.snapshotEvents?.()
+  const count = bySeq ? session.seq : events?.length ?? 0
+  for (let i = count - 1; i >= (session?.inheritedEventCount ?? 0); i--) {
+    const event = bySeq ? session.eventAt(i) : events[i]
+    if (!event || event.type === 'turn/end' || event.type === 'step/end') break
+    if (event.type === 'step/start' || event.type === 'turn/start') {
+      throw new Error('Cannot record a tool yield without its open root call.')
+    }
+    if (event.type === 'tool/result' && (event.data.message?.source?.callId ?? event.data.callId) === callId) {
+      throw new Error('Cannot yield a tool call that already completed.')
+    }
+    if (event.type === 'tool/call' && event.data.callId === callId) return event
+  }
+}
 
 const WRITE_LEASE_LOSS_CODES = new Set([
   'ELOCKLOST',
@@ -89,6 +110,7 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
   let currentTurnStartSeq
   let currentAssistantTexts = []
   let currentToolCalls = 0
+  let recordedYields
   let fallbackYieldRequests = new Map()
   let fallbackYieldReason
   let openTools = new Map()
@@ -213,6 +235,7 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
       currentTurnStartSeq = event.seq
       currentAssistantTexts = []
       currentToolCalls = 0
+      recordedYields = undefined
       fallbackYieldRequests = new Map()
       fallbackYieldReason = undefined
       openTools = new Map()
@@ -239,9 +262,18 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
         currentToolCalls += 1
         const callId = event.data?.callId ?? `call_${currentToolCalls}`
         openTools.set(callId, String(event.data?.name ?? 'tool'))
+        fallbackYieldRequests.delete(callId)
+        if (options.toolYieldsForTurn && event.data?.turn === currentTurn) {
+          recordedYields ??= new Map(options.toolYieldsForTurn(currentTurn).map(row => [row.seq, row]))
+          const marker = recordedYields.get(event.seq)
+          if (marker && marker.callId === callId && marker.time === event.time
+            && marker.step === event.data.step && marker.name === event.data.name) {
+            fallbackYieldRequests.set(callId, marker)
+          }
+        }
       } else if (event.type === FALLBACK_YIELD_EVENT) {
         const { callId, reason } = event.data ?? {}
-        if (openTools.has(callId) && typeof reason === 'string') fallbackYieldRequests.set(callId, reason)
+        if (openTools.has(callId) && typeof reason === 'string') fallbackYieldRequests.set(callId, { reason })
       } else if (event.type === 'tool/result') {
         const callId = event.data?.message?.source?.callId ?? event.data?.callId
         const toolName = (callId !== undefined ? openTools.get(callId) : undefined)
@@ -251,7 +283,12 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
         if (callId !== undefined) {
           if (openTools.has(callId) && event.data?.turn === currentTurn
             && event.data?.message?.isError === false && event.data?.error === undefined) {
-            fallbackYieldReason ??= fallbackYieldRequests.get(callId)
+            const marker = fallbackYieldRequests.get(callId)
+            if (marker && (marker.seq === undefined || (marker.step === event.data.step
+              && (event.data.message.source?.toolName ?? marker.name) === marker.name
+              && (!event.sourceEventSeqs || event.sourceEventSeqs.includes(marker.seq))))) {
+              fallbackYieldReason ??= marker.reason
+            }
           }
           openTools.delete(callId)
           fallbackYieldRequests.delete(callId)
@@ -268,6 +305,7 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
 
     if (event.type === 'turn/end') {
       if (targetTurn !== undefined && currentTurn === targetTurn) {
+        if (event.data?.turn !== undefined && event.data.turn !== currentTurn) fallbackYieldReason = undefined
         finalizeBoundTurn(event.data?.reason, event.seq)
       }
       currentTurn = undefined
@@ -481,8 +519,21 @@ export function install(rt) {
   const pendingFallbackNoteAcks = new Map()
   /** @type {Map<string, Map<number, Set<string>>>} sessionId -> turn -> committed delivery evidence keys */
   const turnDeliveryEvidence = new Map()
-  /** @type {Map<string, {turn:number, active:boolean}>} latest lifecycle turn observed on each session */
+  /** @type {Map<string, {turn:number, active:boolean, claims?:number, claimedId?:string, deliveryKey?:string, workId?:string}>} latest lifecycle turn observed on each session */
   const latestObservedTurn = new Map()
+  // Core returns an unopened claim to the inbox before turn/end. Its queued
+  // status alone cannot distinguish that failure from a user turn ahead of it.
+  ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
+    const sessionId = agent?.id ?? agent?.session?.id
+    const observed = latestObservedTurn.get(sessionId)
+    if (!observed?.active || observed.turn !== turn) return
+    observed.claims = (observed.claims ?? 0) + 1
+    const source = message?.source
+    if (observed.claims !== 1 || source?.kind !== SOURCE_KIND || !source.coordWorkId) return
+    observed.claimedId = message.id
+    observed.deliveryKey = source.idempotencyKey
+    observed.workId = source.coordWorkId
+  })
   const turnObservedUserMessages = new Map()
   // Direct continuations accepted by pre-step but not yet proven by `user/message`.
   // They stay durable in SQLite; this process-local bridge only prevents a duplicate
@@ -944,13 +995,32 @@ export function install(rt) {
     }
     const session = exec?.agent?.session ?? exec?.session
     const callId = exec?.rootCallId ?? exec?.callId
-    // Core logs a successful concludeTurn as completed. Record the explicit yield
-    // before its root result so cold recovery can tell it from an ordinary conclusion.
-    if (typeof exec?.concludeTurn === 'function' && typeof callId === 'string' && callId !== '') {
-      session?.append?.(FALLBACK_YIELD_EVENT, { callId, reason }, { ignorable: true })
+    const sessionId = session?.id ?? exec?.sessionId ?? exec?.agent?.id
+    if (typeof exec?.concludeTurn === 'function') {
+      // A registry execution outside a model step can share an agent with
+      // an unrelated pending call. Scope its conclusion to that execution.
+      if (exec.toolStep === undefined && (exec.token !== undefined || exec.parent !== undefined)) {
+        rt.warn?.('ds-bot: tool yield outside a logged model step has no restart evidence')
+        exec.concludeTurn()
+        return
+      }
+      if (session && exec.sessionId !== undefined && exec.sessionId !== session.id) {
+        throw new Error('The tool yield belongs to a different Session.')
+      }
+      if (exec.parent && !exec.rootCallId) throw new Error('A nested tool yield requires its root call ID.')
+      const call = typeof callId === 'string' && callId !== '' ? pendingYieldCall(session, callId) : undefined
+      if (call) {
+        if (!exec.parent && (callId !== exec.callId || (exec.name !== undefined && exec.name !== call.data.name))) {
+          throw new Error('The tool yield does not match its root call.')
+        }
+        const db = rt.coordDb
+        if (disposed || !db) throw rt.coordDbError?.() ?? new Error('Cannot record a tool yield without coordination storage.')
+        reason = db.recordToolYield(session.id, call, reason)
+      } else if (exec.toolStep) {
+        throw new Error('Cannot record a model step yield without its root tool call.')
+      }
+      exec.concludeTurn()
     }
-    exec?.concludeTurn?.()
-    const sessionId = exec?.sessionId ?? exec?.agent?.id ?? exec?.session?.id
     if (typeof sessionId === 'string' && sessionId !== '') {
       fallbackYieldedSessions.set(sessionId, { reason, at: Date.now() })
     }
@@ -2842,9 +2912,15 @@ export function install(rt) {
     if (liveAgent && typeof liveAgent.getDeliveryStatus === 'function') {
       return liveAgent.getDeliveryStatus(query)
     }
+    const toolYieldsForTurn = turn => {
+      const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+      if (!db && rt.coordDbError?.()) throw rt.coordDbError()
+      return db?.toolYieldsForTurn?.(sessionId, turn) ?? []
+    }
     const effectiveLiveStatus = liveStatus ?? (liveAgent ? liveAgent.status : 'idle')
     if (liveAgent && typeof liveAgent.session?.snapshotEvents === 'function') {
       return inspectDeliveryStatusFromEvents(liveAgent.session.snapshotEvents(), query, {
+        toolYieldsForTurn,
         inheritedEventCount: liveAgent.session.inheritedEventCount ?? 0,
         liveStatus: effectiveLiveStatus,
         liveInbox: liveAgent.inbox,
@@ -2856,6 +2932,7 @@ export function install(rt) {
         obs = await sessionQuery.observeSession(sessionId, { projectionMode: 'none', signal })
         const events = Array.isArray(obs?.events) ? obs.events : (Array.isArray(obs?.records) ? obs.records.map(r => r.event) : [])
         return inspectDeliveryStatusFromEvents(events, query, {
+          toolYieldsForTurn,
           inheritedEventCount: obs?.inheritedEventCount ?? 0,
           liveStatus: effectiveLiveStatus,
         })
@@ -2892,6 +2969,7 @@ export function install(rt) {
         throw error
       }
       const inspected = inspectDeliveryStatusFromEvents(pages.reverse().flat(), query, {
+        toolYieldsForTurn,
         liveStatus: effectiveLiveStatus,
         ...(liveAgent?.inbox !== undefined ? { liveInbox: liveAgent.inbox } : {}),
       })
@@ -5782,6 +5860,14 @@ export function install(rt) {
                     const resolvedSid = candidate?.logicalAddress ? rt.resolveLogicalSession?.(candidate.logicalAddress) : undefined
                     const targetSid = resolvedSid ?? candidate?.sessionId
                     if (isSessionDispatchBlockedBySwitch(targetSid)) return false
+                    if (candidate.kind === 'foreground') {
+                      const deferred = sid => {
+                        const live = rt.live?.get?.(sid)
+                        return live?.turn !== undefined && live.deferredForeground?.turn === live.turn
+                          && live.deferredForeground.workId === candidate.workId
+                      }
+                      if (deferred(targetSid) || (candidate.sessionId !== targetSid && deferred(candidate.sessionId))) return false
+                    }
                     return true
                   },
                 })
@@ -5943,7 +6029,8 @@ export function install(rt) {
       if (Number.isInteger(event.turn)) {
         const prev = latestObservedTurn.get(sessionId)
         if (prev === undefined || event.turn >= prev.turn) {
-          latestObservedTurn.set(sessionId, { turn: event.turn, active: false })
+          if (prev?.turn === event.turn) prev.active = false
+          else latestObservedTurn.set(sessionId, { turn: event.turn, active: false })
         }
       }
       const fallbackYield = fallbackYieldedSessions.get(sessionId)
@@ -6010,12 +6097,18 @@ export function install(rt) {
               // this turn without consumption, and no newer turn may have taken over.
               const observed = latestObservedTurn.get(sessionId)
               if (deliveryStillParked && (observed?.turn !== event.turn || observed.active)) return
-              const ownsTurn = status?.turn === event.turn && status?.status !== 'not_found' && status?.status !== 'queued'
-                && (!deliveryStillParked || (status.status === 'failed' && status.consumed === false))
+              const returnedClaim = deliveryStillParked && currentClaim === activeSnapshot
+                && status?.status === 'queued' && status.consumed === false && observed?.claims === 1 && observed.workId === activeSnapshot.workId
+                && observed.deliveryKey === activeSnapshot.deliveryKey && typeof observed.claimedId === 'string'
+                && status.messageId === observed.claimedId
+                && serviceOf(ctx, 'agents')?.get?.(sessionId)?.inbox?.nextTurn?.[0]?.id === observed.claimedId
+              const ownsTurn = returnedClaim || (status?.turn === event.turn && status?.status !== 'not_found' && status?.status !== 'queued'
+                && (!deliveryStillParked || (status.status === 'failed' && status.consumed === false)))
               if (ownsTurn) {
                 notifyTurnLifecycle({
                   ...event,
                   verifiedDeliveryKey: activeSnapshot.deliveryKey,
+                  verifiedMessageId: returnedClaim ? observed.claimedId : undefined,
                   verifiedWorkId: activeSnapshot.workId,
                   verifiedThroughSeq: activeSnapshot.throughSeq,
                   verifiedConsumed: status?.consumed === true,
@@ -6359,6 +6452,7 @@ export function install(rt) {
               for (const message of [...(inbox.nextStep ?? []), ...(inbox.nextTurn ?? [])]) {
                 if (message.source?.kind !== SOURCE_KIND || message.source.coordWorkId !== workId
                   || message.source.idempotencyKey !== deliveryKey) continue
+                if (event.verifiedMessageId !== undefined && event.verifiedMessageId !== message.id) continue
                 try { inbox.remove(message.id) }
                 catch (error) { rt.warn?.('ds-bot: failed delivery %s could not be removed from %s: %s', deliveryKey, sessionId, error) }
               }
@@ -6715,19 +6809,31 @@ export function install(rt) {
           releaseClaimRecord(sessionId, claimRecord)
           return { adopted: false, woken: false }
         }
-        // Continue the interrupted turn using Core's restored message and its original queue position.
-        if (parked.id === deliveryStatus.messageId && Number.isInteger(deliveryStatus.restoredTurnStartSeq)
-          && agent.continueInterrupted?.(deliveryStatus.restoredTurnStartSeq)) {
+        const interrupted = Number.isInteger(deliveryStatus.restoredTurnStartSeq)
+        if (interrupted && parked.id !== deliveryStatus.messageId) throw new Error('Interrupted delivery changed during activation')
+        if (interrupted && typeof agent.continueInterrupted === 'function') {
+          if (!agent.continueInterrupted(deliveryStatus.restoredTurnStartSeq)) throw new Error('Interrupted turn is no longer current')
           return { adopted: true, woken: true }
         }
-        const msg = createUserMessage({ content: parked.content, source: parked.source })
         const caps = dshCapabilities(agent)
         if (caps.idempotency && typeof agent.send === 'function') {
-          agent.send(msg, target, true, { idempotencyKey: key })
+          agent.send(parked, target, true, { idempotencyKey: key })
         } else {
-          agent.inbox?.remove?.(parked.id)
-          if (target === 'next-step' && typeof agent.steer === 'function') agent.steer(msg)
-          else agent.followup(msg)
+          // Hosts without in-place wake append to the queue. Preserve the original
+          // identity and leave other inputs untouched if that would reorder a claim.
+          if (interrupted && (agent.inbox.nextStep.length || agent.inbox.nextTurn.length !== 1)) {
+            throw new Error('Cannot wake the interrupted delivery without reordering pending input')
+          }
+          if (agent.inbox.remove?.(parked.id) !== true) throw new Error('Queued delivery moved before wake')
+          try {
+            if (target === 'next-step' && typeof agent.steer === 'function') agent.steer(parked)
+            else agent.followup(parked)
+          } catch (error) {
+            if (interrupted && agent.status === 'idle' && ![...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(m => m.id === parked.id)) {
+              agent.inbox.prepend(target, parked)
+            }
+            throw error
+          }
         }
         wakeEnqueued = true
         await boundedDispatchStage(

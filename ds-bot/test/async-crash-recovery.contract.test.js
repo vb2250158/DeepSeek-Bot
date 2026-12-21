@@ -919,9 +919,15 @@ async function runWorker() {
       const events = await flushCrashEvents(ctx, home, await ended.promise)
       assert.equal(events.at(-1).type, 'turn/end')
       assert.ok(events.some(event => event.type === 'tool/result'))
-      const yielded = events.at(-1).data.reason.kind === 'yielded'
-        || events.some(event => event.type === 'ds-bot/fallback-tool-yield')
+      assert.ok(!events.some(event => event.type === 'ds-bot/fallback-tool-yield'))
+      const call = events.find(event => event.type === 'tool/call' && event.data.callId === 'call-yield-1')
+      assert.ok(call)
+      const markers = rt.coordDb.toolYieldsForTurn('sess-b7c-bob', call.data.turn)
+      const native = events.at(-1).data.reason.kind === 'yielded'
+      const yielded = native || markers.some(marker => marker.seq === call.seq
+        && marker.callId === call.data.callId && marker.reason === 'waiting_for_approval')
       assert.equal(yielded, scenario === 'B7c')
+      assert.equal(markers.length, !native && scenario === 'B7c' ? 1 : 0)
       process.exit(137)
     }
     const { ctx, rt } = await bootRealWorkerRuntime(home, {
