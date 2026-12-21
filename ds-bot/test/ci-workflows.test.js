@@ -55,7 +55,7 @@ test('source Web builds Core and installs both dependency locks before its tests
     ['Install plugin tools', 'ds-bot', /npm ci/],
     ['Install the phone link build dependencies', 'link', /npm ci/],
     ['Slack fixed callback port regression', 'ds-bot', /--test-isolation=none.*connectors-slack-flow\.test\.js/],
-    ['Current behavior and saved-data regressions', 'ds-bot', /--test-concurrency=4.*@files/],
+    ['Current behavior and saved-data regressions', 'ds-bot', /--test-concurrency=2.*@files/],
     ['Check generated plugin artifacts', 'ds-bot', /build-client\.mjs --check && node scripts\/build-link\.mjs --check/],
     ['Lint', 'ds-bot', /npm run lint/],
     ['Source Host Web smoke', 'ds-bot', /dev\/ci-web-smoke\.mjs/],

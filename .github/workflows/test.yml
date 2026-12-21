@@ -101,7 +101,7 @@ jobs:
           if ($count -le 0 -or $index -lt 0 -or $index -ge $count) { throw 'Invalid test shard' }
           $files = @(for ($i = $index; $i -lt $all.Count; $i += $count) { $all[$i] })
           if ($files.Count -eq 0) { throw 'No main suite test files found' }
-          node --import ./test/harness-resolve.mjs --test --test-concurrency=4 --test-reporter=tap @files
+          node --import ./test/harness-resolve.mjs --test --test-concurrency=2 --test-reporter=tap @files
       - name: Check generated plugin artifacts
         if: ${{ !cancelled() && matrix.shard == 1 && steps.tools.outcome == 'success' }}
         working-directory: ds-bot

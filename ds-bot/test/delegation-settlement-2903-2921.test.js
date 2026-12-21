@@ -979,6 +979,7 @@ describe('#2903 & #2921 delegation settlement and timely delivery wakeup', () =>
   })
 
   it('#2921 real-runtime contract: child completes while parent is busy in a tool call, and post-tool 429 needs_verification unblocks sibling results', async () => {
+    const parentEntered = Promise.withResolvers()
     const parentHold = Promise.withResolvers()
     const { ctx, rt, llmCalls } = await bootRealRuntime('busy-parent-and-needs-verify', {
       bots: {
@@ -1002,7 +1003,7 @@ describe('#2903 & #2921 delegation settlement and timely delivery wakeup', () =>
           return textStream('Chief immediately processed Builder metrics.')
         }
         if (options.sessionId === 'sess-worker') {
-          return textStream('Metrics computed: latency=12ms.')
+          return heldTextStream(parentEntered.promise, 'Metrics computed: latency=12ms.')
         }
         return textStream('ok')
       },
@@ -1016,6 +1017,7 @@ describe('#2903 & #2921 delegation settlement and timely delivery wakeup', () =>
         render: () => [{ type: 'text', text: 'released' }],
       },
       async execute() {
+        parentEntered.resolve()
         await parentHold.promise
         return { ok: true }
       },
@@ -1027,15 +1029,20 @@ describe('#2903 & #2921 delegation settlement and timely delivery wakeup', () =>
       source: { kind: 'user' },
     }))
 
-    // Wait until Builder has ALREADY completed its work while Chief is STILL busy in `hold_parent_busy`!
-    await waitUntil(() => {
-      const works = rt.coordDb.listWorks({ botId: 'worker', kind: 'task', limit: 5 })
-      return works.length === 1 && works[0].status === 'done'
-    })
-    assert.equal(mainAgent.status, 'running', 'Chief is still busy when Builder finishes')
+    // Builder cannot finish before Chief enters the tool. Release both sides
+    // even if the assertion fails so teardown can drain the original turns.
+    try {
+      await waitUntil(() => {
+        const works = rt.coordDb.listWorks({ botId: 'worker', kind: 'task', limit: 5 })
+        return works.length === 1 && works[0].status === 'done'
+      })
+      assert.equal(mainAgent.status, 'running', 'Chief is still busy when Builder finishes')
+    } finally {
+      parentEntered.resolve()
+      parentHold.resolve()
+    }
 
-    // Release Chief -> Chief finishes its turn and MUST wake IMMEDIATELY with Builder's report (no user message)!
-    parentHold.resolve()
+    // Chief must process the report without another user message.
     await waitUntil(
       () => llmCalls.some(
         c => c.sessionId === 'sess-main'
