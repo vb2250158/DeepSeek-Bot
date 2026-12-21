@@ -181,17 +181,19 @@ function trackUnhandledRejections() {
   return rejections
 }
 
+// Watchdogs keep real deadlines even when a test drives the dispatch clock.
+const watchdog = { setTimeout, clearTimeout }
 async function waitWithin(promise, maxMs, label) {
   let timer
   try {
     return await Promise.race([
       promise,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`Timed out after ${maxMs}ms: ${label}`)), maxMs)
+        timer = watchdog.setTimeout(() => reject(new Error(`Timed out after ${maxMs}ms: ${label}`)), maxMs)
       }),
     ])
   } finally {
-    clearTimeout(timer)
+    watchdog.clearTimeout(timer)
   }
 }
 
@@ -2545,7 +2547,7 @@ test('Issue #3759 (P1-2 silent notes after late cold activation): pending SQLite
   assert.deepEqual(unhandled, [])
 })
 
-test('Issue #3759 (R3 F1 Trace A & B + lease/chat guards): overlapping cold dispatchNote and mid-resolve Turn 1 ack never duplicate or re-deliver silent notes', async () => {
+test('Issue #3759 (R3 F1 Trace A & B + lease/chat guards): overlapping cold dispatchNote and mid-resolve Turn 1 ack never duplicate or re-deliver silent notes', async (t) => {
   const unhandled = trackUnhandledRejections()
 
   const runPreStepWaterfall = async (ctx, payload, terminalNext) => {
@@ -2734,24 +2736,35 @@ test('Issue #3759 (R3 F1 Trace A & B + lease/chat guards): overlapping cold disp
       if (sid === 'dm-b') leaseCount += 1
       return origWithLease(sid, fn)
     }
-    h.setResolveWriter(() => sharedActivation)
+    const first = Promise.withResolvers()
+    const second = Promise.withResolvers()
+    let calls = 0
+    h.setResolveWriter(() => {
+      if (++calls === 1) first.resolve()
+      else second.resolve()
+      return sharedActivation
+    })
 
-    // Call 1 (note A) starts at t=0 (deadline t=55ms).
+    // Clock only the dispatch deadlines. Neither SQLite writes nor CI load
+    // can move Call 2 past its deadline before the shared activation resolves.
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const p1 = h.rt.dispatchNote('fg:b', 'Note A', { idempotencyKey: 'trace-a-note-1' })
-    // Call 2 (note B) starts at t=35ms (deadline t=90ms).
-    await delay(35)
+    await waitWithin(first.promise, withIoSlack(400), 'Call 1 must enter cold activation')
+    t.mock.timers.tick(35)
     const p2 = h.rt.dispatchNote('fg:b', 'Note B', { idempotencyKey: 'trace-a-note-2' })
-
-    // Wait for Call 1 to time out (~55ms), while Call 2 is STILL in-budget.
+    await waitWithin(second.promise, withIoSlack(400), 'Call 2 must join cold activation')
+    t.mock.timers.tick(20)
     const res1 = await waitWithin(p1, withIoSlack(400), 'Call 1 must time out at actBudgetMs')
     assert.equal(res1.delivered, false)
     assert.equal(res1.queuedInDb, true)
     assert.equal(h.writerAgent.notes.length, 0)
 
-    // Settle shared activation (~65ms total -> within Call 2's budget, after Call 1's timeout!).
+    // At 55ms only Call 1 has expired. Call 2 still has 35ms left.
     actGate.resolve()
     const res2 = await waitWithin(p2, withIoSlack(400), 'Call 2 must complete within budget')
-    await delay(30)
+    t.mock.timers.reset()
+    await waitUntil(() => h.writerAgent.notes.length >= 2 && h.rt.sessionPoolStats().activeLeases === 0,
+      30, 'late replay must finish and release its lease')
 
     assert.equal(res2.delivered, true)
     assert.equal(res2.queuedInDb, true)
@@ -2781,6 +2794,9 @@ test('Issue #3759 (R3 F1 Trace A & B + lease/chat guards): overlapping cold disp
       return h.writerAgent
     })
 
+    // Keep activation pending and in budget through the first turn's claim
+    // and SQLite acknowledgement, even if pre-step awaits filesystem work.
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const notePromise = h.rt.dispatchNote('fg:b', 'Note 1 consumed during Turn 1', { idempotencyKey: 'trace-b-note-1' })
     await waitWithin(resolveEntered.promise, withIoSlack(400), 'dispatchNote must enter cold resolveAgent')
     assert.equal(h.rt.coordDb.listInbox('fg:b', { unreadOnly: true }).length, 1)
@@ -2799,6 +2815,7 @@ test('Issue #3759 (R3 F1 Trace A & B + lease/chat guards): overlapping cold disp
     // Now dispatchNote's in-budget resolveAgent finishes!
     resolveGate.resolve()
     const noteRes = await waitWithin(notePromise, withIoSlack(400), 'dispatchNote must finish cleanly')
+    t.mock.timers.reset()
     assert.equal(noteRes.delivered, false, 'already-acked note must not be re-appended on direct cold path')
     assert.equal(h.writerAgent.notes.length, 0, 'appendNote must NOT be called after note was already consumed and acked in Turn 1')
 

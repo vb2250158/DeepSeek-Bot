@@ -1719,15 +1719,16 @@ test('PR #3128 R21 P1-1: sibling pending ledger dispatch never suppresses orphan
   }
 })
 
-test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across before-relay, after-success joinRound, and stop cancellation', { timeout: 45000 }, async (t) => {
-  clearFailedSends()
-  t.after(() => clearFailedSends())
+// Dispose each set of live hosts and its file hook before starting the next crash scenario.
+for (const mode of ['before-relay', 'after-success-join', 'stop']) {
+  test(`PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery (${mode})`, { timeout: 45000 }, async (t) => {
+    clearFailedSends()
+    t.after(() => clearFailedSends())
 
-  const copiesOf = (text, needle) => String(text).split(needle).length - 1
-  const allCopies = (events, needle) => events.reduce((n, ev) => n + copiesOf(textOf(ev.data), needle), 0)
-  const roomInputs = events => events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room')
+    const copiesOf = (text, needle) => String(text).split(needle).length - 1
+    const allCopies = (events, needle) => events.reduce((n, ev) => n + copiesOf(textOf(ev.data), needle), 0)
+    const roomInputs = events => events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room')
 
-  for (const mode of ['before-relay', 'after-success-join', 'stop']) {
     const { host, room, agent, round, writer } = await setupActiveGroupForR6(t)
     const book = `group-${room.id}`
     const rid = `im:weixin:${randomUUID()}`
@@ -1800,10 +1801,10 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
       realAppendFile.restore()
     })
 
-    await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maint not entered'))])
+    await withTimeout(enteredMaint.promise, 5000, 'IM maintenance not entered')
     assert.deepEqual((await host.postBot('send', { sessionId: room.id, requestId: rid, text })).body, { ok: true, value: true })
     round.nudge()
-    await Promise.race([atAppend.promise, delay(5000).then(() => assert.fail('IM append not reached'))])
+    await withTimeout(atAppend.promise, 5000, 'IM append not reached')
     releaseAppend.resolve()
     if (mode === 'before-relay') {
       host.holdGate.resolve()
@@ -1811,12 +1812,13 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
       armedLoad = true
       releaseMaint.resolve()
       await maint
-      await Promise.race([atToolLoad.promise, delay(6000).then(() => assert.fail('IM tool/call load gate not reached'))])
+      await withTimeout(atToolLoad.promise, 6000, 'IM tool/call load gate not reached')
     } else {
       await settle(() => writesFailed === 1 && !host.rt.ledger.records(book).some(r => r.rpcId === rid && r.dispatch === 'pending'), 6000)
       releaseMaint.resolve()
       await maint
-      await Promise.race([atWriterDeliver.promise, delay(6000).then(() => assert.fail('IM writer deliver gate not reached'))])
+      // The real session flush runs before delivery. Use the host fixture's I/O budget.
+      await withTimeout(atWriterDeliver.promise, 6000, 'IM writer deliver gate not reached')
       await agent.whenIdle()
       if (mode === 'stop') {
         const stopPromise = host.postBot('stop-room-work', { roomId: room.id })
@@ -1860,8 +1862,8 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
     host.holdGate.resolve()
     await agent.whenIdle()
     await settle(() => !host.rt.roomActive(room.id), 6000)
-  }
-})
+  })
+}
 
 test('PR #3128 R22/R23 P1: shared group_relay anchor never masks laterPosts message and recovery preserves persisted session-reference content across cold restart, same-host opening EIO, completion, and stop', { timeout: 60000 }, async (t) => {
   clearFailedSends()

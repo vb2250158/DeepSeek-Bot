@@ -658,15 +658,17 @@ test('a process identity reads the same whatever timezone the machine is in', (t
 // handler that calls exit). The lock must still go with this process — and only
 // while the file is still this host's.
 const lockModule = new URL('../src/host/home-lock.js', import.meta.url).href
+// The holder must resolve Core's native process-time probe just like the contender.
+// Node children do not inherit the parent's --import.
+const lockChildArgs = ['--import', new URL('./harness-resolve.mjs', import.meta.url).href, '--input-type=module', '-e']
 const runChild = code => new Promise((resolve, reject) => {
-  execFile(process.execPath, ['--input-type=module', '-e', code], (error, stdout, stderr) => {
+  execFile(process.execPath, [...lockChildArgs, code], (error, stdout, stderr) => {
     if (error === null) resolve({ stdout, stderr })
     else reject(Object.assign(error, { stderr }))
   })
 })
 
-// The child claim and the stale-lock probe each pay one process-identity fork; on Windows
-// that fork is a cold-starting PowerShell, so the wait budget must cover it.
+// Allow for process startup and the shell fallback if the native probe is unavailable.
 function awaitOutput(child, stderr, ms = 30_000) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`the child produced no output within ${ms}ms: ${stderr()}`)), ms)
@@ -683,7 +685,7 @@ function awaitOutput(child, stderr, ms = 30_000) {
 // not going to be reused by the very machine the probe runs on during the test.
 test('a live but stalled holder keeps the lock against a real probe, and its death frees it', async (t) => {
   const path = join(tempHome(t), 'state.lock')
-  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+  const child = spawn(process.execPath, [...lockChildArgs, `
     import { homeLock } from ${JSON.stringify(lockModule)}
     const lock = homeLock(${JSON.stringify(path)})
     if (lock.claim() !== undefined) { console.error('the lock was not free'); process.exit(3) }
@@ -722,7 +724,7 @@ test('a live but stalled holder keeps the lock against a real probe, and its dea
 // lock without waiting out the stale window.
 test('a killed holder frees the lock at once, without waiting out the stale window', async (t) => {
   const path = join(tempHome(t), 'state.lock')
-  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+  const child = spawn(process.execPath, [...lockChildArgs, `
     import { homeLock } from ${JSON.stringify(lockModule)}
     const lock = homeLock(${JSON.stringify(path)})
     if (lock.claim() !== undefined) { console.error('the lock was not free'); process.exit(3) }
@@ -913,7 +915,7 @@ test('real 2-process concurrent stale-lock reclaim race never produces two holde
   const rounds = 8
 
   const startRacer = () => {
-    const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    const child = spawn(process.execPath, [...lockChildArgs, `
       import { createInterface } from 'node:readline'
       import { homeLock } from ${JSON.stringify(lockModule)}
       const rl = createInterface({ input: process.stdin })
