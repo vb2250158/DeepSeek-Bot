@@ -900,6 +900,7 @@ test('providersView lists SpaceXSI Plan in addable before sign-in and providerDe
       throw new Error(`Unexpected URL: ${url}`)
     },
   })
+  await f.start()
 
   const before = await f.rt.providersView()
   assert.ok(before.addable.some(item => item.id === 'xai-plan' && item.name === 'SpaceXSI Plan' && item.auth === 'xai-plan'))

@@ -594,20 +594,17 @@ test('bot-code-mode cold-session unarchiving on a Cordis child plugin without ag
   const root = new Context()
   t.after(() => root.fiber.dispose())
 
-  const executors = new Map()
+  const registries = new Map()
   const liveAgents = new Map()
-  const fakeFallbackExec = { kind: 'native-fallback' }
+  const fakeFallbackRegistry = { kind: 'native-fallback' }
 
   class FakeTools extends Service {
     constructor(ctx) {
       super(ctx, 'tools', true)
     }
-    setExecutor() {
-      return () => {}
-    }
-    selectExecutor(key) {
-      if (!executors.has(key)) throw new Error('no executor')
-      return executors.get(key)
+    getAll(key) {
+      if (!registries.has(key)) throw new ToolRegistryUnavailableError()
+      return registries.get(key)
     }
   }
   class FakeSystemPrompt extends Service {
@@ -646,7 +643,7 @@ test('bot-code-mode cold-session unarchiving on a Cordis child plugin without ag
 
   const fakePlugin = {
     apply: () => {},
-    createFallbackExecutor: () => fakeFallbackExec,
+    createFallbackRegistry: () => fakeFallbackRegistry,
   }
   const childFiber = root.plugin({
     name: 'ds-bot-code-mode-scopes',
@@ -669,10 +666,10 @@ test('bot-code-mode cold-session unarchiving on a Cordis child plugin without ag
     if (pluginObj?.name === 'ds-bot-code-mode-fallback') {
       const child = {
         tools: {
-          setExecutor(exec) {
-            executors.set(liveAgent, exec)
+          setRoot(registry) {
+            registries.set(liveAgent, registry)
             return () => {
-              if (executors.get(liveAgent) === exec) executors.delete(liveAgent)
+              if (registries.get(liveAgent) === registry) registries.delete(liveAgent)
             }
           },
         },
@@ -687,7 +684,7 @@ test('bot-code-mode cold-session unarchiving on a Cordis child plugin without ag
   liveAgents.set('live-sess-1', liveAgent)
 
   await root.parallel('workspace/session-unarchiving', { sessionId: 'live-sess-1' })
-  assert.equal(root.get('tools').selectExecutor(liveAgent), fakeFallbackExec)
+  assert.equal(root.get('tools').getAll(liveAgent), fakeFallbackRegistry)
   assert.deepEqual(warnings, [])
 })
 

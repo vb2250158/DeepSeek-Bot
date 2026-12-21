@@ -3475,7 +3475,7 @@ export function install(rt) {
   // some unrelated later wake. Reuses wake()'s durable remove/re-send move (the same one
   // a part switch performs) entirely through the public send/inbox surface; running
   // agents and empty inboxes need nothing. Returns whether a wake was sent.
-  function redriveInbox(agent) {
+  function redriveInbox(agent, { returnedClaimId } = {}) {
     if (agent === undefined || agent === null || agent.status !== 'idle') return false
     if (readOnly() || ctx.fiber?.uid === null) return false
     const agents = ctx.get?.('agents')
@@ -3488,6 +3488,13 @@ export function install(rt) {
     if (switches.has(agent.id) || rt.isHandingOff?.(agent.id) === true) return false
     if ((agent.inbox?.nextStep?.length ?? 0) === 0 && (agent.inbox?.nextTurn?.length ?? 0) === 0) return false
     try {
+      if (returnedClaimId !== undefined) {
+        const pending = agent.inbox.nextTurn
+        if (!pending.some(message => message.id === returnedClaimId)) return false
+        // An explicit Continue may retry a parked claim. Keep the rest of
+        // the queue in place and keep automatic retries bounded on failure.
+        return wakeInboxTail(agent, pending.at(-1), 'next-turn')
+      }
       return wake(agent)
     } catch (error) {
       rt.warn('ds-bot: input kept in %s could not be re-driven: %s', agent.id, error)
@@ -7192,6 +7199,25 @@ export function install(rt) {
 
   const lastFailedInboxWake = new WeakMap()
 
+  function wakeInboxTail(agent, tail, target) {
+    const pending = target === 'next-turn' ? agent.inbox.nextTurn : agent.inbox.nextStep
+    const index = pending.length - 1
+    if (!removeMessageForMove(agent, tail)) return false
+    lastFailedInboxWake.set(agent, tail.id)
+    try {
+      agent.send(tail, target, true)
+      return true
+    } catch (error) {
+      // send checks the agent lifetime before insertion. Restore the original
+      // slot only if the insert did not already take effect.
+      if (!agent.inbox.nextTurn.some(message => message.id === tail.id)
+        && !agent.inbox.nextStep.some(message => message.id === tail.id)) {
+        agent.inbox.splice(target, index, 0, [tail])
+      }
+      throw error
+    }
+  }
+
   function releaseToolHistoryRecovery(agent, end = lastTurnEnd(agent)) {
     if (end === undefined || end.data?.reason?.kind === 'error') return
     clearToolHistoryRecovery(agent.id, { turn: end.data?.turn, respectHandoffTurn: true })
@@ -7218,9 +7244,8 @@ export function install(rt) {
     // at the same position with wake enabled rather than duplicating or reordering it.
     // A failed pre-step can return the same message to the inbox. Waking it again
     // would create another failed turn without ever consuming the input.
-    if (tail === undefined || lastFailedInboxWake.get(agent) === tail.id || !removeMessageForMove(agent, tail)) return
-    lastFailedInboxWake.set(agent, tail.id)
-    agent.send(tail, target, true)
+    if (tail === undefined || lastFailedInboxWake.get(agent) === tail.id) return
+    wakeInboxTail(agent, tail, target)
   }
 
   ctx.effect(() => {

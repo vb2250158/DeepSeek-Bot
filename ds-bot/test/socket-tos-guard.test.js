@@ -143,6 +143,11 @@ test('plugin import preserves the socket prototype and activation owns the macOS
   assert.equal(Socket.prototype.setTypeOfService, native)
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-tos-'))
   const ctx = fakeContext()
+  // Cordis leaves the code-mode child inactive without its required services.
+  ctx.plugin = async definition => {
+    if (definition.inject.some(name => ctx.get(name) === undefined)) return
+    await definition.apply(ctx)
+  }
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   try {
     await plugin.apply(ctx, { home })

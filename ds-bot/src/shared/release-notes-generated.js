@@ -35,6 +35,26 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.4.15-rabi.3",
+    "date": "2026-12-22",
+    "notes": {
+      "zh": {
+        "items": [
+          "继续处理队列中的原消息，保留消息编号和顺序。",
+          "修复部分设置图标不显示的问题。"
+        ],
+        "intro": "修复模型启动失败后，第一次点「继续」没有反应的问题。"
+      },
+      "en": {
+        "items": [
+          "Queued messages keep their IDs and their order.",
+          "Settings icons display correctly in both plugin slot layouts."
+        ],
+        "intro": "Continue now wakes a queued message on the first click after a model startup failure."
+      }
+    }
+  },
+  {
     "version": "0.4.15-rabi.2",
     "date": "2026-12-21",
     "notes": {

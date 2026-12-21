@@ -1308,8 +1308,20 @@ test('markdown-image serves workspace images and blocks traversal, unowned sessi
   const symlinkEscape = await call('markdown-image', { sessionId, path: relative(workDir, escapeLink) })
   assert.deepEqual([symlinkEscape.ok, symlinkEscape.error.code], [false, 'bot/forbidden'])
 
-  const brokenOutsideLink = linkImage(join(outsideDir, 'missing', 'secret.png'), join(workDir, 'charts', 'dangling-outside.png'))
-  const brokenTraversal = await call('markdown-image', { sessionId, path: relative(workDir, brokenOutsideLink) })
+  // A dangling leaf is unreadable. Request the link itself even when linkImage
+  // had to create a Windows junction and returned a path below it.
+  const missingDir = join(outsideDir, 'missing')
+  const danglingLeaf = join(workDir, 'charts', 'dangling-outside.png')
+  linkImage(join(missingDir, 'secret.png'), danglingLeaf)
+  const brokenLeaf = await call('markdown-image', { sessionId, path: relative(workDir, danglingLeaf) })
+  assert.deepEqual([brokenLeaf.ok, brokenLeaf.error.code], [false, 'bot/not-found'])
+
+  // An intermediate link is forbidden before the reader looks for its child.
+  const danglingDir = join(workDir, 'charts', 'dangling-dir')
+  symlinkSync(missingDir, danglingDir, process.platform === 'win32' ? 'junction' : 'dir')
+  assert.equal(lstatSync(danglingDir).isSymbolicLink(), true)
+  assert.equal(existsSync(danglingDir), false)
+  const brokenTraversal = await call('markdown-image', { sessionId, path: relative(workDir, join(danglingDir, 'secret.png')) })
   assert.deepEqual([brokenTraversal.ok, brokenTraversal.error.code], [false, 'bot/forbidden'])
 
   const traversal = await call('markdown-image', { sessionId, path: '../outside.png' })

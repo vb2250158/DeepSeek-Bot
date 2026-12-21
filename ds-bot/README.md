@@ -152,6 +152,10 @@ Switch providers in **Settings → Tools → Web search** or set `fetchProvider:
 - **Storage & encryption**: `<DSH_HOME>/bot/secrets.json` (mode `0600`, atomic write). Optional passphrase encryption (scrypt + AES-256-GCM) in **Settings → Tools → Secrets**, unlockable unattended via `DS_BOT_SECRETS_PASSPHRASE` or `DS_BOT_SECRETS_PASSPHRASE_FILE`.
 - **External providers**: optional 1Password CLI (`op://`) resolution via `src/host/secret-providers/`.
 
+## Resuming a queued message
+
+When DSH returns input to the queue after a failed pre-step, **Continue** wakes the original input without creating a replacement. The Bot retries automatically at most once for the same queue tail. A failed manual wake leaves the queue available for another attempt.
+
 ## Data and backups
 
 Team data lives in `config.home` (default `$DSH_HOME/bot`, i.e. `~/.dsh/bot/` on macOS/Linux, `%USERPROFILE%\.dsh\bot\` on Windows). Full file-by-file inventory lives in `src/host/storage-manifest.js` and [docs/self-maintenance.md](../docs/self-maintenance.md). Key files in `bot/`:

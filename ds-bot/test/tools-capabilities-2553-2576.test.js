@@ -974,8 +974,10 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
       await provideWorkingDirectoryFixture(ctx)
 
       const events = []
+      const provider = 'local-acp-fake'
       const agent = {
         id: 'ptc-bot',
+        options: { provider },
         session: {
           id: 'ptc-bot',
           header: { cwd: process.cwd() },
@@ -1108,7 +1110,7 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
       }
       const userMsg = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'please call-tool now' }], source: { kind: 'user' } }
       const first = await collect(adapter.stream({
-        provider: 'local-acp-fake',
+        provider,
         model: 'default',
         sessionId: 'ptc-bot',
         messages: [userMsg],
@@ -1140,7 +1142,7 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
         source: { kind: 'tool', callId: first.calls[0].id },
       }
       const second = await collect(adapter.stream({
-        provider: 'local-acp-fake',
+        provider,
         model: 'default',
         sessionId: 'ptc-bot',
         messages: [userMsg, toolResultMsg],

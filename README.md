@@ -360,6 +360,8 @@ Bots use your own model quota, and they read and write files and run commands wh
 
 ## Recovering interrupted Bot conversations
 
+When the model fails to start and DSH returns a message to the queue, click **Continue** after correcting the problem. The first click wakes the original message. Any later messages stay in order.
+
 DS Bot resumes an interrupted delivery with its original message ID. If the host cannot wake it in place and another input is waiting, DS Bot keeps the queue intact for review. Background dispatch waits for the current reply to finish before delivering the work that reply resumed. Other incoming messages can still guide the active turn.
 
 ## Rabi Assistant chat

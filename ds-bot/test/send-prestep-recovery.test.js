@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import {
   createRealDshWebHost,
   readAllHistoryEvents,
@@ -11,6 +11,15 @@ import {
 } from './web-dm-send-durability-helpers.js'
 
 const MODEL_SWITCH_MSG = 'Cannot switch to small/mini: context compaction failed: target window too small.'
+
+// RC.4 automatically returns unopened claims to nextTurn on a pre-step error.
+// These cases exercise recovery after a claim was actually lost. Do not discard other queued input.
+const lostClaimError = ({ agent }, ...args) => {
+  assert.equal(agent.inbox.nextTurn.length, 0)
+  assert.equal(agent.inbox.nextStep.length, 0)
+  agent.inbox.clear()
+  return new LlmError(...args)
+}
 
 const chiefOf = async (host) => {
   const state = await host.postBot('state', {})
@@ -38,7 +47,7 @@ test('pre-step MODEL_SWITCH_COMPACTION_FAILED returns bot/error with turn detail
     if (matched !== undefined) {
       const mode = failMode.get(matched.source.rpcId)
       if (mode === 'async') await delay(40)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -74,6 +83,99 @@ test('pre-step MODEL_SWITCH_COMPACTION_FAILED returns bot/error with turn detail
   assert.match(syncRes.body.error.message, /Cannot switch to small\/mini/)
 })
 
+test('resumeBot wakes a claim returned by DSH on the first manual resume without reissuing the original prompt', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const chief = await chiefOf(host)
+  const requestId = `req-returned-${randomUUID()}`
+  const text = `RETAINED-ONCE-${randomUUID()}`
+  const request = { sessionId: chief.id, requestId, text }
+  let failing = true
+  const attempts = []
+  const off = host.root.on('agent/pre-step', (payload, next) => {
+    const message = payload.messages.find(msg => msg.source?.rpcId === requestId)
+    if (message) {
+      attempts.push(message.id)
+      if (failing) throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+    }
+    return next()
+  })
+  t.after(off)
+
+  const sent = await host.postBot('send', request)
+  assert.deepEqual(sent.body, { ok: true, value: true })
+  await waitAgentIdle(host, chief.sessionId)
+  const agent = await host.rt.resolveAgent(chief.sessionId)
+  const [parked] = agent.inbox.nextTurn
+  assert.equal(agent.inbox.nextTurn.length, 1)
+  assert.equal(parked.source.rpcId, requestId)
+  assert.deepEqual(attempts, [parked.id, parked.id], 'only one automatic wake of a failed claim')
+  const delivered = async () => (await readAllHistoryEvents(host, chief.sessionId))
+    .filter(event => event.type === 'user/message' && textOf(event.data) === text)
+  assert.equal((await delivered()).length, 0)
+
+  failing = false
+  const resumed = await host.postBot('resume', { botId: chief.id })
+  assert.deepEqual(resumed.body, { ok: true, value: true })
+  await waitAgentIdle(host, chief.sessionId)
+  assert.deepEqual(attempts, [parked.id, parked.id, parked.id], 'first manual resume must wake the original message')
+  assert.equal(agent.inbox.nextTurn.length, 0)
+  const messages = await delivered()
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0].data.source.rpcId, requestId)
+
+  const duplicate = await host.postBot('send', request)
+  assert.deepEqual(duplicate.body, { ok: true, value: true })
+  await waitAgentIdle(host, chief.sessionId)
+  assert.equal((await delivered()).length, 1)
+})
+
+test('manual resume keeps a later message in order when the first wake fails before insertion', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const chief = await chiefOf(host)
+  const rpcId = randomUUID()
+  const laterRpcId = randomUUID()
+  const seen = []
+  let fail = true
+  t.after(host.root.on('agent/pre-step', (payload, next) => {
+    if (payload.messages.some(message => [rpcId, laterRpcId].includes(message.source?.rpcId))) {
+      seen.push(payload.messages.map(message => message.id))
+      if (fail) throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+    }
+    return next()
+  }))
+  const sent = await host.postBot('send', { sessionId: chief.id, requestId: rpcId, text: 'original' })
+  assert.deepEqual(sent.body, { ok: true, value: true })
+  await waitAgentIdle(host, chief.sessionId)
+  const agent = await host.rt.resolveAgent(chief.sessionId)
+  const [original] = agent.inbox.nextTurn
+  const later = createUserMessage({
+    content: [{ type: 'text', text: 'later' }],
+    source: { kind: 'user', rpcId: laterRpcId },
+  })
+  agent.send(later, 'next-turn', false)
+  const send = agent.send
+  try {
+    agent.send = () => { throw new Error('test wake failure before insertion') }
+    await assert.rejects(
+      () => host.rt.resumeBot(host.rt.botOf(chief.id), { sessionId: chief.sessionId }),
+      /Could not resume the queued message/,
+    )
+    assert.deepEqual(agent.inbox.nextTurn, [original, later])
+  } finally {
+    agent.send = send
+  }
+  assert.deepEqual(seen, [[original.id], [original.id]])
+  fail = false
+  const resumed = await host.postBot('resume', { botId: chief.id })
+  assert.deepEqual(resumed.body, { ok: true, value: true })
+  await waitAgentIdle(host, chief.sessionId)
+  assert.deepEqual(seen.slice(2).flat(), [original.id, later.id])
+  const messages = (await readAllHistoryEvents(host, chief.sessionId))
+    .filter(event => event.type === 'user/message' && [rpcId, later.source.rpcId].includes(event.data.source?.rpcId))
+  assert.deepEqual(messages.map(event => event.data.source.rpcId), [rpcId, later.source.rpcId])
+  assert.equal(agent.inbox.nextTurn.length, 0)
+})
+
 test('retrying a burned requestId mints a fresh DSH prompt id on live and cold sessions and stays idempotent', async (t) => {
   const host1 = await createRealDshWebHost(t)
   const chief1 = await chiefOf(host1)
@@ -82,7 +184,7 @@ test('retrying a burned requestId mints a fresh DSH prompt id on live and cold s
   const off = host1.root.on('agent/pre-step', async (payload, next) => {
     if (payload.messages?.some(msg => burnedIds.has(msg?.source?.rpcId))) {
       await delay(30)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -178,7 +280,7 @@ test('resumeBot re-delivers a lost pre-step user message and never double-sends 
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (failPreStep && payload.messages?.some(msg => msg?.source?.kind === 'user')) {
       await delay(30)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -384,7 +486,7 @@ test('reissued burned send that then fails without turnError returns the caller 
     if (!payload.messages?.some(msg => msg?.source?.kind === 'user')) return next()
     if (phase === 'burn') {
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     if (phase === 'abort') {
       phase = 'done'
@@ -421,7 +523,7 @@ test('pre-step 401 without a code returns bot/error AUTH instead of bot/unavaila
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (payload.messages?.some(msg => msg?.source?.rpcId === reqId)) {
       await delay(20)
-      throw new LlmError('provider rejected the request', 'UNKNOWN', { status: 401 })
+      throw lostClaimError(payload, 'provider rejected the request', 'UNKNOWN', { status: 401 })
     }
     return next()
   })
@@ -451,7 +553,7 @@ test('dismiss-blocked drops lostUserPrompts so resume does not resend the abando
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (payload.messages?.some(msg => msg?.source?.kind === 'user' && textOf(msg).includes(abandoned))) {
       await delay(20)
-      throw new LlmError('quota exhausted', 'QUOTA')
+      throw lostClaimError(payload, 'quota exhausted', 'QUOTA')
     }
     return next()
   })
@@ -490,7 +592,7 @@ test('resumeBot does not send a prompt dismissed while capabilities are loading'
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (payload.messages?.some(msg => msg?.source?.kind === 'user' && textOf(msg).includes(abandoned))) {
       await delay(20)
-      throw new LlmError('quota exhausted', 'QUOTA')
+      throw lostClaimError(payload, 'quota exhausted', 'QUOTA')
     }
     return next()
   })
@@ -536,7 +638,7 @@ test('sendUser and resumeBot do not both deliver one burned prompt', async (t) =
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (failUserPreStep && payload.messages?.some(msg => msg?.source?.kind === 'user')) {
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -586,7 +688,7 @@ test('concurrent retries of the same burned private-chat requestId reissue once'
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (failUserPreStep && payload.messages?.some(msg => msg?.source?.kind === 'user')) {
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -650,7 +752,7 @@ test('resumeBot send-confirmed walks reissuedRpcIds back to the original request
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (failUserPreStep && payload.messages?.some(msg => msg?.source?.kind === 'user')) {
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -693,7 +795,7 @@ test('resumeBot does not broadcast send-confirmed when the retried prompt fails 
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (payload.messages?.some(msg => msg?.source?.kind === 'user')) {
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -736,7 +838,7 @@ test('overlapping resumeBot keeps a lost prompt on the recovery lock and does no
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (failUserPreStep && payload.messages?.some(msg => msg?.source?.kind === 'user')) {
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -798,7 +900,7 @@ test('resumeBot replays every claimed lost user message and ignores its own user
         list.push({ rpcId: secondId, content: [{ type: 'text', text: secondText }] })
       }
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -833,7 +935,7 @@ test('resumeBot does not send a lost prompt dismissed while isAdmittedForSend is
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (payload.messages?.some(msg => msg?.source?.kind === 'user' && textOf(msg).includes(abandoned))) {
       await delay(20)
-      throw new LlmError('quota exhausted', 'QUOTA')
+      throw lostClaimError(payload, 'quota exhausted', 'QUOTA')
     }
     return next()
   })
@@ -882,7 +984,7 @@ test('im:, api:, handoff, and principal user prompts do not enter lostUserPrompt
   let failPreStep = true
   const off = host.root.on('agent/pre-step', async (payload, next) => {
     if (failPreStep && payload.messages?.some(msg => msg?.source?.kind === 'user')) {
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -948,7 +1050,7 @@ test('resumeBot batch replay records partial progress and only restores unsent t
         list.push({ rpcId: secondId, content: [{ type: 'text', text: secondText }] })
       }
       await delay(20)
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })
@@ -1012,7 +1114,7 @@ test('resumeBot waitForUserMessagePersisted returns immediately on synchronous p
 
   const off = host.root.on('agent/pre-step', (payload, next) => {
     if (payload.messages?.some(msg => msg?.source?.kind === 'user')) {
-      throw new LlmError(MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
+      throw lostClaimError(payload, MODEL_SWITCH_MSG, 'MODEL_SWITCH_COMPACTION_FAILED')
     }
     return next()
   })

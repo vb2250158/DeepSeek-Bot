@@ -51754,7 +51754,7 @@ body .bt-bubble [class*="_markdown"]{color:inherit;font-size:inherit;line-height
 .bt-bubble [class*="_markdown"] :not(pre)>code{line-height:1;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 [data-chat-flow] [class*="_bubble"] :is(img,video){max-width:100%;height:auto}
 [class*="_centerCol"]{transition:margin-right ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}}
-.bt-settings-icon>[data-slot="settings.section.icon"]>svg,.bt-settings-icon>[data-slot="settings.section.icon"]>[data-slot-item]>svg{display:block}
+.bt-settings-icon>[data-slot="settings.section.icon"]>svg,.bt-settings-icon>[data-slot="settings.section.icon"]>[data-slot-item]>svg{display:block!important}
 .bt-dsh-section>[data-slot]>:not([data-slot-item])>h2:first-child,.bt-dsh-section>[data-slot]>[data-slot-item]>*>h2:first-child,.bt-dsh-section>[data-slot]>:not([data-slot-item])>:first-child>h2:first-child,.bt-dsh-section>[data-slot]>[data-slot-item]>*>:first-child>h2:first-child{display:none}
 .bt-dsh-item>[data-slot]>:not([data-slot-item]),.bt-dsh-item>[data-slot]>[data-slot-item]>*{padding-left:16px;padding-right:16px;border-bottom-width:0}
 .bt-dsh-item>[data-slot]>.bt-set-row,.bt-dsh-item>[data-slot]>[data-slot-item]>.bt-set-row{padding:12px 16px}
@@ -51942,8 +51942,7 @@ div:has(> nav [class*="_marks"]){display:none!important}
 [data-chat-flow-kind=user] [class*="_actions"] button{width:24px;height:24px;border-radius:6px;color:var(--bt-ink-2)}
 [data-chat-flow-kind=user] [class*="_actions"] button:hover{background:var(--bt-hover);color:var(--bt-ink)}
 [data-chat-flow-kind=user] [class*="_actions"] svg{width:15px;height:15px}
-[data-chat-flow-kind=assistant-step]+[data-step-process]:has(.bt-q-inline){margin-top:0!important}
-[data-chat-flow-kind=question-reply]:has(.bt-q-inline),[data-chat-group-key]:has([data-chat-flow-kind=question-reply] .bt-q-inline),[data-chat-group-key]:has(.bt-q-gone){margin-top:0!important}
+[data-chat-flow-kind=assistant-step]+[data-step-process]:has(.bt-q-inline),[data-chat-flow-kind=question-reply]:has(.bt-q-inline),[data-chat-group-key]:has([data-chat-flow-kind=question-reply] .bt-q-inline),[data-chat-group-key]:has(.bt-q-gone){margin-top:0!important}
 [data-chat-flow] .bt-tail{order:9999}
 @media (max-width:640px){
 [data-chat-flow] [class*="_bubble"]{max-width:100%;overflow-wrap:anywhere;word-break:break-word}
@@ -110500,6 +110499,26 @@ var RELEASE_NOTES = [
           "Added a Start page entry in Bot details and empty sidebar section cleanup"
         ],
         "intro": "Feishu file sending, smoother scrolling, mobile new chats, and key stability fixes."
+      }
+    }
+  },
+  {
+    "version": "0.4.15-rabi.3",
+    "date": "2026-12-22",
+    "notes": {
+      "zh": {
+        "items": [
+          "继续处理队列中的原消息，保留消息编号和顺序。",
+          "修复部分设置图标不显示的问题。"
+        ],
+        "intro": "修复模型启动失败后，第一次点「继续」没有反应的问题。"
+      },
+      "en": {
+        "items": [
+          "Queued messages keep their IDs and their order.",
+          "Settings icons display correctly in both plugin slot layouts."
+        ],
+        "intro": "Continue now wakes a queued message on the first click after a model startup failure."
       }
     }
   },

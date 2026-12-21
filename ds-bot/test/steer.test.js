@@ -6,8 +6,8 @@ import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-
 import { ShellEnvRegistry } from '@deepseek-ai/dsh-shell-env'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as toolBash from '@deepseek-ai/dsh-tool-bash'
@@ -702,16 +702,22 @@ test('setPrefs validates backgroundAfterSec bounds and integer requirement', asy
   await stop()
 })
 
+async function mountShellToolDependencies(ctx) {
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjections)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(nativeToolRegistry)
+  assert.ok(ctx.get('tools'), 'shell tools require an active tool runtime')
+}
+
 // Real-contract harness: mounts DSH's actual LocalJobRegistry + dsh-tool-jobs +
 // dsh-tool-bash so we exercise real waitOnJob, job/registered lifecycle,
 // job_output, tool-jobs completion delivery, approveEscalation, and AbortSignal
 // handling instead of mocking bash's internal behavior.
 async function startRealBash({ approveDelayMs = 0, maxConcurrentJobsPerOwner = 10, delayJobsPlugin = false, wireToolsChange = false, redactSecrets, shellPlugin = toolBash, toolName = 'bash', agentScoped = false, presetParent = false, beforeShadow, vaultHome, approve = () => 'allowed-once' } = {}) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(nativeToolRegistry)
+  await mountShellToolDependencies(ctx)
   const agents = new Map()
   ctx.provide('agents', agents)
   const spawned = []
@@ -1713,10 +1719,7 @@ test('createRuntime with pre-existing live agent: steerShellExecute defers until
   }))
 
   ctx = new Context()
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(nativeToolRegistry)
+  await mountShellToolDependencies(ctx)
   await ctx.plugin(LocalJobRegistry, { pumpPollMs: 10 })
 
   const spawned = []

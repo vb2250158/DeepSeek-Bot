@@ -25,6 +25,7 @@ function makeStatefulReact() {
   const slotsByPath = new Map()
   let active = null
   let pendingEffects = []
+  const mountedEffects = new Set()
   const slot = () => {
     const idx = active.cursor++
     return { map: active.slots, idx }
@@ -64,6 +65,7 @@ function makeStatefulReact() {
       const prev = map.get(idx)
       const changed = !prev || !deps || !prev.deps || prev.deps.length !== deps.length || prev.deps.some((d, i) => !Object.is(d, deps[i]))
       if (changed) {
+        mountedEffects.delete(prev)
         const record = { deps, cleanup: prev?.cleanup }
         map.set(idx, record)
         pendingEffects.push({ record, fn })
@@ -100,10 +102,16 @@ function makeStatefulReact() {
     for (const item of queue) {
       item.record.cleanup?.()
       item.record.cleanup = item.fn() || undefined
+      if (item.record.cleanup) mountedEffects.add(item.record)
     }
     return tree
   }
-  return { React, render }
+  const unmount = () => {
+    for (const effect of mountedEffects) effect.cleanup()
+    mountedEffects.clear()
+    slotsByPath.clear()
+  }
+  return { React, render, unmount }
 }
 
 function findAll(node, pred, out = []) {
@@ -525,6 +533,8 @@ test('SettingsDialog scrolls to exact data-setting anchor, expands collapsed sec
   assert.equal(filterInput().props.value, '', 'picking shortcut hit resets ShortcutsPage local filter')
   assert.ok(focusedAttrs.some(entry => entry.top === 460), 'shortcut:terminal anchor received data-search-focus highlight')
   } finally {
+    // Stop Overview's schedule polling before restoring the DOM globals.
+    harness.unmount()
     if (hadDocument) globalThis.document = prevDocument
     else delete globalThis.document
     if (hadWindow) globalThis.window = prevWindow

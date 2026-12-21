@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
-import { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import * as PiAiPlugin from '@deepseek-ai/dsh-llm-pi-ai'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { createRuntime } from '../index.js'
@@ -378,36 +378,40 @@ test('model switch through real BasicCompactionEngine succeeds after boot repair
       { id: 'qwen4-max-preview', contextWindow: 1_000_000, maxTokens: 393_216 },
     ],
   }
+  const priced = new WeakMap()
   const makeEngine = async (profile) => {
     const root = new Context()
+    t.after(() => root.fiber.dispose())
+    await mountAgentLoopTestDependencies(root)
     root.provide('tokenMeter', {
-      measure: () => ({ totalTokens: 100, nodes: [] }),
+      measure(session, header) {
+        priced.set(session, header.config)
+        return { totalTokens: 100, nodes: [] }
+      },
       estimateMessage: message => TokenMeter.prototype.estimateMessage(message),
     })
-    root.provide('sessions', { flush: async () => {} })
-    await root.plugin(LlmRuntime)
     await root.plugin(PiAiPlugin, { providers: { gw: profile } })
     await root.plugin(BasicCompactionEngine)
-    await new Promise(resolve => root.inject(['llm', 'compaction'], resolve))
-    t.after(() => root.fiber.dispose())
+    assert.ok(root.get('compaction'), 'the model switch requires the real compaction engine')
     return root
   }
-  const switchTo = (root, model) => root.waterfall(
-    'agent/request',
-    {
-      agent: {
-        options: { provider: 'deepseek', model: 'v4' },
-        session: {
-          id: 'switch-budget-e2e',
-          seq: 0,
-          surface: { nodes: [], replaceGeneration: 0 },
-          requestHeader: () => ({ config: { provider: 'deepseek', model: 'v4' } }),
-        },
-      },
+  const switchTo = async (root, model) => {
+    const session = {
+      id: 'switch-budget-e2e',
+      seq: 0,
+      surface: { nodes: [], replaceGeneration: 0 },
+      requestHeader: () => ({ config: { provider: 'deepseek', model: 'v4' } }),
+    }
+    // The pre-step hook prices the selected route before admitting the input.
+    const decision = await root.waterfall('agent/pre-step', {
+      agent: { options: { provider: 'deepseek', model: 'v4' }, session },
       signal: new AbortController().signal,
-    },
-    () => ({ provider: 'gw', model }),
-  )
+      messages: [],
+      modelSelection: { provider: 'gw', model },
+    }, async () => ({ kind: 'enter', messages: [] }))
+    assert.equal(decision.kind, 'enter')
+    return priced.get(session)
+  }
 
   const broken = await makeEngine(dirtyProfile)
   for (const model of ['k3.1-pro', 'MiniMax-M2.7']) {

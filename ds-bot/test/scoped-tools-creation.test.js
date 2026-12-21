@@ -1641,10 +1641,21 @@ test('real DSH ToolsService: a tools/change burst masks a turned-off connector a
   assert.equal(root.tools.getAll(agentA).filter(schema => notion(schema.name)).length, 20, 'Bot a gets every tool back')
 })
 
+// RC.4 snapshots provider declarations before system-prompt/assemble. Exercise the
+// request filter and the execution guard on those same declarations.
+function attachConnectorPolicy(root, host) {
+  attachHostBuiltinFilters(root, host)
+  root.on('llm/stream', host.ctx.listeners.get('llm/stream').find(listener => listener.name === 'plainConnectorSchemas'))
+  for (const guard of host.ctx.guards) root.tools.guard(guard)
+}
+
 test('a prompt assembled during nested tools/change excludes the second Bot’s disabled connector', async (t) => {
   const root = new Context()
   await mountAgentLoopTestDependencies(root)
-  const host = start(TEAM, { systemPrompt: root.systemPrompt })
+  const host = start({
+    ...TEAM,
+    bots: { ...TEAM.bots, c: { ...TEAM.bots.b, id: 'c', name: 'Editor', sessionId: 'c' } },
+  }, { systemPrompt: root.systemPrompt })
   t.after(async () => {
     await root.fiber.dispose()
     await host.stop()
@@ -1652,21 +1663,28 @@ test('a prompt assembled during nested tools/change excludes the second Bot’s 
   await host.call('state', {})
   delete host.ctx.tools.schemas
   host.ctx.tools.getAll = scope => root.tools.getAll(scope)
-  rt.connectorOffFor = () => ['mcp__notion__']
+  rt.connectorOffFor = botId => botId === 'c' ? [] : ['mcp__notion__']
   root.on('tools/change', () => {
     for (const fn of host.ctx.listeners.get('tools/change') ?? []) fn()
   })
+  const requests = new Map()
   class Adapter extends LlmAdapter {
     async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100_000 } } }
+    async *stream(options) {
+      requests.set(options.sessionId, options)
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
   }
   root.llm.registerAdapter(['nested-mask-test'], new Adapter())
   await mountAgentLoopTestHarness(root)
-  attachHostBuiltinFilters(root, host)
+  attachConnectorPolicy(root, host)
   const created = host.ctx.listeners.get('agent/created').find(listener => String(listener).includes('hideBotUnusedTools(agent)'))
   const agentA = await root.agentLoop.create(SessionId('a'), { provider: 'nested-mask-test', model: 'test' })
   await created({ agent: agentA })
   const agentB = await root.agentLoop.create(SessionId('b'), { provider: 'nested-mask-test', model: 'test' })
   await created({ agent: agentB })
+  const agentC = await root.agentLoop.create(SessionId('c'), { provider: 'nested-mask-test', model: 'test' })
+  await created({ agent: agentC })
   await new Promise(resolve => setImmediate(resolve))
 
   const name = 'mcp__notion__search'
@@ -1675,7 +1693,7 @@ test('a prompt assembled during nested tools/change excludes the second Bot’s 
   const stopListening = root.on('tools/change', () => {
     // The first Bot's restrict() emits synchronously before the second is masked.
     if (pending === undefined && !seesConnector(agentA) && seesConnector(agentB)) {
-      pending = root.systemPrompt.assemble({ agent: agentB, scope: agentB })
+      pending = Promise.all([agentB, agentC].map(agent => root.systemPrompt.assemble({ agent, scope: agent })))
     }
   })
   root.tools.register({
@@ -1688,8 +1706,20 @@ test('a prompt assembled during nested tools/change excludes the second Bot’s 
   stopListening()
   assert.ok(pending, 'assembled while only the first Bot had its new scope restriction')
   assert.equal(seesConnector(agentB), false, 'register finishes masking the second Bot')
-  const assembled = await pending
-  assert.deepEqual(assembled.tools.filter(tool => tool.name === name).map(tool => tool.name), [],
+  const [disabled, enabled] = await pending
+  const send = async (agent, { tools }) => {
+    assert.ok(tools.some(tool => tool.name === name), 'the nested snapshot still contains the newly registered tool')
+    await Array.fromAsync(root.llm.stream({
+      provider: 'nested-mask-test', model: 'test', sessionId: agent.id, tools, messages: [],
+    }))
+  }
+  await Promise.all([send(agentB, disabled), send(agentC, enabled)])
+  const requestB = requests.get(agentB.id)
+  assert.ok(requestB.tools.some(tool => tool.name === 'list_bots'))
+  assert.ok(requests.get(agentC.id).tools.some(tool => tool.name === name), 'the enabled Bot keeps the same connector')
+  assert.match(root.tools.checkGuards({ agent: agentB, name, arguments: {} }).reason, /connector is switched off/)
+  assert.equal(root.tools.checkGuards({ agent: agentC, name, arguments: {} }), undefined)
+  assert.deepEqual(requestB.tools.filter(tool => tool.name === name).map(tool => tool.name), [],
     'the second Bot’s prompt must exclude its disabled connector during nested tools/change')
 })
 
@@ -1716,6 +1746,7 @@ test('an attached MCP capability sharing a disabled custom connector prefix does
     bots: { ...TEAM.bots, b: { ...TEAM.bots.b, capabilities: ['shared'] } },
     capabilities: { items: { shared: { name: 'shared', kind: 'mcp', transport: 'stdio', command: 'test', approved: true } } },
   }, { systemPrompt: root.systemPrompt, loader })
+  host.ctx.plugin = root.plugin.bind(root)
   t.after(async () => {
     await root.fiber.dispose()
     await host.stop()
@@ -1733,8 +1764,7 @@ test('an attached MCP capability sharing a disabled custom connector prefix does
   }
   root.llm.registerAdapter(['connector-collision-test'], new Adapter())
   await mountAgentLoopTestHarness(root)
-  attachHostBuiltinFilters(root, host)
-  root.on('llm/stream', host.ctx.listeners.get('llm/stream').find(listener => listener.name === 'plainConnectorSchemas'))
+  attachConnectorPolicy(root, host)
   const agent = await root.agentLoop.create(SessionId('b'), { provider: 'connector-collision-test', model: 'test' })
   await host.ctx.listeners.get('agent/created').find(listener => listener.name === 'prepareCapabilities')({ agent })
   assert.ok(root.tools.getAll(agent).some(tool => tool.name === name))
@@ -1745,11 +1775,17 @@ test('an attached MCP capability sharing a disabled custom connector prefix does
   assert.ok(root.tools.getAll(agent).some(tool => tool.name === name), 'the capability stays registered while disabled')
   const context = { agent, scope: agent }
   const assemble = () => root.systemPrompt.assemble(context)
-  assert.equal((await assemble()).tools.some(tool => tool.name === name), false)
+  assert.ok((await assemble()).tools.some(tool => tool.name === name), 'the native provider retains the scoped capability')
+  assert.match(root.tools.checkGuards({ agent, name, arguments: {} }).reason, /connector is switched off/)
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Hello' }] }))
   await agent.whenIdle()
   assert.ok(offered?.includes('list_bots'), 'the turn reaches the model with its usual tools')
   assert.equal(offered.includes(name), false, 'the model does not receive the denied schema')
   await host.call('connector-set', { id: 'shared', offFor: [] })
   assert.ok((await assemble()).tools.some(tool => tool.name === name), 'switching on restores the capability tool')
+  assert.equal(root.tools.checkGuards({ agent, name, arguments: {} }), undefined)
+  offered = undefined
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Search' }] }))
+  await agent.whenIdle()
+  assert.ok(offered?.includes(name), 'switching on restores the capability in the model request')
 })

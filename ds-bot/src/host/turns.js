@@ -2727,10 +2727,19 @@ export function install(rt) {
           if (!stillHeld()) return
           const agent = await rt.resolveAgent(currentId)
           if (!stillHeld()) return
+          // A failed pre-step can return the claimed messages to next-turn. They
+          // are already admitted, but the driver stopped. Wake the batch once
+          // before any asynchronous admission checks can see it being consumed.
+          const queued = new Set(agent.inbox?.nextTurn?.map(message => message.id))
+          const returned = lost.find(item => item.messageId !== undefined && queued.has(item.messageId))
+          if (returned !== undefined && !rt.redriveInbox(agent, { returnedClaimId: returned.messageId })) {
+            throw new Error('Could not resume the queued message. Try again when the Bot is idle.')
+          }
           const reissued = []
           for (; nextIndex < lost.length; nextIndex += 1) {
             if (!stillHeld()) break
             const item = lost[nextIndex]
+            if (item.messageId !== undefined && queued.has(item.messageId)) continue
             if (typeof item.rpcId === 'string' && item.rpcId !== '') {
               const admitted = await rt.isAdmittedForSend?.({ ref: bot, sessionId: currentId, requestId: item.rpcId, callerSupplied: true })
               if (!stillHeld()) break
@@ -2834,6 +2843,7 @@ export function install(rt) {
       const list = entry.claimedUser ??= []
       if (rpcId === undefined || !list.some(item => item.rpcId === rpcId)) {
         list.push({
+          messageId: message.id,
           rpcId,
           content: message.content.map(block => (block !== null && typeof block === 'object' ? { ...block } : block)),
         })

@@ -1017,7 +1017,7 @@ test('a [SCHEDULE CHANGE] trigger draws nothing, while genuine reminders keep th
   assert.doesNotMatch(text(trigger(noticeText)), /Routine started/)
   assert.ok(emptied(trigger('[SCHEDULE CHANGE]')), 'even a truncated notice draws nothing')
   const reminder = text(trigger('reminder_prompt_json: "Check build metrics"'))
-  assert.match(reminder, /Scheduled task: Check build metrics/, 'a genuine reminder keeps its scheduled-task line')
+  assert.equal(reminder, 'Task: Check build metrics', 'a genuine reminder keeps the short task label and title')
   assert.match(text(trigger('raw trigger without json')), /Routine started/, 'an unreadable framing still falls back to the plain routine line')
   effects = []
 })
