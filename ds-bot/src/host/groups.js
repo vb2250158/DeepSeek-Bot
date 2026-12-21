@@ -95,14 +95,17 @@ const isLedgerLifecycleEvent = record => (
 )
 const memberLine = record => record !== undefined && record !== null && !isLedgerLifecycleEvent(record) && !SHOWN_ONLY.has(record.kind)
 
-const unseenWindow = (room, memberId) => {
+const unseenWindow = (room, memberId, deferredLedgerSeqs) => {
+  const log = deferredLedgerSeqs?.size
+    ? room.log.filter(line => !deferredLedgerSeqs.has(line.seq))
+    : room.log
   const seen = Number.isInteger(room.seen?.[memberId]) ? room.seen[memberId] : undefined
   const floor = Number.isInteger(room.cleanFloor?.[memberId]) ? room.cleanFloor[memberId] : undefined
   if (seen === undefined && floor === undefined) {
-    return { all: room.log, lines: room.log.slice(-ROOM_FIRST_LOOK) }
+    return { all: log, lines: log.slice(-ROOM_FIRST_LOOK) }
   }
   const since = Math.max(seen ?? 0, floor ?? 0)
-  const all = room.log.filter(line => line.seq > since && line.botId !== memberId)
+  const all = log.filter(line => line.seq > since && line.botId !== memberId)
   return { all, lines: all.slice(-ROOM_DELTA_MAX) }
 }
 const unseenLines = (room, memberId) => unseenWindow(room, memberId).lines
@@ -6791,7 +6794,7 @@ export function install(rt) {
     const peers = room.members.filter(id => id !== member.id).map(rt.botOf).filter(Boolean)
       .map(bot => `${bot.name}${rt.isAdminOf(room, bot.id) ? ' (admin)' : ''}`)
     const leads = rt.isAdminOf(room, member.id)
-    const { all: allUnseen, lines } = unseenWindow(room, member.id)
+    const { all: allUnseen, lines } = unseenWindow(room, member.id, round.deferredLedgerSeqs)
     const droppedByDelta = Math.max(0, allUnseen.length - lines.length)
     const earlierAll = lines.filter(line => line.seq < round.startSeq)
     const earlier = earlierAll.slice(-ROOM_EARLIER_MAX)
@@ -8988,7 +8991,7 @@ export function install(rt) {
     return safe
   }
 
-  function startRound(room, queued, agent, key = randomUUID(), anchor) {
+  function startRound(room, queued, agent, { key = randomUUID(), anchor, deferredLedgerSeqs } = {}) {
     const { batch, rest } = splitRoundBatch(queued)
     if (rest.length > 0) {
       laterPosts.set(room.id, [...rest, ...(laterPosts.get(room.id) ?? [])])
@@ -8999,6 +9002,7 @@ export function install(rt) {
       slots: [],
       starting: true,
       startedAt: Date.now(),
+      deferredLedgerSeqs,
       hasReferences: batch.some(postHasReferences),
       hasImages: batch.some(postHasImages),
       abort: controller,
@@ -9300,6 +9304,7 @@ export function install(rt) {
       startedAt: holder.startedAt,
       members: room.members,
       startSeq,
+      deferredLedgerSeqs: holder.deferredLedgerSeqs,
       goalRevision: room.goal?.revision,
       ...(hasUserPost ? { userMessage: true } : {}),
       ...(kickoff ? { kickoff: true } : {}),
@@ -9721,7 +9726,7 @@ export function install(rt) {
       } else {
         const left = laterPosts.get(room.id) ?? []
         laterPosts.delete(room.id)
-        startRound(room, [...left, ...queued], exec.agent, exec.callId, anchor)
+        startRound(room, [...left, ...queued], exec.agent, { key: exec.callId, anchor })
       }
       if (typeof rt.yieldToolTurn === 'function') rt.yieldToolTurn(exec, 'group_relay')
       else exec.concludeTurn?.()
@@ -13144,6 +13149,12 @@ export function install(rt) {
     ensureRoomLog(room)
     const running = runningRound(room.id)
     const runningHasIsolated = roundHasReferences(running) || roundHasImages(running)
+    // A retry can arrive during the opening save, before the first speaker has a slot.
+    // Keep the next isolated post in the ledger until the current round can finish.
+    if (running?.starting && (runningHasIsolated || postRequiresIsolatedRound(pending[0]))) {
+      schedulePendingRoomLedgerRetry(room.id)
+      return 0
+    }
     const canJoinRunning = running !== undefined && !running.starting && !running.closed && !running.abort?.signal.aborted
     let batch
     if (canJoinRunning) {
@@ -13380,7 +13391,18 @@ export function install(rt) {
         handedOff = true
         return batch.length
       }
-      startRound(room, recoveredPosts, agent)
+      // A cold room can already show the later batch. Exclude its rows from this
+      // round's prompts and delivery receipts without changing the shared transcript.
+      let deferredLedgerSeqs
+      if (batch.length < pending.length) {
+        const visible = new Set(room.log.map(line => line.seq))
+        deferredLedgerSeqs = new Set()
+        for (let i = batch.length; i < pending.length; i += 1) {
+          const seq = pending[i].record.seq
+          if (visible.has(seq)) deferredLedgerSeqs.add(seq)
+        }
+      }
+      startRound(room, recoveredPosts, agent, { deferredLedgerSeqs })
       handedOff = true
       return batch.length
     } finally {

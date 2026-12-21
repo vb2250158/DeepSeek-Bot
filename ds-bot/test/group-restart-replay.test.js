@@ -965,7 +965,7 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
   }
 
   // Part B: Idle [plainA, imageB] without originTime must also split into separate rounds.
-  {
+  for (const coldLog of [false, true]) {
     const { ctx, rt, delivered } = makeHarness(t)
     await rt.load()
     attachDurableMemberDelivery(ctx, rt, delivered)
@@ -985,7 +985,8 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
       members: [admin.id, worker.id],
       sessions: { [admin.id]: 'm-b1-8b', [worker.id]: 'm-b2-8b' },
       seen: {},
-      seq: 2,
+      // A cold room can read both rows from the ledger before the first round starts.
+      seq: coldLog ? 0 : 2,
       log: [],
     }
     rt.state.rooms = { [room.id]: room }
@@ -1015,8 +1016,23 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
     })
     await rt.ledger.written(book)
 
-    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
-    assert.equal(opened, 1, 'idle [plainA, imageB] must split so plainA runs without imageB')
+    // Run a second recovery while the first round still awaits its opening save.
+    const gate = Promise.withResolvers()
+    const save = rt.save
+    rt.save = async (...args) => {
+      if ([...rt.roomProgress.values()].some(r => r.roomId === room.id && r.starting)) await gate.promise
+      return save.apply(rt, args)
+    }
+    try {
+      const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+      assert.equal(opened, 1, 'idle [plainA, imageB] must split so plainA runs without imageB')
+      assert.ok([...rt.roomProgress.values()].some(r => r.roomId === room.id && r.starting))
+      assert.equal(await rt.recoverPendingRoomLedgerDispatches(room.id), 0)
+      assert.deepEqual(room.log.map(line => line.seq), coldLog ? [1, 2] : [1])
+    } finally {
+      rt.save = save
+      gate.resolve()
+    }
     await waitFor(
       () => delivered.length >= 1
         && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
@@ -1025,6 +1041,8 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
       'plainA delivery and finish',
     )
     assert.ok(delivered[0].text.includes('plain first A'))
+    assert.equal(delivered[0].text.includes('image second B'), false)
+    assert.deepEqual(delivered[0].ledgerDispatchSeqs, [1])
     assert.deepEqual(delivered[0].images ?? [], [], 'plainA round must not include imageB')
 
     await delay(30)
@@ -1039,7 +1057,12 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
     }
     await waitFor(() => delivered.length >= 2, 3000, 'delivery of imageB')
     await waitFor(() => ![...rt.roomProgress.values()].some(r => r.roomId === room.id), 3000, 'imageB round finish')
+    assert.ok(delivered[1].text.includes('image second B'))
+    assert.deepEqual(delivered[1].ledgerDispatchSeqs, [2])
     assert.deepEqual(delivered[1].images, [imgB])
+    assert.equal(delivered.length, 2)
+    await waitFor(() => rt.roomRounds(room.id).length === 0, 3000, 'imageB final save')
+    await rt.ledger.written(book)
     await ctx.dispose()
   }
 })

@@ -152,6 +152,10 @@ Switch providers in **Settings → Tools → Web search** or set `fetchProvider:
 - **Storage & encryption**: `<DSH_HOME>/bot/secrets.json` (mode `0600`, atomic write). Optional passphrase encryption (scrypt + AES-256-GCM) in **Settings → Tools → Secrets**, unlockable unattended via `DS_BOT_SECRETS_PASSPHRASE` or `DS_BOT_SECRETS_PASSPHRASE_FILE`.
 - **External providers**: optional 1Password CLI (`op://`) resolution via `src/host/secret-providers/`.
 
+## Resuming a group chat
+
+A group may already display messages from several pending rounds after a restart. Each recovered round builds its member prompts and delivery receipts from the messages it admitted. A retry during the opening save leaves later images and references in the queue.
+
 ## Resuming a queued message
 
 When DSH returns input to the queue after a failed pre-step, **Continue** wakes the original input without creating a replacement. The Bot retries automatically at most once for the same queue tail. A failed manual wake leaves the queue available for another attempt.

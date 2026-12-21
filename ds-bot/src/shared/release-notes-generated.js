@@ -35,6 +35,24 @@ export const RELEASE_NOTES = [
     }
   },
   {
+    "version": "0.4.15-rabi.4",
+    "date": "2026-12-22",
+    "notes": {
+      "zh": {
+        "items": [
+          "即使两条消息都已显示在历史里，Bot 也会按轮次分别处理。"
+        ],
+        "intro": "修复恢复群聊时，后一条消息的图片可能出现在前一轮的问题。"
+      },
+      "en": {
+        "items": [
+          "Bots process separate rounds in order even when the chat already shows both messages."
+        ],
+        "intro": "Group chat recovery keeps a queued image out of the previous reply."
+      }
+    }
+  },
+  {
     "version": "0.4.15-rabi.3",
     "date": "2026-12-22",
     "notes": {

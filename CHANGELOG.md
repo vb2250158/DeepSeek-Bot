@@ -2,6 +2,10 @@
 
 All notable changes to DS Bot are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor version can contain breaking changes.
 
+## [0.4.15-rabi.4] - 2026-12-22
+
+- Keep a queued image or reference in its own group round during recovery, even if the previous round is still saving or both posts already appear in the transcript.
+
 ## [0.4.15-rabi.3] - 2026-12-22
 
 - On DSH RC.4, Continue wakes a message that the host put back in the queue before the model started. The message keeps its original ID and position.
