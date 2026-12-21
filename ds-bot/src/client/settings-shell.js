@@ -24,15 +24,6 @@ import { createConnectionFeedback } from './connection-feedback.js'
 import { settingsPreferences } from './settings-preferences.js'
 import { callServiceMethod, readServiceMember } from './host-service.js'
 
-const GENERAL_ITEM_SLOTS = [
-  'settings.general.item',
-  'settings.general.group.display.item',
-  'settings.general.group.interaction.item',
-  'settings.general.group.notifications.item',
-  'settings.general.group.data.item',
-  'settings.general.group.updates.item',
-]
-
 // The child slots of the seat, as ui-settings declares their types.
 // The row that holds the settings trigger. `bt-host-triggerRow` is an external anchor,
 // not styling: third-party sidebar entries find DSH's settings trigger row by
@@ -40,6 +31,14 @@ const GENERAL_ITEM_SLOTS = [
 // used). This shell replaces that row, so without the marker those entries silently
 // fall back (#1238). DS Bot's own CSS keys off `bt-settings-row` only.
 export const SETTINGS_ROW_CLASS = 'bt-settings-row bt-host-triggerRow'
+export const GENERAL_ITEM_SLOTS = [
+  'settings.general.item',
+  'settings.general.group.display.item',
+  'settings.general.group.interaction.item',
+  'settings.general.group.notifications.item',
+  'settings.general.group.data.item',
+  'settings.general.group.updates.item',
+]
 export const SETTINGS_CHILDREN = {
   'settings.notice': { kind: 'single', scope: 'root' },
   'settings.launcher': { kind: 'single', scope: 'root' },
@@ -260,7 +259,7 @@ export function SettingsShell(props) {
   // A layout effect, so the Settings dialog changes hands before the next paint.
   useLayoutEffect(() => holdSeat?.(), [])
   const open = settings !== null && settings !== undefined
-  const openSettings = () => actions?.openSettings?.('overview')
+  const openSettings = sectionId => actions?.openSettings?.(typeof sectionId === 'string' && sectionId !== '' ? sectionId : 'overview')
   return h(Fragment, null,
     wide ? renderSlot('settings.notice', { openSettings }) : null,
     h('div', { className: SETTINGS_ROW_CLASS, 'data-rail': wide ? undefined : '' },
@@ -574,22 +573,24 @@ export function installSettingsShell(ctx, { face, actions, ui, held }) {
     subscribe: listener => readServiceMember(ctx, 'shortcuts', 'catalog')?.subscribe(listener) ?? (() => {}),
   }
   const sections = ledgerSource(slots, locale, 'settings.section', sectionRows)
-  const itemSources = GENERAL_ITEM_SLOTS.map(name =>
-    ledgerSource(slots, locale, name, entries => itemRows(entries).map(row => ({ ...row, slot: name }))))
+  const itemSources = GENERAL_ITEM_SLOTS.map(name => ledgerSource(slots, locale, name, entries =>
+    itemRows(entries).map(row => ({ ...row, slot: name }))))
   let itemSnapshots = []
-  let itemSnapshot = []
+  let itemList = []
   const items = {
     getSnapshot() {
-      const next = itemSources.map(source => source.getSnapshot())
-      if (next.some((rows, index) => rows !== itemSnapshots[index])) {
-        itemSnapshots = next
-        itemSnapshot = next.flat()
+      const snapshots = itemSources.map(source => source.getSnapshot())
+      if (snapshots.some((rows, i) => rows !== itemSnapshots[i])) {
+        itemSnapshots = snapshots
+        const named = new Map()
+        for (const row of snapshots.flat()) if (row.id !== '') named.set(row.id, row)
+        itemList = [...named.values()].sort(byOrder)
       }
-      return itemSnapshot
+      return itemList
     },
     subscribe(listener) {
-      const off = itemSources.map(source => source.subscribe(listener))
-      return () => off.forEach(dispose => dispose())
+      const offs = itemSources.map(source => source.subscribe(listener))
+      return () => { for (const off of offs) off() }
     },
   }
   const steps = ledgerSource(slots, locale, 'settings.onboarding', stepRows)
@@ -694,13 +695,27 @@ export function installSettingsShell(ctx, { face, actions, ui, held }) {
       }, HostReleasePrompt)), 'ds-bot: host release prompt')
     }),
     // Notifications are this window's own switches, so the row registers without a form.
-    ctx.effect(() => slots.inject('settings.general.group.notifications.item', () => slots.register({
-      name: 'settings.general.group.notifications.item', id: 'notifications', order: 5,
-    }, NotificationsRow)), 'ds-bot: notifications row'),
+    // Register reactively on both legacy `settings.general.item` (DSH 0.2.2) and the 0.3.0
+    // group slot instead of snapshotting `slots.spec(...)` once: native 0.2.2 / 0.3.0 shells
+    // each declare only their own generation's slot, while DS Bot's shell (`items`) and
+    // desktop bridge (`useDshSettingsBridge`) deduplicate by `id` in `GENERAL_ITEM_SLOTS` order.
+    ctx.effect(() => {
+      const offs = []
+      try {
+        for (const name of ['settings.general.item', 'settings.general.group.notifications.item']) {
+          offs.push(slots.inject(name, () => slots.register({
+            name, id: 'notifications', order: 5,
+          }, NotificationsRow)))
+        }
+      } catch (error) {
+        for (const off of offs.reverse()) off()
+        throw error
+      }
+      return () => { for (const off of offs.reverse()) off() }
+    }, 'ds-bot: notifications row'),
     ctx.inject(['configForms'], (scope) => {
-      scope.effect(() => slots.inject('settings.general.group.display.item', () => slots.register({
-        name: 'settings.general.group.display.item', id: 'developer-tools', order: 15,
-        inject: () => ({
+      scope.effect(() => {
+        const injectDev = () => ({
           hooks: { developerTools: scope.configForms.developerTools.enabled },
           setEnabled: async (enabled) => {
             const form = scope.configForms.get('ui-settings')
@@ -711,8 +726,20 @@ export function installSettingsShell(ctx, { face, actions, ui, held }) {
               callServiceMethod(ctx, 'productAnalytics', 'track', 'code_work_view_toggle', { is_enabled: enabled }, timestamp)
             }
           },
-        }),
-      }, DeveloperToolsRow)), 'ds-bot: code work view row')
+        })
+        const offs = []
+        try {
+          for (const name of ['settings.general.item', 'settings.general.group.display.item']) {
+            offs.push(slots.inject(name, () => slots.register({
+              name, id: 'developer-tools', order: 15, inject: injectDev,
+            }, DeveloperToolsRow)))
+          }
+        } catch (error) {
+          for (const off of offs.reverse()) off()
+          throw error
+        }
+        return () => { for (const off of offs.reverse()) off() }
+      }, 'ds-bot: code work view row')
     }),
     ctx.inject(['remote', 'remote.settings', 'configForms'], (scope) => {
       if (!scope.remote.$host?.isLoopback) return

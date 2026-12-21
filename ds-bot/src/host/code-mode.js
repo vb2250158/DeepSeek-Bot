@@ -53,12 +53,16 @@ export function renderCompactSdk(tools, mode = 'hybrid', programFormat = 'functi
       .map(tool => `  ${JSON.stringify(tool.name)} -> ${OUTPUTS[tool.name] ?? 'unknown'}`)
     return `${guidance}\n\ntools.<name>(args) takes the same arguments as the native tool <name>.\n\nProgram-only SDK (result shapes show common fields, not complete declarations):\n${outputs.join('\n')}`
   }
-  const declarations = [...selected].sort((a, b) => a.name.localeCompare(b.name)).map(tool => {
+  const declarations = programDeclarations(selected)
+  return `${guidance}\n\nProgram-only SDK (result shapes show common fields, not complete declarations):\n\`\`\`ts\ndeclare const tools: {\n${declarations.join('\n')}\n};\n\`\`\``
+}
+
+function programDeclarations(selected) {
+  return [...selected].sort((a, b) => a.name.localeCompare(b.name)).map(tool => {
     const description = String(tool.description ?? '').replace(/\s+/g, ' ').replaceAll('*/', '* /').slice(0, 100)
     const args = jsonSchemaToTs(withoutDescriptions(tool.parameters))
     return `  /** ${description} */\n  ${JSON.stringify(tool.name)}(args: ${args}): Promise<${OUTPUTS[tool.name] ?? 'unknown'}>;`
   })
-  return `${guidance}\n\nProgram-only SDK (result shapes show common fields, not complete declarations):\n\`\`\`ts\ndeclare const tools: {\n${declarations.join('\n')}\n};\n\`\`\``
 }
 
 export function capResultText(text, maxChars) {
@@ -163,6 +167,14 @@ export class CodeModeRegistry {
     return [...(this.filterConnectorTools?.(tools) ?? tools), this.entry]
   }
 
+  // RC.4 PTC binds flat tool names. Publish only the newly mounted MCP
+  // declarations visible in this Agent's filtered program registry.
+  renderMountedTools(scope, prefixes) {
+    const tools = this.program.bindings(scope).filter(tool => prefixes.some(prefix => tool.name.startsWith(prefix)))
+    if (tools.length === 0) return ''
+    return `Script tools loaded:\n\`\`\`ts\ndeclare const tools: {\n${programDeclarations(tools).join('\n')}\n};\n\`\`\``
+  }
+
   mount(onRootMounted) {
     const { ctx, entry, program } = this
     return ctx.effect(function* () {
@@ -176,7 +188,7 @@ export class CodeModeRegistry {
           ? renderCompactSdk(program.bindings(toolStep.agent, toolStep), this.config.mode, this.programFormat)
           : '',
       })
-      onRootMounted?.(releaseRoot)
+      onRootMounted?.(releaseRoot, this)
     }.bind(this), 'ds-bot: code-mode root')
   }
 }

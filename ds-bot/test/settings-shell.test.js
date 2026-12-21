@@ -96,7 +96,7 @@ function dshShellDeclarations() {
   const stub = () => new Proxy(function () {}, { get: (_, key) => (key === 'then' ? undefined : key === Symbol.toPrimitive ? () => '' : stub()), apply: () => stub(), construct: () => stub() })
   const module = factory((name) => {
     if (name === 'react' || name === 'react/jsx-runtime') return react
-    if (name === '@deepseek-ai/dsh-client-store') {
+    if (name === '@deepseek-ai/dsh-client-store' || name === '@deepseek-ai/dsh-client-store/client') {
       // defineStore is real so the shell store behaves; the rest of the package stays a stub.
       return new Proxy({ defineStore: fakeDefineStore }, { get: (target, key) => (key in target ? target[key] : stub()) })
     }
@@ -122,7 +122,16 @@ function dshShellDeclarations() {
 
 // Slots a newer DSH's shell declares than the oldest DSH DS Bot runs on. Declaring one
 // an older shell lacks is harmless: nothing registers into it there.
-const NEWER_SLOTS = new Set(['settings.section.icon'])
+const NEWER_SLOTS = new Set([
+  'settings.section.icon',
+  'settings.notice',
+  'settings.general.group',
+  'settings.general.group.display.item',
+  'settings.general.group.interaction.item',
+  'settings.general.group.notifications.item',
+  'settings.general.group.data.item',
+  'settings.general.group.updates.item',
+])
 
 // Settings in Agent mode carries DS Bot's own rules only: the DSH page around it keeps its look.
 const styles = load(await bundle("export { botOwnCss, SHELL_CSS } from './src/client/styles.js'\nexport { DSH_SHELL_CSS } from './src/client/styles-dsh.js'"))
@@ -134,6 +143,9 @@ test('the seat declares every child slot DSH\'s own settings shell declares, ali
   const dsh = plain(dshShellDeclarations().children)
   for (const [name, spec] of Object.entries(dsh)) assert.deepEqual(ours[name], spec, name)
   assert.deepEqual(Object.keys(ours).filter(name => !(name in dsh) && !NEWER_SLOTS.has(name)), [])
+  for (const slot of ['settings.notice', 'settings.general.group', ...shell.GENERAL_ITEM_SLOTS]) {
+    assert.ok(ours[slot], `SETTINGS_CHILDREN must declare ${slot}`)
+  }
 })
 
 test('the settings trigger row keeps the host anchor third-party sidebar entries look for (#1238)', () => {
@@ -207,14 +219,31 @@ function settingsInstall({ dsh = false, ready = true } = {}) {
       rows.get(name).push(row)
       bump(name)
       for (const [child, spec] of Object.entries(children)) declare(child, spec)
-      return () => {
+      const off = () => {
+        if (!entries.has(id)) return
         entries.delete(id)
         const list = rows.get(name)
-        if (list) list.splice(list.indexOf(row), 1)
+        if (list) {
+          const at = list.indexOf(row)
+          if (at !== -1) list.splice(at, 1)
+        }
         bump(name)
-        for (const child of Object.keys(children)) declared.delete(child)
+        for (const child of Object.keys(children)) {
+          declared.delete(child)
+          for (const wait of waits) {
+            if (wait.name === child && wait.active) {
+              wait.active = false
+              const waitOff = wait.off
+              wait.off = undefined
+              waitOff?.()
+            }
+          }
+        }
       }
+      row.off = off
+      return off
     },
+    spec: name => declared.get(name),
     entries: name => [...(rows.get(name) ?? [])],
     getVersion: name => versions.get(name) ?? 0,
     subscribe(name, listener) {
@@ -900,7 +929,10 @@ test('the installer hands SettingsShell the hold through the seat\'s face', () =
 
 test('settings slot icons take precedence over legacy plugin nav decorators', () => {
   assert.match(styles.SHELL_CSS, /\.bt-settings-item:has\(>\.bt-settings-icon\)::before\{content:none!important\}/)
-  assert.match(styles.DSH_SHELL_CSS, /\.bt-settings-icon>\[data-slot="settings\.section\.icon"\]>svg\{display:block!important\}/)
+  assert.match(
+    styles.DSH_SHELL_CSS,
+    /\.bt-settings-icon>\[data-slot="settings\.section\.icon"\]>svg,\.bt-settings-icon>\[data-slot="settings\.section\.icon"\]>\[data-slot-item\]>svg\{display:block!important\}/,
+  )
 })
 
 test('the Agent-mode sheet keeps DS Bot\'s own rules and drops the shell overrides', () => {

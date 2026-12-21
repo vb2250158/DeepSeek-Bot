@@ -1,12 +1,76 @@
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
+import { carryPrefixReusableCompaction } from './cache-prefix.js'
+import { hasScriptToolCalls, projectMessagesFromScriptRuns } from './code-mode/projection.js'
+import { serviceOf } from './services.js'
 
 // Track native fallback disposers across plugin reloads without mutating DSH services.
 const FALLBACKS_KEY = Symbol.for('ds-bot:code-mode-fallbacks')
 const fallbackMap = () => (globalThis[FALLBACKS_KEY] ??= new WeakMap())
 
+export function deliverCodeModeNotice(agent, text, warn) {
+  if (!agent || agent.ctx?.fiber?.disposed === true) return false
+  const body = typeof text === 'string' ? text : String(text ?? '')
+  if (body === '') return false
+  const hasFollowup = typeof agent.followup === 'function'
+  const hasInject = typeof agent.inject === 'function'
+  const hasEnqueue = typeof agent.enqueue === 'function'
+  if (!hasFollowup && !hasInject && !hasEnqueue) return false
+  const message = createUserMessage({
+    content: [{ type: 'text', text: body }],
+    source: { kind: 'code-mode', internal: true },
+  })
+  try {
+    let result
+    if (agent.status === 'idle' && hasFollowup) {
+      result = agent.followup(message)
+    } else if (hasInject) {
+      result = agent.inject(message)
+    } else if (hasFollowup) {
+      result = agent.followup(message)
+    } else {
+      result = agent.enqueue(message)
+    }
+    if (result && typeof result.catch === 'function') {
+      result.catch(error => {
+        warn?.('ds-bot: failed to deliver background script notice: %s', error)
+      })
+    }
+    return true
+  } catch (error) {
+    warn?.('ds-bot: failed to deliver background script notice: %s', error)
+    return false
+  }
+}
+
+function collectPtcDispatchEvents(session) {
+  if (!session) return []
+  if (typeof session.eventAt === 'function' && Number.isInteger(session.seq) && session.seq > 0) {
+    const events = []
+    for (let seq = 0; seq < session.seq; seq += 1) {
+      const ev = session.eventAt(seq)
+      if (ev && (ev.type === 'tool/ptc-dispatch-start' || ev.type === 'tool/ptc-dispatch')) {
+        events.push(ev)
+      }
+    }
+    return events
+  }
+  if (typeof session.events === 'function') {
+    const all = session.events()
+    if (Array.isArray(all)) {
+      return all.filter(ev => ev && (ev.type === 'tool/ptc-dispatch-start' || ev.type === 'tool/ptc-dispatch'))
+    }
+  }
+  if (Array.isArray(session.events)) {
+    return session.events.filter(ev => ev && (ev.type === 'tool/ptc-dispatch-start' || ev.type === 'tool/ptc-dispatch'))
+  }
+  return []
+}
+
 export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config, defaultEnabled = true }) {
   const scopes = new Map()
+  const projectedMessages = new WeakSet()
   const disposedAgents = new WeakSet()
   const releasedAgents = new WeakSet()
   const fallbackKeys = new Map()
@@ -83,6 +147,28 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config,
     if (restore && scopes.get(id)?.agent !== held.agent) await restoreNative(id, held.agent, held.key)
   }
 
+  const deliverBackgroundNotice = (sessionId, text) => {
+    const agent = scopes.get(sessionId)?.agent ?? scopeCtx.get?.('agents')?.get?.(sessionId)
+    if (!agent || disposedAgents.has(agent) || releasedAgents.has(agent)) return false
+    return deliverCodeModeNotice(agent, text, (_fmt, error) => {
+      rt.warn?.('ds-bot: failed to deliver background script notice to %s: %s', sessionId, error)
+    })
+  }
+
+  const onBackgroundComplete = ({ sessionId, toolCallId, status, blocks, closingLine, error }) => {
+    const textParts = [
+      `[Background script ${toolCallId} ${status}]`,
+      ...(blocks ?? []).filter(b => b.type === 'text').map(b => b.text),
+      closingLine,
+      error ? `Error: ${error}` : '',
+    ].filter(Boolean)
+    deliverBackgroundNotice(sessionId, textParts.join('\n'))
+  }
+
+  const onNotify = ({ sessionId, toolCallId, message }) => {
+    deliverBackgroundNotice(sessionId, `[Script notify (${toolCallId})]: ${message}`)
+  }
+
   const scopeCodeMode = agent => {
     const id = agent?.session?.id
     if (id === undefined) return
@@ -96,7 +182,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config,
     if (key === undefined) throw new Error('DS Bot code-mode requires an Agent registration scope')
     if (held !== undefined) void releaseEntry(id, held, { restore: held.agent !== agent })
     releasedAgents.delete(agent)
-    clearFallback(key, true)
+    clearFallback(key, true, id)
     const scope = createScope(scopeCtx, key)
     const filterTools = tools => {
       const hidden = rt.hiddenToolsFor?.(id)
@@ -111,7 +197,12 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config,
       plugin.apply(scope.ctx, { ...config, mode }, {
         filterTools: tools => filterConnectorTools(filterTools(tools)),
         filterConnectorTools,
-        onRootMounted: release => { entry.releaseRoot = release },
+        onBackgroundComplete,
+        onNotify,
+        onRootMounted: (release, registry) => {
+          entry.releaseRoot = release
+          entry.registry = registry
+        },
       })
       scopes.set(id, entry)
     } catch (error) {
@@ -120,11 +211,72 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config,
     }
   }
 
+  const projectCodeModeHistory = (messages, events) => projectMessagesFromScriptRuns(messages, events)
   rt.scopeCodeMode = scopeCodeMode
   rt.codeModeFor = effectiveModeFor
+  const codeModeDeltaFor = (sessionId, prefixes) => {
+    const held = scopes.get(sessionId)
+    return held?.registry?.renderMountedTools(held.key, prefixes) ?? ''
+  }
+  rt.codeModeDeltaFor = codeModeDeltaFor
+  rt.projectCodeModeHistory = projectCodeModeHistory
+
+  const resolveSession = sessionId => (
+    scopes.get(sessionId)?.agent?.session
+    ?? fallbackKeys.get(sessionId)?.agent?.session
+    ?? scopeCtx.get?.('agents')?.get?.(sessionId)?.session
+    ?? scopeCtx.get?.('sessions')?.get?.(sessionId)
+    ?? rt.ctx?.get?.('agents')?.get?.(sessionId)?.session
+    ?? rt.ctx?.get?.('sessions')?.get?.(sessionId)
+  )
+
+  const resolveLlm = () => serviceOf(scopeCtx, 'llm') ?? serviceOf(rt.ctx, 'llm')
+
+  const projectOffModeRequest = options => {
+    const sessionId = options.sessionId
+    if (!rt.isBotSession?.(sessionId) || effectiveModeFor(sessionId) !== 'off') return undefined
+    if (Array.isArray(options.tools) && options.tools.some(tool => tool?.name === 'run_code')) return undefined
+    const incoming = options.messages
+    const events = collectPtcDispatchEvents(resolveSession(sessionId))
+    const projector = typeof rt.projectCodeModeHistory === 'function' ? rt.projectCodeModeHistory : projectCodeModeHistory
+    const projected = projector(incoming, events)
+    if (projected === incoming) return undefined
+    projectedMessages.add(projected)
+    rt.carryUsageTag?.(incoming, projected)
+    return carryPrefixReusableCompaction(options, { ...options, messages: projected })
+  }
+
+  // Project prior script runs into direct tool calls when a Bot hot-switches back to `off`
+  // so downstream redaction, image handling, and the model see valid non-script tool traces.
+  scopeCtx.on?.('llm/stream', function projectOffModeCodeModeHistory(options, next) {
+    const incoming = options?.messages
+    if (
+      rt.isCacheAffinityRewritten?.(options)
+      || options?.sessionId === undefined
+      || options?.purpose !== undefined
+      || rt.ownRequest?.(options)
+      || !Array.isArray(incoming)
+      || incoming.length === 0
+      || projectedMessages.has(incoming)
+      || !hasScriptToolCalls(incoming)
+    ) {
+      return next()
+    }
+    const llm = resolveLlm()
+    if (typeof llm?.stream !== 'function') return next()
+    if (rt.hasLoaded?.() === false && typeof rt.load === 'function') {
+      return (async function* projectAfterLoad() {
+        await rt.load()
+        const rewritten = projectOffModeRequest(options)
+        yield* rewritten === undefined ? next() : llm.stream(rewritten)
+      })()
+    }
+    const rewritten = projectOffModeRequest(options)
+    return rewritten === undefined ? next() : llm.stream(rewritten)
+  }, { prepend: true })
 
   const sync = () => {
-    for (const agent of scopeCtx.get('agents')?.list() ?? []) {
+    for (const agent of serviceOf(scopeCtx, 'agents')?.list?.() ?? []) {
       try {
         scopeCodeMode(agent)
       } catch (error) {
@@ -152,7 +304,7 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config,
     return tasks.length > 0 ? Promise.all(tasks).then(() => {}) : undefined
   })
   const offUnarchiving = rt.onSessionUnarchiving?.(async (id, { agent } = {}) => {
-    const targetAgent = agent ?? scopeCtx.get?.('agents')?.get?.(id) ?? scopeCtx.agents?.get?.(id)
+    const targetAgent = agent ?? serviceOf(scopeCtx, 'agents')?.get?.(id)
     if (targetAgent === undefined) return
     releasedAgents.delete(targetAgent)
     if (disposedAgents.has(targetAgent) || rt.isBotSession?.(id)) return
@@ -185,6 +337,8 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config,
     fallbackKeys.clear()
     if (rt.scopeCodeMode === scopeCodeMode) rt.scopeCodeMode = undefined
     if (rt.codeModeFor === effectiveModeFor) rt.codeModeFor = undefined
+    if (rt.codeModeDeltaFor === codeModeDeltaFor) rt.codeModeDeltaFor = undefined
+    if (rt.projectCodeModeHistory === projectCodeModeHistory) rt.projectCodeModeHistory = undefined
     const entries = [...scopes.entries()]
     await Promise.all(entries.map(([id, held]) => releaseEntry(id, held, { restore: true })))
   }, 'ds-bot: code-mode scopes')

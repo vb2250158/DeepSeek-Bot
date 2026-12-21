@@ -265,10 +265,11 @@ test('Bot code-mode omits an agent-scoped MCP tool while its connector prefix is
     },
   })
   let prefixes = []
+  let rt
   await ctx.plugin({
     inject: codeMode.inject,
     apply(child) {
-      const rt = {
+      rt = {
         ctx: child, isBotSession: id => id === agent.session.id,
         selfOf: () => 'bot', connectorOffFor: () => prefixes, onSaved: () => () => {},
       }
@@ -279,7 +280,12 @@ test('Bot code-mode omits an agent-scoped MCP tool while its connector prefix is
   const assemble = () => ctx.systemPrompt.assemble({ scope: agent, toolStep: ToolStep.capture(ctx.tools, agent) })
   const sdk = prompt => prompt.sections.find(section => section.name === 'tools:code-mode').text
   assert.match(sdk(await assemble()), /mcp__shared__search/)
+  const delta = rt.codeModeDeltaFor(agent.session.id, ['mcp__shared__'])
+  assert.match(delta, /"mcp__shared__search"\(args:/)
+  assert.doesNotMatch(delta, /mcp__unrelated__search/)
+  assert.equal(rt.codeModeDeltaFor('other-session', ['mcp__shared__']), '')
   prefixes = ['mcp__shared__']
+  assert.equal(rt.codeModeDeltaFor(agent.session.id, prefixes), '')
   const disabled = await assemble()
   assert.match(sdk(disabled), /mcp__unrelated__search/)
   assert.doesNotMatch(sdk(disabled), /mcp__shared__search/)

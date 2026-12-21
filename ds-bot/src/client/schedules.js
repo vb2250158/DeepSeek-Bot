@@ -1092,13 +1092,13 @@ export const SCHEDULE_CSS = `
 .bt-rabi-task>.bt-task-line{box-sizing:border-box}
 .bt-rabi-task-row>svg,.bt-rabi-task>.bt-task-line>svg{width:16px;height:16px;margin-top:6px}
 .bt-rabi-task-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
-.bt-rabi-task-delete{height:auto!important;min-height:28px;min-width:0;max-width:100%;white-space:normal!important;overflow-wrap:anywhere}
+.bt-rabi-task button.bt-rabi-task-delete{height:auto;min-height:28px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .bt-rabi-task-main{min-width:0}
-.bt-rabi-task-copy{display:flex!important;width:100%;min-width:0;height:auto!important;min-height:36px;flex-direction:column;align-items:flex-start!important;text-align:left;white-space:normal!important;padding-block:4px!important}
+.bt-rabi-task button.bt-rabi-task-copy{display:flex;width:100%;min-width:0;height:auto;min-height:36px;flex-direction:column;align-items:flex-start;text-align:left;white-space:normal;padding-block:4px}
 .bt-rabi-task-copy:disabled{opacity:1}
 .bt-rabi-task-copy .bt-set-hint{font-size:12px;overflow-wrap:anywhere}
 .bt-rabi-task-status{display:inline-block;max-width:100%;vertical-align:top}
-.bt-rabi-task-retry{padding-inline:14px!important}
+.bt-rabi-task button.bt-rabi-task-retry{padding-inline:14px}
 .bt-rabi-task-form{display:flex;flex-direction:column;gap:12px}
 .bt-rabi-task-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px}
 .bt-rabi-task-kinds,.bt-rabi-task-enabled{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}

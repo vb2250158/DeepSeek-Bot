@@ -617,7 +617,7 @@ async function createStrictClientHost(t, {
   class MockSidebarRightTabsService extends Service {
     constructor(ctx) {
       super(ctx, 'sidebarRightTabs')
-      this._tabs = new Map([['terminal', { id: 'terminal' }], ['files', { id: 'files' }], ['browser', { id: 'browser' }]])
+      this._tabs = new Map([['terminal', { id: 'terminal' }], ['files', { id: 'files' }], ['browser', { id: 'browser' }], ['guide', { id: 'guide' }]])
     }
     get(id) { return this._tabs.get(id) }
     subscribe() { return () => {} }
@@ -1023,6 +1023,12 @@ test('built standalone client mounts on the strict split-service host and render
   actions.newTerminal()
   actions.openFiles()
   assert.deepEqual(host.calls.openedTabs.map(c => c.kind), ['terminal', 'files'])
+  assert.equal(actions.canOpenRightStart(), true)
+  actions.toggleDetails('bot-main', true)
+  assert.notEqual(hooks.ui.getSnapshot().details, null)
+  actions.openRightStart()
+  assert.equal(hooks.ui.getSnapshot().details, null)
+  assert.deepEqual(host.calls.openedTabs.map(c => c.kind), ['terminal', 'files', 'guide'])
   assert.equal(typeof actions.accountT(), 'function')
   assert.equal(actions.signInEntry(), null)
   assert.equal(actions.voiceSetup('deepseek'), null)

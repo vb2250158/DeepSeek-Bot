@@ -153,7 +153,7 @@ test('installBotCodeMode delivers background notices via followup/inject, ignore
         onSaved: () => () => {},
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: { mode: 'script' } })
+      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: { mode: 'hybrid' } })
     },
   })
   await fiber
@@ -496,7 +496,7 @@ test('installBotCodeMode wires rt.projectCodeModeHistory into llm/stream when a 
   ctx.provide('sessions')
   ctx.set('sessions', { get: id => (id === 'bot-off-proj' ? session : undefined) })
 
-  const bot = { id: 'bot-off-proj', codeMode: 'script' }
+  const bot = { id: 'bot-off-proj', codeMode: 'hybrid' }
   const fakePlugin = {
     apply() {
       return { disposeSync() {} }
@@ -515,7 +515,7 @@ test('installBotCodeMode wires rt.projectCodeModeHistory into llm/stream when a 
         onSaved: () => () => {},
         warn: () => {},
       }
-      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: { mode: 'script' }, defaultEnabled: false })
+      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: { mode: 'hybrid' }, defaultEnabled: false })
     },
   })
   await fiber
@@ -526,7 +526,7 @@ test('installBotCodeMode wires rt.projectCodeModeHistory into llm/stream when a 
     assert.ok(chunks.length > 0)
   }
 
-  // 1. In `script` mode, history with run_code is NOT rewritten.
+  // 1. In `hybrid` mode, history with run_code is NOT rewritten.
   await drainStream({ sessionId: 'bot-off-proj', messages: history, tools: [{ name: 'run_code' }] })
   assert.equal(seenRequests.length, 1)
   assert.strictEqual(seenRequests[0].messages, history)

@@ -188,11 +188,32 @@ async function traceFromEvents(rt, { sessionId, turn, step }, events) {
   }
   const messages = []
   let system = null
+  const activeSections = new Map()
   try {
     for (const seq of surface.nodes) {
       const event = prefix[seq]
       const message = deriveEventMessage(event, surface.projectedMessages)
-      if (event.type === 'system/message') system = message
+      if (event.type === 'system/message') {
+        const sections = message?.source?.sections
+        if (Array.isArray(sections) && Array.isArray(message?.content)) {
+          // DSH 0.3.0 emits incremental section updates and retirements (`contentIndex` omitted).
+          for (const sec of sections) {
+            if (typeof sec?.name !== 'string' || sec.name === '') continue
+            if (typeof sec.contentIndex === 'number') {
+              const block = message.content[sec.contentIndex]
+              if (block !== undefined) activeSections.set(sec.name, block)
+            } else {
+              activeSections.delete(sec.name)
+            }
+          }
+          system = activeSections.size > 0
+            ? { ...message, content: [...activeSections.values()] }
+            : null
+        } else {
+          activeSections.clear()
+          system = message
+        }
+      }
       if (message !== null) messages.push(message)
     }
   } catch {

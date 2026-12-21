@@ -113,9 +113,10 @@ see `docker/.env.example` for its full list. The main variables are:
 | `DSH_HOST` | Bind address: `0.0.0.0` (default) or `127.0.0.1`; only relevant with `network_mode: host` |
 | `DSH_LISTEN_PORT` | Listen port inside the container (default 3080); only relevant with `network_mode: host` |
 | `PUID` / `PGID` | User/group the server runs as and new files belong to |
+| `DS_BOT_CLOUD_AUTH_MODE` | Set to `device` in the image so DS Bot Cloud Account uses device-code sign-in instead of loopback callbacks |
 | `DSH_TELEMETRY_DISABLED` | `1` turns off dsh's anonymous telemetry |
 
-Extra `dsh` CLI flags can be appended to the container command.
+Build arguments (`--build-arg` / Compose `args:`): `DSH_VERSION` (defaults to verified `0.2.2-rc.5`; other versions are untested) and `NPM_REGISTRY` (optional npm registry mirror for image builds). Extra `dsh` CLI flags can be appended to the container command.
 
 ## Custom model endpoint
 
@@ -187,21 +188,16 @@ are untested and newer ones change how the server binds.
 
 ## Prebuilt image
 
-GitHub Actions publishes the image to GHCR after the branch CI succeeds:
-`main` as `latest`, `dev` as `dev`, and every successful push also as
-`sha-<full commit SHA>`. Only the tested linux/amd64 image is published. The
-first publication happens only after this workflow is merged and a push
-succeeds. The maintainer must set the GHCR package visibility to Public once
-before anonymous pulls work.
+GitHub Actions publishes tested `linux/amd64` images to GHCR:
+- `ghcr.io/fei-craft/ds-bot:latest` (plus `sha-<commit>`): published on every successful push to `main`.
+- `ghcr.io/fei-craft/ds-bot:dev` (plus `sha-<commit>`): published on the daily scheduled Nightly CI run against `dev` (ordinary pushes to `dev` do not publish).
 
-Save this as `compose.yml` in the directory you want to deploy from. Fill in
-the API key and your NAS host names before starting it. Running these commands
-from the repository root would use the local root Compose file instead.
+Save this as `compose.yml` in the directory you want to deploy from (use `:latest` for stable releases or `:dev` for daily Nightly builds). Fill in the API key and your NAS host names before starting it. Running these commands from the repository root would use the local root Compose file instead.
 
 ```yaml
 services:
   ds-bot:
-    image: ghcr.io/fei-craft/ds-bot:dev
+    image: ghcr.io/fei-craft/ds-bot:latest
     ports:
       - "13080:3080"
     environment:
@@ -246,5 +242,4 @@ workspace ownership and the authenticated DS Bot API. It also checks that the
 runtime user can read and repack the profile's plugin archive offline, and
 that legacy archive references work without rewriting the persisted profile.
 All test containers and volumes are removed when it finishes.
-CI builds the image from the Linux checkout and runs this test as part of the
-required Test result check.
+CI builds the release and dev images from the Linux checkout and runs both `docker/test.mjs` and `docker/test-dev.mjs` as part of the required Test result check.
