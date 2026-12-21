@@ -3369,22 +3369,20 @@ test('#4057: a degraded checkpoint chain recovers when its first off ask is reje
 // back to the route that just refused it, until the user picks a level by hand again.
 // -----------------------------------------------------------------------------
 test('#4057 review: a proven off refusal suppresses the level durably until the user picks again', { timeout: 8_000 }, async (t) => {
-  const failure = { code: 'INVALID_REQUEST', status: 400, message: 'claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort' }
-  const { rt, agent } = await bootRealDshBot(t, {
-    withReasoning: true,
-    onTurn: async (_step, req) => (req.reasoningEffort === 'off' ? { error: failure } : { text: 'recovered' }),
-  })
-  const route = { provider: 'mock', model: 'm' }
-  agent.model.select({ ...route, reasoningEffort: 'off' })
-  agent.followup(createUserMessage({ content: [{ type: 'text', text: 'input' }], source: { kind: 'user' } }))
-  await agent.whenIdle()
-  assert.equal(await waitFor(() => agent.model.current()?.reasoningEffort === 'high'), true, 'the recovery steps up')
+  const { home, rt, agent, route, rejectOff } = await bootEffortRecovery(t, [
+    { id: 'off', name: 'Off' }, { id: 'high', name: 'High' },
+  ])
+  const finish = await rejectOff(rt.enableAdaptiveCompat?.bind(rt, route.provider, route.model))
+  await finish()
+  assert.equal(agent.model.current()?.reasoningEffort, 'high', 'the recovery steps up')
 
   // The durable record exists and names the adaptive evidence the refusal carried.
   const record = rt.state.effortRefusals?.['mock/m']
   assert.ok(record !== undefined, 'the route-level refusal is recorded durably')
   assert.equal(record.adaptive, true)
   assert.equal(typeof record.at, 'number')
+  const persisted = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  assert.deepEqual(persisted.effortRefusals?.['mock/m'], record, 'the completed save contains the refusal')
 
   // A Bot whose settings still say `off` never gets it handed back: desiredEffort —
   // the resolver applyModel and every fresh part go through — substitutes the first
@@ -3402,13 +3400,15 @@ test('#4057 review: a proven off refusal suppresses the level durably until the 
 
 // Each scenario reselects off on the same Session. Keep background memory
 // reviews from issuing unrelated requests to the refusal-only adapter.
-async function bootEffortRecovery(t) {
+async function bootEffortRecovery(t, effortsList = [
+  { id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' },
+]) {
   const failure = { code: 'INVALID_REQUEST', status: 400, message: 'claude-opus-5-5 requires adaptive thinking; omit thinking or use thinking.type=adaptive and output_config.effort' }
   const route = { provider: 'mock', model: 'm' }
-  const { root, rt, agent } = await bootRealDshBot(t, {
+  const { home, root, rt, agent } = await bootRealDshBot(t, {
     config: { memory: false, heldBackStartupDelayMs: null },
     withReasoning: true,
-    effortsList: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+    effortsList,
     onTurn: async (_step, req) => (req.reasoningEffort === 'off' ? { error: failure } : { text: 'recovered' }),
   })
   // Startup selects the configured model asynchronously. Wait for that
@@ -3457,7 +3457,7 @@ async function bootEffortRecovery(t) {
       }
     }
   }
-  return { root, rt, agent, route, rejectOff }
+  return { home, root, rt, agent, route, rejectOff }
 }
 
 // -----------------------------------------------------------------------------
