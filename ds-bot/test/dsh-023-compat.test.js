@@ -9,7 +9,7 @@ import { install as installSteer } from '../src/host/steer.js'
 import { install as installSecrets } from '../src/host/secrets.js'
 import { install as installCoordDb } from '../src/host/coordination-db.js'
 import { install as installAdapter } from '../src/host/dsh-adapter.js'
-import { CodeModeExecutor } from '../src/host/code-mode.js'
+import { CodeModeRegistry } from '../src/host/code-mode.js'
 import { knownFailure } from '../src/client/diagnostics.js'
 import { createAutoSearchProvider } from '../web-search.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -348,7 +348,7 @@ test('prompt and office skills name both document_* and office_* tools', async (
   assert.match(loaded.content, /`office_render`/)
 })
 
-test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.2.3, and code-mode fails closed without 0.2.2 toolSet API', async (t) => {
+test('lookupExecutableTool and vault_shell honor captured tools and code mode only exposes scoped program bindings', async (t) => {
   const agent = { id: 'g-b1', session: { id: 'g-b1' } }
   const nativeName = process.platform === 'win32' ? 'pwsh' : 'bash'
   const shellDef = { name: nativeName, from: 'live-shell' }
@@ -391,28 +391,24 @@ test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.
   assert.equal(lookupExecutableTool(v023NoRegistered, nativeName, { agent, callId: 'c4', rootCallId: 'rc1', parent: Symbol('ptc') }), undefined)
   assert.equal(lookupExecutableTool({ get: () => { throw new Error('UNAVAILABLE') } }, nativeName, { agent }), undefined)
 
-  // 2. CodeModeExecutor.prototype.programToolSet when input.toolSet is omitted:
-  // - DSH 0.2.2 (`definitions` + `executable`) filters admitted program tools normally.
-  const fakeCodeMode022 = { ctx: { tools: v022 }, filterTools: undefined }
-  const set022 = CodeModeExecutor.prototype.programToolSet.call(fakeCodeMode022, { agent }, { hybrid: true })
-  assert.deepEqual([...set022.view(agent).keys()], [nativeName, 'read'])
-  assert.equal(set022.view({ id: 'other' }).size, 0)
-  // - DSH 0.2.3 (no `definitions`/`executable`, PTC/composable root): fails closed (empty Map, no TypeError)
-  //   instead of approximating program bindings from `tools.getAll()`.
-  const ptcRoot023 = {
-    getAll: () => [{ name: 'run_code' }],
-    get: (name) => (name === 'run_code' ? { name: 'run_code' } : undefined),
-  }
-  const fakeCodeMode023 = { ctx: { tools: ptcRoot023 }, filterTools: undefined }
-  const set023 = CodeModeExecutor.prototype.programToolSet.call(fakeCodeMode023, { agent }, { hybrid: true })
-  assert.equal(set023.view(agent).size, 0)
-  // - Explicit input.toolSet still works regardless of registry shape.
-  const explicitSet = CodeModeExecutor.prototype.programToolSet.call(
-    fakeCodeMode023,
-    { agent, toolSet: { view: () => new Map([[nativeName, shellDef], ['custom_non_program', nonProgramDef]]) } },
-    { hybrid: true },
-  )
-  assert.deepEqual([...explicitSet.view(agent).keys()], [nativeName])
+  // RC.4 takes program bindings from the mounted PTC registry. A live prompt
+  // registry must never add tools to an empty or differently scoped binding set.
+  const owner = fakeContext()
+  owner.tools = v023Direct
+  owner.ptcRuntime = { language: 'typescript' }
+  t.after(() => owner.dispose())
+  const registry = new CodeModeRegistry(owner)
+  assert.deepEqual(registry.program.bindings(agent), [])
+  const admitted = [shellDef, readDef, nonProgramDef]
+  const release = registry.include({
+    get: (name, scope) => scope === agent ? admitted.find(def => def.name === name) : undefined,
+    getAll: scope => scope === agent ? admitted : [],
+  })
+  assert.deepEqual(registry.program.bindings(agent), [shellDef, readDef])
+  assert.deepEqual(registry.program.bindings({ id: 'other' }), [])
+  assert.equal(registry.get('custom_non_program', agent), nonProgramDef)
+  release()
+  assert.deepEqual(registry.program.bindings(agent), [])
 
   // 3. End-to-end vault_shell execution on a 0.2.3 registry (no tools.executable), verifying toolStep enforcement.
   const home = mkdtempSync(join(tmpdir(), 'dsb-023-vault-shell-'))

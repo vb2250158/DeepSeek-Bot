@@ -2301,11 +2301,17 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
   clearFailedSends()
   t.after(() => clearFailedSends())
 
-  const { host, room, agent, round, writer } = await setupActiveGroupForR6(t)
+  const { host, room, agent, round, chief, writer } = await setupActiveGroupForR6(t)
   const rid = randomUUID()
   const marker = `OPEN-SAVE-FAIL-R10-${randomUUID()}`
   const text = `@${writer.name} ${marker}`
   const book = `group-${room.id}`
+
+  // The first member is already streaming. Persist its receipt so only the
+  // intercepted writer delivery is missing from the restart snapshot.
+  const opener = host.root.get('agents').get(host.rt.roomOf(room.id).sessions[chief.id])
+  assert.ok(opener)
+  assert.equal(await host.root.sessions.flush(opener.session), true)
 
   const unreceivedCut = Promise.withResolvers()
   const release = Promise.withResolvers()
@@ -2319,6 +2325,7 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
     try {
       const writerSid = args.sessionId
       const key = args.idempotencyKey
+      assert.equal(await host.root.sessions.flush(agent.session), true)
       await host.rt.ledger.flush()
       await host.rt.save()
       const snapshot = host.snapshotCrashDisk()
@@ -2364,12 +2371,11 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
   //         -> write access recovers -> WITHOUT any extra send, session open, or restart, member receives
   //         strictly 1 durable message + persisted `dispatched`; subsequent same-ID send stays strictly 1.
   {
-    const restarted = await createRealDshWebHost(t, { baseDir: unreceived.snapshot })
+    const fault = unavailableReceipt(unreceived.writerSid, ioErr)
+    const restarted = await createRealDshWebHost(t, { baseDir: unreceived.snapshot, onRuntime: fault.onRuntime })
     const seq = restarted.rt.ledger.records(book).find(rec => rec.rpcId === rid && rec.event === undefined).seq
     assert.equal(restarted.root.get('agents')?.get(unreceived.writerSid), undefined)
 
-    const origRead = restarted.rt.readSessionEvidence
-    const origQuery = restarted.rt.queryDeliveryStatus
     const origSave = restarted.rt.save
     let homeMode
     const restoreHomeMode = () => {
@@ -2377,17 +2383,8 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
       try { chmodSync(restarted.home, homeMode) } catch {}
       homeMode = undefined
     }
-    let failEvidence = true
-    restarted.rt.readSessionEvidence = async (sid, ...rest) => (
-      sid === unreceived.writerSid && failEvidence ? { status: 'error', error: ioErr } : origRead(sid, ...rest)
-    )
-    restarted.rt.queryDeliveryStatus = async (sid, ...rest) => {
-      if (sid === unreceived.writerSid && failEvidence) throw ioErr
-      return origQuery(sid, ...rest)
-    }
     t.after(() => {
-      restarted.rt.readSessionEvidence = origRead
-      restarted.rt.queryDeliveryStatus = origQuery
+      fault.restore()
       restarted.rt.save = origSave
       restoreHomeMode()
     })
@@ -2424,7 +2421,8 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
       return origSave.apply(this, args)
     }
 
-    failEvidence = false
+    assert.ok(fault.reads > 0 && fault.queries > 0)
+    fault.restore()
     const saveErrCode = await withTimeout(
       firstOpenSaveFailed.promise,
       5000,
@@ -2466,19 +2464,10 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
 
   // Case B: stop-room-work while the opening save is failing cancels pending dispatch and prevents resurrection.
   {
-    const restarted = await createRealDshWebHost(t, { baseDir: stopSnapshotDir })
+    const fault = unavailableReceipt(unreceived.writerSid, ioErr)
+    const restarted = await createRealDshWebHost(t, { baseDir: stopSnapshotDir, onRuntime: fault.onRuntime })
     const seq = restarted.rt.ledger.records(book).find(rec => rec.rpcId === rid && rec.event === undefined).seq
-    const origRead = restarted.rt.readSessionEvidence
-    const origQuery = restarted.rt.queryDeliveryStatus
     const origSave = restarted.rt.save
-    let failEvidence = true
-    restarted.rt.readSessionEvidence = async (sid, ...rest) => (
-      sid === unreceived.writerSid && failEvidence ? { status: 'error', error: ioErr } : origRead(sid, ...rest)
-    )
-    restarted.rt.queryDeliveryStatus = async (sid, ...rest) => {
-      if (sid === unreceived.writerSid && failEvidence) throw ioErr
-      return origQuery(sid, ...rest)
-    }
     const saveEntered = Promise.withResolvers()
     const releaseSave = Promise.withResolvers()
     let heldSave = false
@@ -2494,8 +2483,7 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
     }
     t.after(() => {
       releaseSave.resolve()
-      restarted.rt.readSessionEvidence = origRead
-      restarted.rt.queryDeliveryStatus = origQuery
+      fault.restore()
       restarted.rt.save = origSave
     })
 
@@ -2503,7 +2491,8 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
       (await restarted.postBot('send', { sessionId: room.id, requestId: rid, text })).body,
       { ok: true, value: true },
     )
-    failEvidence = false
+    assert.ok(fault.reads > 0 && fault.queries > 0)
+    fault.restore()
     await withTimeout(
       saveEntered.promise,
       5000,

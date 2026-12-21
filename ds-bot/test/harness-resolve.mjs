@@ -5,7 +5,7 @@
 // worktree has no checkout of its own).
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -63,6 +63,12 @@ const pluginUrl = `${pathToFileURL(plugin).href}/`
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    // The pnpm Core source tree keeps the Windows file opener under fs-local.
+    // Exercise the same native library as the installed Host without relying on hoisting.
+    if (specifier === 'koffi' && context.parentURL?.startsWith(pluginUrl)) {
+      const fsLocal = workspacePackages.get('@deepseek-ai/dsh-fs-local')
+      if (fsLocal) return nextResolve(createRequire(fsLocal).resolve(specifier), context)
+    }
     if (specifier.startsWith('@deepseek-ai/')) {
       const pkg = packageNameOf(specifier)
       if (context.parentURL?.startsWith(pluginUrl)) {

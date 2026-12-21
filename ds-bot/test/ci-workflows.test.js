@@ -75,6 +75,26 @@ test('source Web builds Core and installs both dependency locks before its tests
   assert.match(suite, /if \(\$files\.Count -eq 0\).*throw/)
 })
 
+test('the Windows result requires every shard and runs the fixed-port and publication checks once', () => {
+  const { test: job, result } = workflow('test').jobs
+  assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3])
+  assert.equal(job.strategy['fail-fast'], false)
+  const suite = step(job, 'Current behavior and saved-data regressions')
+  assert.equal(suite.env.SHARD_INDEX, '${{ strategy.job-index }}')
+  assert.equal(suite.env.SHARD_COUNT, '${{ strategy.job-total }}')
+  assert.doesNotMatch(suite.if, /matrix.shard/)
+  assert.match(suite.run, /\$i = \$index; \$i -lt \$all.Count; \$i \+= \$count\) \{ \$all\[\$i\] \}/)
+  for (const name of ['Slack fixed callback port regression', 'Check generated plugin artifacts', 'Lint', 'Source Host Web smoke', 'Scan the published tree']) {
+    assert.match(step(job, name).if, /matrix\.shard == 1\b/)
+  }
+  assert.equal(result.name, 'Test result')
+  assert.equal(result.needs, 'test')
+  assert.equal(result.if, 'always()')
+  const gate = step(result, 'Require every Windows shard')
+  assert.equal(gate.env.STATUS, '${{ needs.test.result }}')
+  assert.match(gate.run, /STATUS -ne 'success'.*throw/)
+})
+
 test('the public-tree scan uses the tracked archive and rejects a failed archive or extraction', () => {
   const scan = step(workflow('test').jobs.test, 'Scan the published tree').run
   assert.match(scan, /git archive --format=tar --output=\$archive HEAD[^]*?Cannot archive/)

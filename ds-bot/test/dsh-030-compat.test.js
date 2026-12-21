@@ -1004,8 +1004,15 @@ test('office-skills resolves symlinked CLI argv1 and directory argv1 for DSH 0.3
   writeFileSync(join(officePkgDir, 'assets', 'office', 'SKILL.md'), '---\nname: office\ndescription: x\n---\nbody')
 
   mkdirSync(join(dir, 'bin'), { recursive: true })
-  const linkBin = join(dir, 'bin', 'dsh')
-  symlinkSync(realBin, linkBin)
+  let linkBin = join(dir, 'bin', 'dsh')
+  try {
+    symlinkSync(realBin, linkBin)
+  } catch (error) {
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error
+    // An unprivileged Windows runner can still exercise realpath through a junction.
+    symlinkSync(realBinDir, join(dir, 'alias'), 'junction')
+    linkBin = join(dir, 'alias', 'bin.js')
+  }
   assert.equal(hasSingleSkillDshOffice(undefined, { argv1: linkBin, env: {} }), true, 'follows symlinked CLI argv1')
   assert.equal(hasSingleSkillDshOffice(undefined, { argv1: join(dir, 'lib'), env: {} }), true, 'handles directory argv1')
 })
@@ -1163,114 +1170,64 @@ test('speech auto mode falls back from deepseek-asr to local ready recognizer wh
   assert.equal(sent[0]?.providerId, 'sensevoice', 'auto mode pointing at removed provider sends the resolved fallback providerId')
 })
 
-test('ds_bot_connector_scope filters DSH 0.3.0 toolStep / getAll assemblies while preserving PTC ToolStep identity', async (t) => {
+test('Bot prompt and outgoing tools filter disabled connectors without mutating a captured ToolStep', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-prompt-toolstep-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEST_TEAM))
-  const vars = new Map()
-  const systemPrompt = {
-    variable: (name, fn) => { vars.set(name, fn); return () => vars.delete(name) },
-    section: () => () => {},
-    context: () => () => {},
-  }
-  const ctx = fakeContext({ services: { systemPrompt } })
-  const listBotsTool = { name: 'list_bots', description: 'List bots', parameters: { type: 'object', properties: {} } }
-  const notionTool = { name: 'mcp__notion__search', description: 'Search Notion', parameters: { type: 'object', properties: {} } }
-  const runCodeTool = { name: 'run_code', description: 'Run code', parameters: { type: 'object', properties: {} } }
-  // Simulate DSH 0.3.0 ToolsService: `getAll` exists, `definitions` is removed.
-  delete ctx.tools.definitions
-  ctx.tools.getAll = () => [listBotsTool, notionTool]
-
-  const rt = createRuntime(ctx, { home })
+  const ctx = fakeContext()
+  ctx.llm.stream = options => options
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
-  await rt.load()
-  const connectorVar = vars.get('ds_bot_connector_scope')
-  assert.equal(typeof connectorVar, 'function')
-
-  const botAgent = { id: 'w1', session: { id: 'w1' } }
-  const scopeTeamTools = ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'scopeTeamTools')
-  assert.equal(typeof scopeTeamTools, 'function')
-
-  // 1. Direct assemble(context) without toolStep when connector is disabled: synthesizes filtered toolStep and restores context afterwards.
-  rt.connectorOffFor = botId => (botId === 'w1' ? ['mcp__notion__'] : [])
-  const reusable = { agent: botAgent, scope: botAgent }
-  connectorVar(reusable)
-  assert.equal(reusable.toolStep?.agent, botAgent)
-  assert.deepEqual(reusable.toolStep?.declarations.map(tool => tool.name), ['list_bots'])
-  assert.equal(reusable.toolStep?.declares(listBotsTool), true)
-  assert.equal(reusable.toolStep?.declares(notionTool), false)
-  await scopeTeamTools({ sections: [], contexts: [], variables: {} }, reusable, async () => ({ sections: [], contexts: [], variables: {} }))
-  assert.equal(Object.hasOwn(reusable, 'toolStep'), false, 'restores caller context after waterfall')
-
-  // 2. Re-enabling connector leaves context.toolStep absent so ToolsService declares all tools again.
-  rt.connectorOffFor = () => []
-  connectorVar(reusable)
-  assert.equal(reusable.toolStep, undefined)
-
-  // 3. PTC ToolStep carrying [run_code] keeps exact object identity untouched for WeakMap stepBindings.
-  rt.connectorOffFor = botId => (botId === 'w1' ? ['mcp__notion__'] : [])
-  const ptcStep = { agent: botAgent, declarations: [runCodeTool], declares: def => def === runCodeTool }
-  const ptcCtx = { agent: botAgent, scope: botAgent, toolStep: ptcStep }
-  connectorVar(ptcCtx)
-  assert.equal(ptcCtx.toolStep, ptcStep, 'preserves original ToolStep identity when no tool is filtered')
-
-  // 4. Native ToolStep carrying disabled connector tool filters declarations without mutating original ToolStep.
-  const nativeStep = { agent: botAgent, declarations: [listBotsTool, notionTool], declares: def => def === listBotsTool || def === notionTool }
-  const nativeCtx = { agent: botAgent, scope: botAgent, toolStep: nativeStep }
-  connectorVar(nativeCtx)
-  assert.notEqual(nativeCtx.toolStep, nativeStep)
-  assert.deepEqual(nativeCtx.toolStep.declarations.map(tool => tool.name), ['list_bots'])
-  assert.deepEqual(nativeStep.declarations.map(tool => tool.name), ['list_bots', 'mcp__notion__search'], 'original ToolStep stays intact')
-  await scopeTeamTools({ sections: [], contexts: [], variables: {} }, nativeCtx, async () => ({ sections: [], contexts: [], variables: {} }))
-  assert.equal(nativeCtx.toolStep, nativeStep, 'restores original caller toolStep after waterfall')
-
-  // 5. Interleaved concurrent assemblies sharing one `context`: A finishing first must NOT undo B's active filter.
-  const shared = { agent: botAgent, scope: botAgent, toolStep: nativeStep }
-  let releaseA
-  connectorVar(shared)
-  assert.deepEqual(shared.toolStep.declarations.map(tool => tool.name), ['list_bots'])
-  const pA = scopeTeamTools({ sections: [], contexts: [], variables: {} }, shared, () => new Promise((resolve) => {
-    releaseA = () => resolve({ sections: [], contexts: [], variables: {} })
-  }))
-  await Promise.resolve()
-  // B starts while A is still in flight; A resolves without touching B's override, and B reads its filtered toolStep synchronously.
-  connectorVar(shared)
-  releaseA()
-  const bFiltered = shared.toolStep
-  assert.deepEqual(bFiltered.declarations.map(tool => tool.name), ['list_bots'], 'B observes filtered toolStep without disabled connector')
-  await pA
-  assert.equal(shared.toolStep, nativeStep, 'restores original toolStep once microtasks drain')
-
-  // Same-tick re-entry: A installs (queues microtaskA), observer sits between microtaskA and microtaskB,
-  // B replaces A (queues microtaskB). After microtaskA runs, B's filter must still be active until microtaskB drains.
-  connectorVar(shared)
-  let observedAfterAMicrotask
-  queueMicrotask(() => { observedAfterAMicrotask = shared.toolStep })
-  connectorVar(shared)
-  const bStep = shared.toolStep
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(observedAfterAMicrotask, bStep, 'A microtask must not clear B override installed on the same context')
-  assert.deepEqual(observedAfterAMicrotask.declarations.map(tool => tool.name), ['list_bots'])
-  assert.equal(shared.toolStep, nativeStep, 'B microtask restores original toolStep cleanly')
-
-  // 6. Extensible context inheriting read-only or getter-only toolStep from prototype must not throw TypeError.
-  const roProto = Object.defineProperty({}, 'toolStep', { value: nativeStep, writable: false, enumerable: true, configurable: true })
-  const roCtx = Object.assign(Object.create(roProto), { agent: botAgent, scope: botAgent })
-  assert.doesNotThrow(() => connectorVar(roCtx))
-  assert.equal(roCtx.toolStep, nativeStep)
-  const getterProto = { get toolStep() { return nativeStep } }
-  const getterCtx = Object.assign(Object.create(getterProto), { agent: botAgent, scope: botAgent })
-  assert.doesNotThrow(() => connectorVar(getterCtx))
-  assert.equal(getterCtx.toolStep, nativeStep)
-
-  // 7. Null toolStep with definitions present must not throw or leave synthetic toolSet behind.
-  const origToolSet = { dispose() {}, view: () => new Map([[listBotsTool.name, listBotsTool], [notionTool.name, notionTool]]) }
-  ctx.tools.definitions = () => [listBotsTool, notionTool]
-  const nullStepCtx = { agent: botAgent, scope: botAgent, toolSet: origToolSet, toolStep: null }
-  assert.doesNotThrow(() => connectorVar(nullStepCtx))
-  assert.deepEqual([...nullStepCtx.toolSet.view(botAgent).keys()], ['list_bots'])
-  assert.deepEqual(nullStepCtx.toolStep.declarations.map(tool => tool.name), ['list_bots'])
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(nullStepCtx.toolSet, origToolSet, 'restores original toolSet cleanly after null toolStep assembly')
-  assert.equal(nullStepCtx.toolStep, null, 'restores original null toolStep cleanly')
+  const listBots = { name: 'list_bots', parameters: {} }
+  const notion = { name: 'mcp__notion__search', parameters: {} }
+  const runCode = { name: 'run_code', parameters: {} }
+  const tools = Object.freeze([listBots, notion])
   delete ctx.tools.definitions
+  ctx.tools.getAll = () => tools
+  const rt = createRuntime(ctx, { home })
+  await rt.load()
+  const assemble = ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'assembleBotPrompt')
+  const projectSchemas = ctx.listeners.get('llm/stream').find(fn => fn.name === 'plainConnectorSchemas')
+  const agent = { id: 'w1', session: { id: 'w1' } }
+  const step = Object.freeze({ agent, declarations: tools, declares: def => tools.includes(def) })
+  const captured = Object.freeze({ agent, scope: agent, toolStep: step })
+  const assembly = Object.freeze({ tools, sections: tools.map(tool => ({ name: 'tool:' + tool.name })), contexts: [] })
+  const render = (context, next = async () => assembly) => assemble({}, context, next)
+  const options = { sessionId: 'w1', tools }
+  const checkFiltered = result => {
+    assert.deepEqual(result.tools, [listBots])
+    assert.deepEqual(result.sections, [{ name: 'tool:list_bots' }])
+  }
+  rt.connectorOffFor = id => id === 'w1' ? ['mcp__notion__'] : []
+  const direct = { agent, scope: agent }
+  checkFiltered(await render(direct))
+  assert.equal(Object.hasOwn(direct, 'toolStep'), false)
+  checkFiltered(await render(captured))
+  assert.deepEqual((await projectSchemas(options, () => options)).tools, [listBots])
+  assert.equal(captured.toolStep, step)
+  assert.deepEqual(step.declarations, [listBots, notion])
+  assert.equal(step.declares(notion), true)
+
+  const ptcStep = { agent, declarations: [runCode], declares: def => def === runCode }
+  const ptc = { ...direct, toolStep: ptcStep }
+  const ptcPrompt = { tools: [runCode], contexts: [], sections: [] }
+  assert.equal(await render(ptc, async () => ptcPrompt), ptcPrompt)
+  assert.equal(ptc.toolStep, ptcStep)
+
+  const wait = Promise.withResolvers()
+  const first = render(captured, () => wait.promise)
+  checkFiltered(await render(captured))
+  wait.resolve(assembly)
+  checkFiltered(await first)
+  const inherited = Object.create(captured)
+  checkFiltered(await render(inherited))
+  assert.equal(Object.hasOwn(inherited, 'toolStep'), false)
+  const absent = { ...direct, toolStep: null }
+  checkFiltered(await render(absent))
+  assert.equal(absent.toolStep, null)
+
+  const plain = { agent: { session: { id: 'plain-session' } }, toolStep: step }
+  assert.equal(await render(plain), assembly)
+  rt.connectorOffFor = () => []
+  assert.equal(await render(captured), assembly)
+  assert.equal(await projectSchemas(options, () => options), options)
+  assert.deepEqual(tools, [listBots, notion])
 })

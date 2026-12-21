@@ -15,7 +15,11 @@ concurrency:
 
 jobs:
   test:
-    name: Test result
+    name: Windows tests ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:
@@ -73,31 +77,45 @@ jobs:
         working-directory: ds-bot
         run: npm ci --no-fund --no-audit
       - name: Install the phone link build dependencies
+        id: tools
         working-directory: link
         run: npm ci --no-fund --no-audit
       - name: Slack fixed callback port regression
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.tools.outcome == 'success' }}
         working-directory: ds-bot
         timeout-minutes: 2
         run: node --import ./test/harness-resolve.mjs --test --test-isolation=none --test-reporter=tap test/connectors-slack-flow.test.js
       - name: Current behavior and saved-data regressions
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_COUNT: ${{ strategy.job-total }}
         working-directory: ds-bot
         run: |
-          $files = @(Get-ChildItem -LiteralPath test -File -Filter '*.test.js' |
+          $all = @(Get-ChildItem -LiteralPath test -File -Filter '*.test.js' |
             Where-Object Name -ne 'connectors-slack-flow.test.js' |
             Sort-Object Name |
             ForEach-Object { Join-Path test $_.Name })
+          $index = [int]$env:SHARD_INDEX
+          $count = [int]$env:SHARD_COUNT
+          if ($count -le 0 -or $index -lt 0 -or $index -ge $count) { throw 'Invalid test shard' }
+          $files = @(for ($i = $index; $i -lt $all.Count; $i += $count) { $all[$i] })
           if ($files.Count -eq 0) { throw 'No main suite test files found' }
           node --import ./test/harness-resolve.mjs --test --test-concurrency=4 --test-reporter=tap @files
       - name: Check generated plugin artifacts
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.tools.outcome == 'success' }}
         working-directory: ds-bot
         run: node scripts/build-client.mjs --check && node scripts/build-link.mjs --check
       - name: Lint
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.tools.outcome == 'success' }}
         working-directory: ds-bot
         run: npm run lint
       - name: Source Host Web smoke
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.tools.outcome == 'success' }}
         working-directory: ds-bot
         run: node dev/ci-web-smoke.mjs
       - name: Scan the published tree
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.tools.outcome == 'success' }}
         env:
           SCAN_EXTRA_PATTERNS: ${{ secrets.SCAN_EXTRA_PATTERNS }}
         run: |
@@ -109,3 +127,17 @@ jobs:
           tar -xf $archive -C $tree
           if ($LASTEXITCODE -ne 0) { throw 'Cannot extract the published tree' }
           node scripts/scan.mjs $tree
+
+  result:
+    name: Test result
+    needs: test
+    if: always()
+    runs-on: windows-2025
+    timeout-minutes: 2
+    steps:
+      - name: Require every Windows shard
+        shell: pwsh
+        env:
+          STATUS: ${{ needs.test.result }}
+        run: |
+          if ($env:STATUS -ne 'success') { throw "Windows tests ended with $env:STATUS" }

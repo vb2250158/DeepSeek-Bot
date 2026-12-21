@@ -1440,12 +1440,21 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
     return { host, room, sid, agent, writer, chief, book, rid, marker, text, diskCut, releaseWriterDeliver }
   }
 
+  // The crash snapshot already contains the writer's session ID. Wait for the
+  // missing input itself before the same-ID retry can participate in delivery.
+  const waitForRecoveredWriter = (cold, d) => settle(() => {
+    const writerSid = cold.rt.roomOf(d.room.id).sessions[d.writer.id]
+    const writer = writerSid && cold.root.get('agents')?.get(writerSid)
+    return writer && !cold.rt.roomActive(d.room.id)
+      && allCopies(roomInputs(writer.session.snapshotEvents()), d.marker) > 0
+  }, 6500, 'cold recovery did not deliver the missing writer input')
+
   // Case 1: single member, 0 received after successful async group_relay -> cold adopt recovers strictly 1/1/1.
   {
     const d = await cutAfterSuccess({ partial: false })
     const cold = await createRealDshWebHost(t, { baseDir: d.diskCut })
     await cold.rt.adoptLiveWork({ lazy: true })
-    await settle(() => !cold.rt.roomActive(d.room.id) && cold.rt.roomOf(d.room.id).sessions[d.writer.id] !== undefined, 6500)
+    await waitForRecoveredWriter(cold, d)
     assert.deepEqual((await cold.postBot('send', { sessionId: d.room.id, requestId: d.rid, text: d.text })).body, { ok: true, value: true })
     await delay(400)
     const writerSid = cold.rt.roomOf(d.room.id).sessions[d.writer.id]
@@ -1470,7 +1479,7 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
     const d = await cutAfterSuccess({ partial: true })
     const cold = await createRealDshWebHost(t, { baseDir: d.diskCut })
     await cold.rt.adoptLiveWork({ lazy: true })
-    await settle(() => !cold.rt.roomActive(d.room.id) && cold.rt.roomOf(d.room.id).sessions[d.writer.id] !== undefined, 6500)
+    await waitForRecoveredWriter(cold, d)
     assert.deepEqual((await cold.postBot('send', { sessionId: d.room.id, requestId: d.rid, text: d.text })).body, { ok: true, value: true })
     await delay(400)
     for (const bot of [d.chief, d.writer]) {

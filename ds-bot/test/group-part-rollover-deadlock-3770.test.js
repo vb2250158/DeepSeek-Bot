@@ -62,6 +62,7 @@ function makeGroupTeam(extra = {}) {
 async function startHost({
   home: reuseHome,
   seed = makeGroupTeam(),
+  liveSwitching,
   fail = {},
   services = {},
   modelInfo = { context: { contextWindow: 100_000 }, defaultMaxTokens: 4_000 },
@@ -242,7 +243,7 @@ async function startHost({
         return { agent: agentOf(sid) }
       },
       selectModel: async () => {},
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: {
@@ -262,9 +263,15 @@ async function startHost({
     return origRegister(options)
   }
 
-  const rt = createRuntime(ctx, { home })
+  // Live switches begin after adoption. Only restart fixtures should let the
+  // startup sweep recover switches before the test can queue input and install hooks.
+  const rt = createRuntime(ctx, liveSwitching ? { home, heldBackStartupDelayMs: null } : { home })
   await rt.load()
   await rt.adoptLiveWork?.()
+  if (liveSwitching) {
+    Object.assign(rt.state.switching, liveSwitching)
+    await rt.save({ required: true })
+  }
   rt.applyPermission = async () => {}
 
   // Pre-create initial sessions in the live map so session/event hooks find them.
@@ -1555,7 +1562,7 @@ test('R1 P2 (#3770): quick second manual Retry, sourceMissing block cleanup, bac
     const seed = makeGroupTeam()
     seed.rooms.r1.segments = { b1: [{ sessionId: 'g-b1-1', endedAt: Date.now() - 1_000 }] }
     seed.rooms.r1.sessions.b1 = 'g-b1-2'
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-1': {
         botId: 'b1',
         roomId: 'r1',
@@ -1567,6 +1574,7 @@ test('R1 P2 (#3770): quick second manual Retry, sourceMissing block cleanup, bac
     let failTarget = true
     const host = await startHost({
       seed,
+      liveSwitching,
       onFollowup(sid) {
         if (sid === 'g-b1-2' && failTarget) throw new Error('still flaking')
       },
@@ -1595,13 +1603,14 @@ test('R1 P2 (#3770): quick second manual Retry, sourceMissing block cleanup, bac
     const seed = makeGroupTeam()
     seed.rooms.r1.segments = { b1: [{ sessionId: 'g-b1-1', endedAt: Date.now() - 1_000 }] }
     seed.rooms.r1.sessions.b1 = 'g-b1-2'
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-1': { botId: 'b1', roomId: 'r1', since: Date.now() - 5_000 },
     }
     seed.bots.b1.blocked = { code: 'PART_SWITCH_FAILED', roomId: 'r1', sessionId: 'g-b1-2', at: Date.now() - 1_000 }
     const missingErr = Object.assign(new Error('Session not found'), { code: 'session/not-found' })
     const host = await startHost({
       seed,
+      liveSwitching,
       fail: { resolve: new Set(['g-b1-1']), resolveError: missingErr },
     })
     t.after(async () => { await host.stop() })
@@ -1934,9 +1943,9 @@ test('R2 P1-1 (#3770): sync recoverStrandedRunningWork must NOT bypass hasHeldPa
 
   // 2. Even WITHOUT any delivery-status backend (no deliveryStatus, no page, no sessionQuery,
   //    no snapshotEvents on live agent), sync still defers AND async still runs hasHeldPartDelivery!
-  const origPage = host.ctx.sessionController.page
+  const origPage = host.ctx.sessionController.events
   const origSnapshotEvents = host.agentOf('g-b1-2').session.snapshotEvents
-  host.ctx.sessionController.page = undefined
+  host.ctx.sessionController.events = undefined
   host.agentOf('g-b1-2').session.snapshotEvents = undefined
   try {
     const syncNoBackend = rt.recoverStrandedRunningWork(work.workId, { reason: 'periodic_reconcile' })
@@ -1950,7 +1959,7 @@ test('R2 P1-1 (#3770): sync recoverStrandedRunningWork must NOT bypass hasHeldPa
     assert.equal(db.getWork(work.workId).activeDeliveryKey, deliveryKey)
     assert.equal(host.agentOf('g-b1-2').calls.length, 0)
   } finally {
-    host.ctx.sessionController.page = origPage
+    host.ctx.sessionController.events = origPage
     host.agentOf('g-b1-2').session.snapshotEvents = origSnapshotEvents
   }
 
@@ -2679,7 +2688,7 @@ test('R2 P2-5 (#3770): simultaneous stalled background task:* and foreground DM 
 test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before old part, detects handoffPending info/joined, and inspectDeliveryStatusFromEvents clears stale targetTurn on step-1 re-queue', async (t) => {
   // Subcase A: mid-turn CONTEXT_WINDOW_EXCEEDED failure on old part A (`g-b1-1`) with
   // `handoffPending: true` (`handoffMeta.info` + `handoffMeta.joined`) stalled on A -> B (`g-b1-2`).
-  // Old part A returns realistic failure events (NOT empty page()). Reconciler must hold both works
+  // Old part A returns realistic failure events (NOT empty events()). Reconciler must hold both works
   // (never settle `failed`, never double-requeue), both when B has a status backend and when only A does.
   {
     const seed = makeGroupTeam()
@@ -2795,7 +2804,7 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
     agentA.inbox.nextStep.length = 0
     agentA.inbox.nextTurn.length = 0
     const pageQueries = []
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       pageQueries.push(address.sessionId)
       if (address.sessionId === 'g-b1-1') {
         return { records: oldPartEvents.map(event => ({ event })), hasMore: false }
@@ -2864,9 +2873,9 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
       { seq: 2, type: 'user/message', data: { source: { kind: SOURCE_KIND, coordWorkId: w3.workId, idempotencyKey: key3, coordClaimToken: claim3.claimToken } } },
       { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'error', error: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context length exceeded' } } } },
     )
-    const origPage = host.ctx.sessionController.page
+    const origPage = host.ctx.sessionController.events
     const origSnapB = host.agentOf('g-b1-2').session.snapshotEvents
-    host.ctx.sessionController.page = undefined
+    host.ctx.sessionController.events = undefined
     host.agentOf('g-b1-2').session.snapshotEvents = undefined
     try {
       const rec3 = await rt.recoverStrandedRunningWorkAsync(w3.workId, { reason: 'periodic_reconcile', kick: true })
@@ -2875,13 +2884,13 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
       assert.equal(db.getWork(w3.workId).status, 'running')
       assert.equal(db.getWork(w3.workId).activeDeliveryKey, key3)
     } finally {
-      host.ctx.sessionController.page = origPage
+      host.ctx.sessionController.events = origPage
       host.agentOf('g-b1-2').session.snapshotEvents = origSnapB
     }
   }
 
   // Subcase B: step-1 `switchBeforeStep` takeover re-queues M back into A.inbox and ends turn 1
-  // with `turn/end(1, completed)`. After A leaves memory (cold page() read), `inspectDeliveryStatusFromEvents`
+  // with `turn/end(1, completed)`. After A leaves memory (cold events() read), `inspectDeliveryStatusFromEvents`
   // must clear stale `targetTurn` and return `queued` (NOT `{ status: 'completed', consumed: false }`),
   // so `recoverStrandedRunningWorkAsync` NEVER settles unexecuted work as empty `done`!
   {
@@ -2937,9 +2946,9 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
     assert.equal(inspected.status, 'queued', `re-queued step-1 takeover must report queued, got ${JSON.stringify(inspected)}`)
     assert.equal(inspected.consumed, false)
 
-    // Evict g-b1-1 from live agents so recoverStrandedRunningWorkAsync reads cold events via page().
+    // Evict g-b1-1 from live agents so recoverStrandedRunningWorkAsync reads cold events via events().
     host.agents.delete('g-b1-1')
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') {
         return { records: step1TakeoverEvents.map(event => ({ event })), hasMore: false }
       }
@@ -3000,7 +3009,7 @@ test('R3 P0 (#3770): recoverStrandedRunningWorkAsync queries destination before 
     ]
     host.agents.delete('g-b1-1')
     host.agents.delete('g-b1-2')
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') return { records: oldAbortedEvents.map(event => ({ event })), hasMore: false }
       if (address.sessionId === 'g-b1-2') return { records: destQueuedEvents.map(event => ({ event })), hasMore: false }
       return { records: [], hasMore: false }
@@ -3727,6 +3736,10 @@ test('R4 P1-3 (#3770): groupSessionFor serializes concurrent callers per (roomId
 
   rt.desiredModel = async () => 'deepseek/deepseek-chat'
   rt.desiredEffort = async () => undefined
+  host.ctx.sessionController.selectSessionModel = async ({ sessionId, ...selected }) => ({
+    selected,
+    asOfSeq: host.agentOf(sessionId).session.seq,
+  })
   const origSelect = rt.selectSessionModel
   rt.selectSessionModel = async (...args) => {
     selectEntered.resolve()
@@ -4065,7 +4078,7 @@ test('R4 P2-6 (#3770): recoverStrandedRunningWorkAsync re-checks latestDestSid e
     host.agents.delete('g-b1-2')
     let bQueryCount = 0
     let bCompletedMidAwait = false
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-2') {
         bQueryCount += 1
         return {
@@ -4143,7 +4156,7 @@ test('R4 P2-6 (#3770): recoverStrandedRunningWorkAsync re-checks latestDestSid e
     host.agents.delete('g-b1-1')
     host.agents.delete('g-b1-2')
     let bAbortedMidAwait = false
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-2') {
         return {
           records: (bAbortedMidAwait ? destAbortedUnconsumedEvents : []).map(event => ({ event })),
@@ -4246,7 +4259,7 @@ test('R4 P2-7 (#3770): after missing-session /new-part during non-stalled state.
   const seed = makeGroupTeam()
   seed.rooms.r1.segments = { b1: [{ sessionId: 'g-b1-1', endedAt: Date.now() - 2_000, fallback: 'overflow' }] }
   seed.rooms.r1.sessions.b1 = 'g-b1-2'
-  seed.switching = {
+  const liveSwitching = {
     'g-b1-1': {
       botId: 'b1',
       roomId: 'r1',
@@ -4258,6 +4271,7 @@ test('R4 P2-7 (#3770): after missing-session /new-part during non-stalled state.
   const missingErr = Object.assign(new Error('Session not found'), { code: 'session/not-found' })
   const host = await startHost({
     seed,
+    liveSwitching,
     fail: { resolve: new Set(['g-b1-2']), resolveError: missingErr },
   })
   t.after(async () => { await host.stop() })
@@ -4500,7 +4514,7 @@ test('Devin P1-2 (#3770): recoverGroupNewPart (/new-part) succeeds on stalled id
     const seed = makeGroupTeam()
     // Seed 4 prior failed attempts so the next pre-commit createSession failure exhausts the
     // retry budget and executes the stall/park path at parts.js:4898-4925.
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-1': {
         botId: 'b1',
         roomId: 'r1',
@@ -4512,6 +4526,7 @@ test('Devin P1-2 (#3770): recoverGroupNewPart (/new-part) succeeds on stalled id
     const fail = { create: new Error('persistent createSession failure') }
     const host = await startHost({
       seed,
+      liveSwitching,
       fail,
       services: {
         tokenMeter: { measure: () => ({ totalTokens: 100_000 }) },
@@ -4902,7 +4917,7 @@ test('R6 P1-2 + P2-2 (#3770): rebindPendingContinuation fails closed without del
 
     // Remove every delivery status backend for old session 'g-b1-1', while keeping cold inbox reader.
     host.agents.delete('g-b1-1')
-    delete host.ctx.sessionController.page
+    delete host.ctx.sessionController.events
     delete host.ctx.sessionController.deliveryStatus
     let coldInboxReads = 0
     rt.readSessionInbox = async () => {
@@ -5048,7 +5063,7 @@ test('R6 P1-2 + P2-2 (#3770): rebindPendingContinuation fails closed without del
     }))
     assert.equal(db.getWork(work.workId).meta?.activeDirectContinuation, undefined, 'wasPreviouslyClaimedOnOld must be false')
 
-    // Force `queryDeliveryStatus` onto `sessionController.page` and time out attempt #1.
+    // Force `queryDeliveryStatus` onto `sessionController.events` and time out attempt #1.
     host.agents.delete('g-b1-1')
     rt.dispatchActivationTimeoutMs = 40
     rt.schedulerRetryInitialMs = 25
@@ -5057,7 +5072,7 @@ test('R6 P1-2 + P2-2 (#3770): rebindPendingContinuation fails closed without del
     let releaseSecondPage
     const secondPageStarted = new Promise((resolve) => { secondPageEntered = resolve })
     const secondPageGate = new Promise((resolve) => { releaseSecondPage = resolve })
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') {
         pageAttempts += 1
         if (pageAttempts === 1) return new Promise(() => {})
@@ -5109,7 +5124,7 @@ test('R6 P1-3 (#3770): handOnHeld post-await and mid-loop stall re-checks block 
     const seed = makeGroupTeam()
     seed.rooms.r1.segments = { b1: [{ sessionId: 'g-b1-0', endedAt: Date.now() - 10_000 }] }
     seed.rooms.r1.sessions.b1 = 'g-b1-1'
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-0': {
         botId: 'b1',
         roomId: 'r1',
@@ -5117,7 +5132,7 @@ test('R6 P1-3 (#3770): handOnHeld post-await and mid-loop stall re-checks block 
         attempts: 1,
       },
     }
-    const host = await startHost({ seed })
+    const host = await startHost({ seed, liveSwitching })
     t.after(async () => { await host.stop() })
     const { rt } = host
 
@@ -5171,7 +5186,7 @@ test('R6 P1-3 (#3770): handOnHeld post-await and mid-loop stall re-checks block 
       ],
     }
     seed.rooms.r1.sessions.b1 = 'g-b1-2'
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-0': {
         botId: 'b1',
         roomId: 'r1',
@@ -5185,7 +5200,7 @@ test('R6 P1-3 (#3770): handOnHeld post-await and mid-loop stall re-checks block 
         attempts: 4,
       },
     }
-    const host = await startHost({ seed })
+    const host = await startHost({ seed, liveSwitching })
     t.after(async () => { await host.stop() })
     const { rt } = host
 
@@ -5224,7 +5239,7 @@ test('R6 P1-3 (#3770): handOnHeld post-await and mid-loop stall re-checks block 
     const seed = makeGroupTeam()
     seed.rooms.r1.segments = { b1: [{ sessionId: 'g-b1-0', endedAt: Date.now() - 10_000 }] }
     seed.rooms.r1.sessions.b1 = 'g-b1-1'
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-0': {
         botId: 'b1',
         roomId: 'r1',
@@ -5235,6 +5250,7 @@ test('R6 P1-3 (#3770): handOnHeld post-await and mid-loop stall re-checks block 
     let hostRef
     const host = await startHost({
       seed,
+      liveSwitching,
       onFollowup(sid) {
         if (sid === 'g-b1-1' && hostRef !== undefined) {
           hostRef.rt.state.switching['g-b1-1'] = {
@@ -5440,7 +5456,7 @@ test('R7 P1-A (#3770): fresh uncommitted direct continuation release clears meta
 
     // Remove every delivery status backend for old session 'g-b1-1'.
     host.agents.delete('g-b1-1')
-    delete host.ctx.sessionController.page
+    delete host.ctx.sessionController.events
     delete host.ctx.sessionController.deliveryStatus
 
     let bFollowups = 0
@@ -5515,7 +5531,7 @@ test('R7 P1-A (#3770): fresh uncommitted direct continuation release clears meta
     assert.equal(afterWork.meta?.activeDirectContinuation?.claimToken, afterWork.claimToken)
   }
 
-  // Subcase 2: mid-resolveAgent(B) rollover B -> C when `sessionController.page` produces
+  // Subcase 2: mid-resolveAgent(B) rollover B -> C when `sessionController.events` produces
   // `{ status: 'not_found', truncated: true }` -> fresh claim release clears meta.activeDirectContinuation
   // so `wasPreviouslyClaimedOnOld` is false and C still receives the continuation exactly once.
   {
@@ -5538,7 +5554,7 @@ test('R7 P1-A (#3770): fresh uncommitted direct continuation release clears meta
 
     host.agents.delete('g-b1-1')
     let pageCalls = 0
-    host.ctx.sessionController.page = async ({ address }) => {
+    host.ctx.sessionController.events = async ({ address }) => {
       if (address.sessionId === 'g-b1-1') {
         pageCalls += 1
         // Returning hasMore=true with an event lacking `seq` causes queryDeliveryStatus to set truncated=true.
@@ -6027,7 +6043,7 @@ test('R7 P2-1 + P2-2 (#3770): handOnHeld checks live stalled barrier before acti
       ],
     }
     seed.rooms.r1.sessions.b1 = 'g-b1-2'
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-0': {
         botId: 'b1',
         roomId: 'r1',
@@ -6048,6 +6064,7 @@ test('R7 P2-1 + P2-2 (#3770): handOnHeld checks live stalled barrier before acti
     let targetFollowups = 0
     const host = await startHost({
       seed,
+      liveSwitching,
       onFollowup(sid) {
         if (sid === 'g-b1-2' && hostRef !== undefined) {
           targetFollowups += 1
@@ -6094,7 +6111,7 @@ test('R7 P2-1 + P2-2 (#3770): handOnHeld checks live stalled barrier before acti
       ],
     }
     seed.rooms.r1.sessions.b1 = 'g-b1-2'
-    seed.switching = {
+    const liveSwitching = {
       'g-b1-0': {
         botId: 'b1',
         roomId: 'r1',
@@ -6117,7 +6134,7 @@ test('R7 P2-1 + P2-2 (#3770): handOnHeld checks live stalled barrier before acti
       },
     }
 
-    const host = await startHost({ seed })
+    const host = await startHost({ seed, liveSwitching })
     t.after(async () => { await host.stop() })
     const { rt } = host
 

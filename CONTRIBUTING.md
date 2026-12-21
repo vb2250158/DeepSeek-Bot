@@ -129,7 +129,7 @@ Run `npm ci` in `ds-bot/` for plugin tools. The source host supplies `@deepseek-
 
 Select checks for the affected surface using the [test policy](docs/dev/testing.md), and reuse passing evidence whose inputs have not changed. Keep current-version behavior, saved-data, Session, binding, memory and recovery assertions. Documentation or CI-only changes do not require unrelated full historical acceptance.
 
-The single Windows **Test result** CI job runs current behavior regressions, generated-artifact consistency, lint, source Host Web smoke and a leak scan of the tracked publication tree. It has no old-DSH, multi-Node or multi-OS matrix and does not automatically test or package desktop, mobile, Docker or SDK products. The test policy owns the source-host preparation and commands.
+The **Test result** check requires all three Windows test jobs to pass. Together they run current behavior regressions, generated-artifact consistency, lint, source Host Web smoke and a leak scan of the tracked publication tree. It has no old-DSH, multi-Node or multi-OS matrix and does not automatically test or package desktop, mobile, Docker or SDK products. The test policy owns the source-host preparation and commands.
 
 ## Write a change
 

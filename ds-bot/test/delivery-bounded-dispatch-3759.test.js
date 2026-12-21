@@ -2248,7 +2248,7 @@ test('Issue #3759 (P1-2 silent notes after late cold activation): pending SQLite
         capabilities: { ...capabilities },
         create: async () => ({ sessionId: 's-new' }),
         selectModel: async () => {},
-        page: async () => ({ events: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         async resolveAgent(sessionId) {
           if (sessionId === 'dm-b') {
             const ag = await resolveWriterBehavior()
@@ -2652,7 +2652,7 @@ test('Issue #3759 (R3 F1 Trace A & B + lease/chat guards): overlapping cold disp
         capabilities: { zeroWakeNote: true, idempotency: true },
         create: async () => ({ sessionId: 's-new' }),
         selectModel: async () => {},
-        page: async () => ({ events: [], hasMore: false }),
+        events: async () => ({ records: [], hasMore: false }),
         async resolveAgent(sessionId) {
           if (sessionId === 'dm-b') return { agent: await resolveWriter() }
           const ag = agentsMap.get(sessionId)

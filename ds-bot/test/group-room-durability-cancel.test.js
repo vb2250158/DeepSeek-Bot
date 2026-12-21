@@ -49,6 +49,11 @@ test('PR #3128 R34 P1-1: completed handoff takeover on superseded room part does
       } else {
         newAt.resolve(payload.agent.id)
         await newGo.promise
+        // The host returns a failed pre-step claim to the inbox by default.
+        // Discard only this claim to exercise a replacement with no retry path.
+        assert.deepEqual(payload.messages.map(message => message.source?.rpcId), [rid])
+        assert.equal(payload.agent.inbox.nextStep.length + payload.agent.inbox.nextTurn.length, 0)
+        payload.agent.inbox.clear()
         throw new Error('R34 isolated replacement pre-step failure')
       }
     }
@@ -83,6 +88,7 @@ test('PR #3128 R34 P1-1: completed handoff takeover on superseded room part does
   assert.equal(newEvents.filter(e => e.type === 'user/message' && e.data?.source?.rpcId === rid).length, 0)
   assert.equal(oldEvents.filter(e => e.type === 'turn/end').at(-1)?.data?.reason?.kind, 'completed')
   assert.equal(newEvents.filter(e => e.type === 'turn/end').at(-1)?.data?.reason?.kind, 'error')
+  assert.match(newEvents.filter(e => e.type === 'turn/end').at(-1).data.reason.error.message, /R34 isolated replacement pre-step failure/)
 
   const witness = await createRealDshWebHost(t, { baseDir: host.snapshotCrashDisk() })
   await witness.rt.load()
@@ -1802,6 +1808,10 @@ test('PR #3128 R39 P1-2: if restored A fails on second claim before user/message
   let trippedSecondClaim = false
   const offPreStep = cold1.root.on('agent/pre-step', async (payload, next) => {
     if (payload?.agent?.id === sid && !trippedSecondClaim && (payload.messages ?? []).some(m => m?.source?.rpcId === ridA)) {
+      // Model a terminal second claim, not a pending retry of the restored input.
+      assert.deepEqual(payload.messages.map(message => message.source?.rpcId), [ridA])
+      assert.equal(payload.agent.inbox.nextStep.length + payload.agent.inbox.nextTurn.length, 0)
+      payload.agent.inbox.clear()
       trippedSecondClaim = true
       throw new Error('R39 simulated second claim failure before user/message')
     }

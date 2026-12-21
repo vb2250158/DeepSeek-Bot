@@ -218,6 +218,10 @@ test('plugin activation installs the global guard and dispose restores Socket.pr
   const plugin = await import('ds-bot')
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-h2-idle-'))
   const ctx = fakeContext()
+  ctx.plugin = async definition => {
+    if (definition.inject.some(name => ctx.get(name) === undefined)) return
+    await definition.apply(ctx)
+  }
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
 
   try {

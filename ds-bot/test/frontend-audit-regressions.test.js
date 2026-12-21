@@ -121,6 +121,7 @@ test('every --bt-* CSS variable referenced in client styles is defined or an all
   for (const file of files) {
     const src = readFileSync(join(clientDir, file), 'utf8')
     for (const m of src.matchAll(/(--bt-[a-z0-9-]+)\s*:/gi)) defined.add(m[1])
+    for (const m of src.matchAll(/\.setProperty\(\s*['"](--bt-[a-z0-9-]+)['"]\s*,/gi)) defined.add(m[1])
     for (const m of src.matchAll(/var\(\s*(--bt-[a-z0-9-]+)/gi)) {
       if (!used.has(m[1])) used.set(m[1], file)
     }
@@ -898,7 +899,7 @@ test('room-chat adapter renders distinct group members and round events in ChatR
     assert.equal(events.length, 3, 'all 3 group events (done, failed, schedule) must render via RelayEvent')
     assert.match(textOf(events[0]), /Alpha finished its work/)
     assert.match(textOf(events[1]), /Beta stopped:/)
-    assert.match(textOf(events[2]), /Task: Daily digest/)
+    assert.equal(textOf(events[2]), 'Scheduled task: Daily digest')
     assert.doesNotMatch(fullText, /Message from/, 'group events must never misrender as 1:1 "Message from"')
 
     // Group failure rows surface HTTP status, extracted provider reason, and expandable technical details.
