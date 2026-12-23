@@ -1450,10 +1450,22 @@ export function install(rt) {
         try {
           advanceWriteGeneration(sessionId)
           if (typeof ctx.sessionController?.selectSessionModel === 'function') {
-            return await ctx.sessionController.selectSessionModel({
-              sessionId, provider, model,
-              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-            })
+            const selectAndFlush = async () => {
+              const result = await ctx.sessionController.selectSessionModel({
+                sessionId, provider, model,
+                ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+              })
+              // The Bot's saved selection must refer to a committed Session event after restart.
+              const sessions = serviceOf(ctx, 'sessions')
+              if (typeof sessions?.flush === 'function') {
+                const session = sessions.get?.(sessionId)
+                if (session === undefined || await sessions.flush(session) === false) {
+                  throw new Error(`The model selection of Session "${sessionId}" was not saved.`)
+                }
+              }
+              return result
+            }
+            return await (typeof rt.withSessionLease === 'function' ? rt.withSessionLease(sessionId, selectAndFlush) : selectAndFlush())
           }
           const applied = await selectOnAgent(sessionId, route)
           if (applied !== undefined) return applied

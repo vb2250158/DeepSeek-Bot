@@ -679,6 +679,44 @@ test('a successful real selection persists a witness that a cold restart can use
   assert.deepEqual(second.selected, [])
 })
 
+test('native model selection is flushed under the Session lease before saving its witness', async () => {
+  const { rt, selected } = bench()
+  const session = { id: 'g1' }
+  const route = { provider: 'deepseek', model: 'v4-flash' }
+  const writes = []
+  let leased = false
+  let currentSession
+  let flushSucceeds = false
+  rt.withSessionLease = async (id, run) => {
+    assert.equal(id, session.id)
+    leased = true
+    try { return await run() } finally { leased = false }
+  }
+  rt.ctx.sessions = {
+    get: id => id === session.id ? currentSession : undefined,
+    async flush(target) {
+      assert.equal(target, session)
+      assert.equal(leased, true)
+      assert.equal(rt.state.sessionModelSelections, undefined)
+      writes.push('Session')
+      return flushSucceeds
+    },
+  }
+  rt.save = async () => { writes.push('team') }
+
+  await assert.rejects(rt.selectSessionModel(session.id, route), /model selection.*was not saved/)
+  assert.equal(rt.state.sessionModelSelections, undefined)
+  assert.deepEqual(writes, [])
+  currentSession = session
+  await assert.rejects(rt.selectSessionModel(session.id, route), /model selection.*was not saved/)
+  assert.equal(rt.state.sessionModelSelections, undefined)
+  flushSucceeds = true
+  await rt.selectSessionModel(session.id, route)
+  assert.deepEqual(writes, ['Session', 'Session', 'team'])
+  assert.deepEqual(selected, Array(3).fill('g1:deepseek/v4-flash'))
+  assert.deepEqual(rt.state.sessionModelSelections.g1, { requested: route, resolved: route })
+})
+
 test('a resolved default thinking level does not change the requested route witness', async () => {
   const route = { provider: 'deepseek', model: 'v4-flash' }
   const services = storedSessions({ g1: { selection: route } })

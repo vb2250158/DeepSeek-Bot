@@ -41,6 +41,21 @@ const isContextOnlyUserMessage = m => (
 const lastNonContextUserMessage = options =>
   (options?.messages ?? []).findLast(m => m.role === 'user' && !isContextOnlyUserMessage(m))
 
+test('folder suggestions use the registered workspace directories', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const state = await host.postBot('state', {})
+  assert.equal(state.body.ok, true)
+  const project = mkdtempSync(join(host.baseDir, 'project-'))
+  await host.root.workspaceRegistry.create(project, 'Project folder')
+
+  const team = join(host.home, 'workspace')
+  const folders = await host.postBot('folders', {})
+  assert.equal(host.rt.teamFolder(), team)
+  assert.equal(folders.body.value.team, team)
+  assert.deepEqual(folders.body.value.folders.find(entry => entry.path === project), { path: project, title: 'Project folder' })
+  assert.equal(folders.body.value.folders.some(entry => entry.path === team), false)
+})
+
 test('PR #3128 R3 P1-1: live /api/bot/session SSE user/message before disk flush never suppresses or clears FailedSendBar on flush failure, while post-flush send-confirmed and persisted snapshot do', async (t) => {
   clearFailedSends()
   t.after(() => clearFailedSends())
@@ -1283,7 +1298,7 @@ test('PR #3128 R6 P2: pre-step stripping stale committed nextTurn head re-wakes 
   const off = host.root.on('agent/pre-step', (payload, next) => {
     if (payload.agent.id === sid) observed.push(payload.messages.map(m => m.source?.rpcId))
     return next()
-  }, true)
+  }, { prepend: true })
   t.after(off)
 
   // Replay residual stale committed item to nextTurn head, then wake with a fresh nextTurn message.
@@ -2504,7 +2519,7 @@ test('PR #3128 R10 P1: failed opening rt.save() in auto-recovery releases recove
     await settle(() => !restarted.rt.roomActive(room.id), 5000)
     await delay(700)
 
-    assert.equal(restarted.root.get('agents')?.get(unreceived.writerSid), undefined, 'stopped room must not revive after failed opening save')
+    assert.equal(restarted.root.get('agents')?.get(unreceived.writerSid) === undefined, true, 'stopped room must not revive after failed opening save')
     const disk = await restarted.rt.readSessionEvidence(unreceived.writerSid, ioTimeoutSignal(5000), { preferPersisted: true })
     assert.equal(receiptsByKey(disk.events, unreceived.key).length, 0)
     assert.equal(

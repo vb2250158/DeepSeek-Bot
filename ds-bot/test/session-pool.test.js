@@ -1002,7 +1002,11 @@ test('real DSH SessionController: concurrent rt.save() / syncScopedTools during 
 
   const evictPromise = rt.evictIdleSessions({ idleUnloadMs: 0 })
   try {
-    await releaseEntered.promise
+    const outcome = await Promise.race([
+      releaseEntered.promise.then(() => 'entered'),
+      evictPromise.then(result => ({ result })),
+    ])
+    assert.equal(outcome, 'entered', `eviction finished before release: ${JSON.stringify(outcome)}`)
     assert.equal(rt.isSessionDisposing(sid), true, 'session is marked disposing during release')
     // Must neither throw nor re-attach scoped tools/shell shadows onto the disposing Agent.
     await rt.save()

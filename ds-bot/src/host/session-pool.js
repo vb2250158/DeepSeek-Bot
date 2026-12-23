@@ -9,7 +9,7 @@ import { mkdir } from 'node:fs/promises'
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { SESSION_IDLE_SWEEP_MS, SESSION_IDLE_UNLOAD_MS } from './constants.js'
-import { rootOf, serviceOf, unwrapService } from './services.js'
+import { rootOf, serviceOf, unwrapService, workspaceDirectoryOf } from './services.js'
 
 const DSH_AGENT_PKG = '@deepseek-ai/dsh-agent'
 const DSH_FORK_PKGS = ['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session/fork']
@@ -937,7 +937,7 @@ export function install(rt) {
         throw Object.assign(new Error(`workspace "${workspaceId}" not found`), { code: 'workspace/not-found' })
       }
     }
-    const targetCwd = workspace?.path ?? cwd
+    const targetCwd = workspace === undefined ? cwd : workspaceDirectoryOf(ctx.workspaceRegistry, workspace) ?? cwd
     if (typeof targetCwd !== 'string' || targetCwd === '') {
       return ctx.sessionController.create(request)
     }

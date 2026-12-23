@@ -14,6 +14,13 @@ export function serviceOf(ctx, name) {
   }
 }
 
+/** Resolve the directory where a workspace starts new Sessions. */
+export function workspaceDirectoryOf(registry, workspace) {
+  return workspace.defaultEnvironmentId === undefined
+    ? workspace.path
+    : registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+}
+
 const CORDIS_ROOT = Symbol.for('cordis.root')
 const CORDIS_ORIGINAL = Symbol.for('cordis.original')
 
