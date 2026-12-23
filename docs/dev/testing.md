@@ -6,15 +6,15 @@ This fork tests its current DS Bot behavior on one source Web host. It does not 
 |---|---|
 | Platform | Windows x64; GitHub runner `windows-2025` |
 | Node.js | `24.22.3` |
-| npm, plugin tools | `11.12.1` |
+| npm, plugin tools | `11.19.1` |
 | pnpm, Core source dependencies | `11.28.5` |
-| Core source | [`deepseek-ai/deepseek-harness@9e7a0955611d0ce6ad198b8b750cbb90ee1d120b`](https://github.com/deepseek-ai/deepseek-harness/commit/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b) |
-| Core host version | `0.3.0-rc.4` |
+| Core source | [`deepseek-ai/deepseek-harness@c6539ebc8944965a06ebcc78df817f79feaea9fb`](https://github.com/deepseek-ai/deepseek-harness/commit/c6539ebc8944965a06ebcc78df817f79feaea9fb) |
+| Core host version | `0.4.0-alpha.1` |
 | Runtime entry | Source `dsh` Web profile through `@deepseek-ai/dsh/profile-boot` |
 
 This table declares the source verification target; it does not report a production installation. DS Bot source releases remain candidates until its actual profile installation, loaded source and Web behavior are verified. Production switching belongs to the environment-maintenance owner.
 
-The source target matches Core `0.3.0-rc.4`. The environment owner records formal plugin adoption after verifying the installed combination.
+DS Bot 0.4.15-rabi.5 admits Core 0.4.0-alpha.1 with Cordis 4.2.2-alpha.1 and Schemastery 3.20.2-alpha.1. Its peer ranges retain the previously declared Core versions and stable Cordis and Schemastery releases. The Cordis and Schemastery ranges split stable releases at the corresponding version so npm semver retains each listed prerelease.
 
 ## Prepare the source host
 
@@ -43,7 +43,7 @@ npm run lint
 node dev/ci-web-smoke.mjs
 ```
 
-The Web smoke creates and removes its own temporary Home/profile, starts the public source Web profile on a dynamically allocated loopback port, checks authenticated HTML, the Bot API, persisted import of synthetic legacy group and pair messages, and exact served client bytes, and verifies public shutdown with exit code zero and a closed port. It uses no production profile, credentials or model calls.
+The Web smoke creates and removes a temporary Home and profile with no configured model or production credentials. It starts the public source Web profile on a dynamically allocated loopback port, checks authenticated HTML, verifies acceptance, idempotency and conflict handling for a synthetic Bot delivery, compares the served Client code with the built plugin, and waits for graceful shutdown with exit code zero.
 
 ## Default CI and local evidence
 
