@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { format } from 'node:util'
 import { createRuntime } from '../index.js'
-import { clipAgentsMarkdown, readAgentsContext, resolveBotAgentsContext, resolveBotAgentsFolder } from '../src/host/agents-context.js'
+import { clipAgentsMarkdown, readAgentsContext, readAgentsFileStatus, resolveBotAgentsContext, resolveBotAgentsFolder } from '../src/host/agents-context.js'
 import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { tidyRequest } from '../src/host/memory-copy.js'
 import { teamRepoNoiseProblem } from '../src/host/memory-entries.js'
@@ -179,7 +179,7 @@ test('teamRepoNoiseProblem rejects single-repo volatile details while sparing st
 })
 
 test('memory-review injects Bot instructions and AGENTS.md, gates team repo noise, and keeps sidebar-hidden Bots on catch-up', async (t) => {
-  const project = mkdtempSync(join(tmpdir(), 'ds-bot-proj-rev-'))
+  const project = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-proj-rev-')))
   t.after(() => rmSync(project, { recursive: true, force: true, maxRetries: 5 }))
   writeFileSync(join(project, 'AGENTS.md'), '# Project Rules\n- Never commit build artifacts.\n')
 
@@ -224,7 +224,14 @@ test('memory-review injects Bot instructions and AGENTS.md, gates team repo nois
   assert.equal(env.requests.length, 2)
   const prompt = env.requests[0].messages[0].content[0].text
   assert.match(prompt, /Bot's current instructions[\s\S]*Coordinate the team cleanly\./)
-  assert.match(prompt, /Project AGENTS\.md[\s\S]*Never commit build artifacts\./)
+  const projectRules = /Project AGENTS\.md[\s\S]*Never commit build artifacts\./
+  if (!projectRules.test(prompt)) {
+    const bot = env.rt.botOf('m1')
+    const { status } = await readAgentsFileStatus(project, { rt: env.rt, botId: 'm1' })
+    const folder = await resolveBotAgentsFolder(env.rt, bot, { sessionId: env.rt.chatOf('m1') })
+    t.diagnostic(`Project instructions file status: ${status}; saved folder matches: ${bot?.workDir === project}; review resolves fixture folder: ${folder === project}`)
+  }
+  assert.match(prompt, projectRules)
 
   // Repo-volatile team entry was rejected while valid cross-project team entry landed.
   const shared = env.readMem('team', 'shared.md')

@@ -8,6 +8,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
+import * as Jsonl from '@deepseek-ai/dsh-session-persistence-jsonl'
+import Storage from '@deepseek-ai/dsh-storage'
+import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
+import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createRuntime } from '../index.js'
@@ -44,6 +48,10 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
   const home = mkdtempSync(join(tmpdir(), 'dsb-1409-'))
   const root = new Context()
   await mountAgentLoopTestDependencies(root)
+  await root.plugin(Storage)
+  await root.plugin(StorageJson, { root: join(home, 'storage') })
+  await root.plugin(StorageDomain, { backend: 'json' })
+  await root.plugin(typeof Jsonl.apply === 'function' ? Jsonl : Jsonl.default, { root: join(home, 'sessions') })
   await root.plugin(TokenMeter)
   await root.plugin(BasicCompactionEngine)
 

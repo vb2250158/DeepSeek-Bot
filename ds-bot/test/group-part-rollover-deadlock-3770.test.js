@@ -247,6 +247,7 @@ async function startHost({
     },
     sessionTitle: { rename: async () => {} },
     sessions: {
+      get: sessionId => agents.get(sessionId)?.session,
       flush: async (session) => {
         if (fail.flush === true || fail.flush instanceof Error || fail.flush?.has?.(session?.id)) {
           throw errorOf(fail.flushError ?? fail.flush, 'flush failed')

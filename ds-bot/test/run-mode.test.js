@@ -166,12 +166,19 @@ async function start(t, { saved = team(), presets } = {}) {
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectSessionModel: async ({ sessionId, provider, model }) => {
         if (provider !== 'ds' && !llm.routes.has(provider)) throw new Error(`no adapter for ${provider}`)
+        agentOf(sessionId)
         selected.push([sessionId, `${provider}/${model}`])
       },
       events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
-    sessions: { flush: async () => {} },
+    sessions: {
+      get: id => agents.get(id)?.session,
+      async flush(session) {
+        assert.equal(session, agents.get(session.id)?.session)
+        return true
+      },
+    },
   })
   let route
   const register = ctx.connection.fetch.register

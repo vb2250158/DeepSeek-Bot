@@ -56,6 +56,15 @@ function start(team, { home: existingHome, keepHome = false, inflight, models = 
   const sent = []
   const injected = []
   const inboxes = new Map()
+  const liveSessions = new Map()
+  const sessionOf = (id) => {
+    let session = liveSessions.get(id)
+    if (session === undefined) {
+      session = { id }
+      liveSessions.set(id, session)
+    }
+    return session
+  }
   const inboxOf = (sessionId) => {
     let inbox = inboxes.get(sessionId)
     if (inbox === undefined) {
@@ -104,7 +113,7 @@ function start(team, { home: existingHome, keepHome = false, inflight, models = 
         ? { error: { code: 'session/not-found', message: `session "${sessionId}" not found` } }
         : {
             agent: {
-              session: { id: sessionId },
+              session: sessionOf(sessionId),
               inbox: inboxOf(sessionId),
               followup: message => sent.push({ sessionId, message }),
               inject: (message) => {
@@ -116,11 +125,18 @@ function start(team, { home: existingHome, keepHome = false, inflight, models = 
       selectSessionModel: async (request) => {
         attempts.push(request)
         if (lost.has(request.sessionId)) throw Object.assign(new Error(`session "${request.sessionId}" not found`), { code: 'session/not-found' })
+        sessionOf(request.sessionId)
         selected.push(request)
       },
     },
     sessionTitle: { rename: async () => {} },
-    sessions: { flush: flush ?? (async () => {}) },
+    sessions: {
+      get: id => lost.has(id) ? undefined : liveSessions.get(id),
+      async flush(session) {
+        assert.equal(session, liveSessions.get(session.id))
+        return flush === undefined ? true : flush(session)
+      },
+    },
   })
   let route
   const register = ctx.connection.fetch.register

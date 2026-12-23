@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, cpSync, lstatSync, mkdtempSync } from 'node:fs'
+import { chmodSync, cpSync, lstatSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { test } from 'node:test'
@@ -45,10 +45,10 @@ test('folder suggestions use the registered workspace directories', async (t) =>
   const host = await createRealDshWebHost(t)
   const state = await host.postBot('state', {})
   assert.equal(state.body.ok, true)
-  const project = mkdtempSync(join(host.baseDir, 'project-'))
+  const project = realpathSync.native(mkdtempSync(join(host.baseDir, 'project-')))
   await host.root.workspaceRegistry.create(project, 'Project folder')
 
-  const team = join(host.home, 'workspace')
+  const team = realpathSync.native(join(host.home, 'workspace'))
   const folders = await host.postBot('folders', {})
   assert.equal(host.rt.teamFolder(), team)
   assert.equal(folders.body.value.team, team)
