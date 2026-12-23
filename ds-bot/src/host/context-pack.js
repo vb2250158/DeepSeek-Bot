@@ -174,6 +174,8 @@ export async function buildCheckpointPack({
   const recent = []
   const kept = []
   const recentBudget = includeRecent ? Math.floor(budget * 0.5) : 0
+  // Leave room for earlier exchanges when the host also folds the newest reply into the checkpoint.
+  const recentLineBudget = Math.floor(recentBudget / 3)
   const toolBudget = includeRecent ? Math.min(toolMaxTokens, Math.floor(budget * 0.15)) : 0
   const keptBudget = Math.max(0, budget - recentBudget - toolBudget)
   let recentUsed = 0
@@ -190,7 +192,14 @@ export async function buildCheckpointPack({
       continue
     }
     if (!recentFull) {
-      const text = `${stamp(line)} ${clip(line.text, recentLineMax, 'read_own_chat shows all of it')}`
+      const prefix = `${stamp(line)} `
+      const hint = 'read_own_chat shows all of it'
+      let text = `${prefix}${clip(line.text, recentLineMax, hint)}`
+      if (recentLineBudget > 120 && estimateTokens(text) > recentLineBudget) {
+        // One character costs at most one token in the checkpoint estimator.
+        const lineLimit = Math.min(recentLineMax, recentLineBudget - estimateTokens(prefix))
+        text = `${prefix}${clip(line.text, lineLimit, hint)}`
+      }
       const cost = estimateTokens(text)
       if (recent.length === 0 || recentUsed + cost <= recentBudget) {
         recent.push(text)

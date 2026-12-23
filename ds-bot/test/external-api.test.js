@@ -2026,7 +2026,7 @@ test('a group run settles and does not wedge follow-up runs when the orchestrato
   assert.equal(settled.output.text, 'Chief: Real reply')
 })
 
-test('a group run settles on the live feed signal when a silent round finishes after the room debounce', { timeout: 10_000 }, async (t) => {
+test('a group run settles on the live feed signal when a silent round finishes after the room debounce', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async (t) => {
   // A silent round (a `[PASS]`, or one whose speakers never log a line) writes no
   // new room lines and fires no member session events. The last settle checks ran
   // while the round was still active, and the debounced `room` ping fired 150ms
@@ -2048,6 +2048,10 @@ test('a group run settles on the live feed signal when a silent round finishes a
   })
   t.after(h.stop)
   await h.rt.load()
+  const roomPing = Promise.withResolvers()
+  t.after(h.rt.subscribeFeed((event, data) => {
+    if (event === 'room' && data.roomId === 'r1' && roundOpen) roomPing.resolve()
+  }))
   const view = await h.rt.apiEndpoint('api-set', { enabled: true, port: 0 })
   const { token } = await h.rt.apiEndpoint('api-token-create', {
     name: 'GroupCaller', scopes: ['read', 'message'], targetScope: 'all_public',
@@ -2063,15 +2067,19 @@ test('a group run settles on the live feed signal when a silent round finishes a
 
   // Well past the mobile.js `room` debounce window with the round still open: the
   // debounce ping came and went mid-round and settled nothing.
-  await delay(220)
+  await roomPing.promise
   assert.equal((await getRun()).status, 'running')
 
   // The round closes (a silent `[PASS]`); `finalizing` clears and the `live` frame
   // fires — the Run settles promptly without any room line or member event.
   roundOpen = false
   h.rt.publishFeed('live', {})
-  await delay(50)
-  const settled = await getRun()
+  let settled = await getRun()
+  const deadline = Date.now() + 5_000
+  while (settled.status === 'running' && Date.now() < deadline) {
+    await delay(15)
+    settled = await getRun()
+  }
   assert.equal(settled.status, 'completed', JSON.stringify(settled))
   assert.equal(settled.output.text, '')
 })
@@ -2228,7 +2236,7 @@ test('a group run settles on the rotated-out part\'s late turn/end and unblocks 
   assert.equal(settled.output.text, 'Chief: Second reply')
 })
 
-test('a group run whose orchestrator turn fails before group_relay fails with the error and never leaks its prompt', { timeout: 10_000 }, async (t) => {
+test('a group run whose orchestrator turn fails before group_relay fails with the error and never leaks its prompt', { timeout: GROUP_RUN_FIXTURE_TIMEOUT_MS }, async (t) => {
   // Regression for the orphaned relay prompt (#2964): the orchestrator turn consuming
   // Run #1's prompt FAILS before calling `group_relay`. Nothing ever re-reads the
   // unconsumed post in `rt.roomInbox` — so the Run must not report `completed` with

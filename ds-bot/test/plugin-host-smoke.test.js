@@ -867,6 +867,13 @@ function buildSlotProps(host, entry, { sessionId = 'bot-main', extra = {} } = {}
   return { injected, props }
 }
 
+test('associated service detection recognizes Cordis normalized and legacy registry keys', async () => {
+  const { hasContextProperty } = await import('../src/client/host-service.js')
+  assert.equal(hasContextProperty({ reflect: { props: { 'uiSession:sessionStatus': {} } } }, 'uiSession.sessionStatus'), true)
+  assert.equal(hasContextProperty({ reflect: { props: { 'uiSession.sessionStatus': {} } } }, 'uiSession.sessionStatus'), true)
+  assert.equal(hasContextProperty({ reflect: { props: {} } }, 'uiSession.sessionStatus'), false)
+})
+
 test('strict Cordis host faithfully reproduces #2383 / #2384 when reading undeclared dotted services', async (t) => {
   const host = await createStrictClientHost(t, { splitDotted: true })
 
@@ -884,7 +891,7 @@ test('strict Cordis host faithfully reproduces #2383 / #2384 when reading undecl
         },
       })
     },
-    /cannot get property "uiSession\.sessionStatus" without inject/,
+    /cannot get property "uiSession:sessionStatus" without inject/,
   )
 
   // Verify the same strict error fires for latent dotted sub-services too.
@@ -904,7 +911,7 @@ test('strict Cordis host faithfully reproduces #2383 / #2384 when reading undecl
           },
         })
       },
-      new RegExp(`cannot get property "${serviceName}\\.${propName}" without inject`),
+      new RegExp(`cannot get property "${serviceName}:${propName}" without inject`),
     )
   }
 

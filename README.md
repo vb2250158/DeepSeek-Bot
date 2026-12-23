@@ -10,7 +10,7 @@ A new message in a Bot’s direct chat resumes paused foreground work. Corrupt s
 
 This fork integrates upstream 0.4.12 with shared management for public Bots, Rabi assistant presets and deferred client loading. Private Bots require approval before native Bot tools publish their content to the team. Deleted private Bots retain protected folders, memory and chats until you release them in Settings. Rabi-bound Bots keep memory and learned skills under Rabi ownership; project AGENTS.md proposals remain available. Office directory inputs reject internal links, and PNG decoding bounds allocation and rejects truncated image data.
 
-Upstream group search, background tasks, motion controls and connector delivery changes are included. Legacy parallel conversation parts remain in the Bot’s history and their scheduled tasks move to its current chat. DSH keeps its own global settings in the source Web app, and the Bot entry opens Bot settings. The tested Core is c6539ebc8944965a06ebcc78df817f79feaea9fb / 0.4.0-alpha.1.
+Upstream group search, background tasks, motion controls and connector delivery changes are included. Legacy parallel conversation parts remain in the Bot’s history and their scheduled tasks move to its current chat. DSH keeps its own global settings in the source Web app, and the Bot entry opens Bot settings. The maintained Core test target is 0.4.0-alpha.1.
 
 In a Bot chat, select a reply avatar to see that run's tool calls and timings. Select a scheduled task's name to open its settings.
 
@@ -64,7 +64,7 @@ Release `0.3.2-rabi.22` confines Bot layout overrides to its own chat column so 
 
 Version 0.3.2-rabi.1 adds sidebar sections, one settings dialog for Bot and Harness pages, explicit Bot run modes, current local-agent protocol fixes, IM connection recovery, and memory entry IDs, pins, limits, recall, moves and reversible tidying. Existing team data gains optional sections and closed-view records; saved local CLI routes migrate to the `local-` prefix, preserving native OpenCode provider routes. Memory metadata is extended in place and group logs remain readable. Rabi-bound personas continue using Rabi memory and skills exclusively. The Bot workbench, independent pinned chats, reply avatars and last-reply times stay in place.
 
-This maintenance fork tests Windows x64, Node.js `24.22.3`, npm `11.19.1` and pnpm `11.28.5`, running Web from public Core source `deepseek-ai/deepseek-harness@c6539ebc8944965a06ebcc78df817f79feaea9fb` (`0.4.0-alpha.1`). The CI runner is `windows-2025`. Earlier-host and cross-platform compatibility matrices are outside this target.
+This maintenance fork tests Windows x64, Node.js `24.22.3`, npm `11.19.1` and pnpm `11.28.5`, running Web from `vb2250158/deepseek-harness@0bd94b0ce9ece2dd461f49b456aaa1eafb99fba3` (`0.4.0-alpha.1`). The CI runner is `windows-2025`. Earlier-host and cross-platform compatibility matrices are outside this target.
 
 Windows local-agent discovery, the Codex, Claude and ACP drivers, and the manual `ds-bot doctor` command resolve npm `.cmd` shims to their Node entry point and run without a shell or console window. Paths with spaces and array arguments are preserved; cancellation and timeouts target the CLI process itself. Arbitrary `.cmd`/`.bat` scripts are rejected with `UNSUPPORTED_AGENT_WRAPPER`: select the executable or a Node npm entry point instead. No local-agent account is signed in automatically.
 

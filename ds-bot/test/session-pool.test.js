@@ -1140,6 +1140,42 @@ test('real DSH SessionController: hot reload re-arms an inherited hard-cancel ti
 })
 
 
+test('real DSH SessionController: forks exclude cold read-only repair events', async (t) => {
+  const { root, rt, teamDir } = await createRealDshHost(t, { idleUnloadMs: 60_000 })
+  await rt.load()
+  const { sessionId } = await rt.createManagedSession({ cwd: teamDir })
+  await sendUser(root, sessionId, 'stored conversation')
+  await settle(() => root.agents.get(sessionId)?.status === 'idle', SETTLE_MS)
+  const observe = root.sessionQuery.observeSession
+  let syntheticSeq
+  root.sessionQuery.observeSession = async function (id, ...args) {
+    const original = await observe.call(this, id, ...args)
+    if (id !== sessionId) return original
+    const events = original.events
+    syntheticSeq = events.length
+    const wrapped = Object.create(original)
+    Object.defineProperties(wrapped, {
+      events: { value: [...events, { seq: syntheticSeq, type: 'turn/end' }] },
+      persistedEventCount: { value: events.length },
+    })
+    return wrapped
+  }
+  t.after(() => { if (root.sessionQuery) root.sessionQuery.observeSession = observe })
+
+  const child = await rt.forkManagedSession({ sessionId })
+  const childObservation = await observe.call(root.sessionQuery, child.sessionId)
+  try {
+    assert.ok(childObservation.data.inheritedEventCount <= syntheticSeq)
+    assert.ok(childObservation.events.some(event => event.type === 'user/message'))
+  } finally {
+    childObservation[Symbol.dispose]?.()
+  }
+  await assert.rejects(
+    rt.forkManagedSession({ sessionId, atSeq: syntheticSeq }),
+    error => error?.code === 'session/fork-unavailable',
+  )
+})
+
 test('real DSH SessionController: historical fork derives initial model route from the forked seed prefix, matching post-restart behavior (#3109)', async (t) => {
   const routedProviders = new Map()
   const trackRequests = (root) => {

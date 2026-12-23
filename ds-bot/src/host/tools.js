@@ -163,16 +163,18 @@ export function toolNamesOf(ctx, agent) {
 
 // Probe a finite set of tool names when bulk enumeration is unavailable (e.g. a
 // PTC-rooted host whose bulk list exposes only `run_code`), preserving per-Agent
-// scoping and restrictions (#2553). DSH 0.2.3 renamed the registration lookup:
-// `tools.get(name, scope)` reads only the entries of the scope's selected root
-// (a PTC root: only `run_code`), while the scope's registrations — the program
-// bindings a PTC root's programs call, inherited scheduling tools included —
-// resolve through `registered(name, scope)` (#2624 P1). Up to 0.2.2, `get` is
-// itself the registration lookup, so it stays the fallback.
+// scoping and restrictions (#2553). `getRegistration(name, scope)` is the
+// current API for program bindings, including inherited scheduling tools.
+// `get(name, scope)` reads the selected root's entries (only `run_code` under
+// PTC). Older hosts exposed bindings through `registered()` or, before root
+// selection, through `get()` (#2624 P1).
 export function toolSchemasByName(ctx, agent, names) {
-  const lookup = (tools) => typeof tools?.registered === 'function' ? name => tools.registered(name, agent)
-    : typeof tools?.get === 'function' ? name => tools.get(name, agent)
-      : undefined
+  const lookup = (tools) => {
+    if (typeof tools?.getRegistration === 'function') return name => tools.getRegistration(name, agent)
+    if (typeof tools?.registered === 'function') return name => tools.registered(name, agent)
+    if (typeof tools?.get === 'function') return name => tools.get(name, agent)
+    return undefined
+  }
   const get = lookup(ctx?.tools) ?? lookup(agent?.ctx?.tools)
   if (get === undefined) return undefined
   const projected = []

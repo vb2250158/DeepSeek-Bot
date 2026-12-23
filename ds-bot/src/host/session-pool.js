@@ -1044,8 +1044,9 @@ export function install(rt) {
     }
     try {
       assertActiveContext()
-      const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
-      if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
+      const storedEvents = source.events.slice(0, source.persistedEventCount ?? source.events.length)
+      const boundary = atSeq ?? latestCompletedPrefixBoundary(storedEvents)
+      if (boundary === undefined || storedEvents[boundary]?.seq !== boundary) {
         throw new RemoteError(
           'session/fork-unavailable',
           atSeq === undefined
@@ -1064,15 +1065,15 @@ export function install(rt) {
       assertActiveContext()
       const agents = ownerAgents()
       const childId = `session-${randomUUID()}`
-      const handle = await runWithoutInitiator(agents, () => agents.create({
-        sessionId: childId,
-        seed,
-        inheritedEventCount: boundary + 1,
+      const child = await source.data.fork(childId, {
+        at: boundary,
         meta: {
           ...(source.header?.cwd !== undefined ? { cwd: source.header.cwd } : {}),
-          isSeeded: true,
           ...(composition.agentPreset !== undefined ? { agentPreset: composition.agentPreset } : {}),
         },
+      })
+      const handle = await runWithoutInitiator(agents, () => agents.createFromData(child, {
+        mode: 'create',
         agentOptions: agentOptions(recordedSelection),
         setup: composition.setup,
       }))

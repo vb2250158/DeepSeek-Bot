@@ -27,7 +27,7 @@ function mergeSessionStatusAndPending(statusMap, pendingMap) {
 
 export function hasContextProperty(ctx, name) {
   const props = ctx?.reflect?.props
-  return Boolean(props && Object.prototype.hasOwnProperty.call(props, name))
+  return Boolean(props && (Object.prototype.hasOwnProperty.call(props, name) || Object.prototype.hasOwnProperty.call(props, name.replaceAll('.', ':'))))
 }
 
 export function readServiceMember(ctx, serviceName, propName) {

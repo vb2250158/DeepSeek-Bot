@@ -49,6 +49,7 @@ import { CHECKPOINT_PROMPT, DEFAULT_CHECK_RATIO, STEWARD_SYSTEM, checkpointCount
 import { RESUME_DELAY_MS } from './resume.js'
 import { isRelayToolCall } from './room-message.js'
 import { serviceOf } from './services.js'
+import { onRequestFailure } from './request-failure.js'
 import { clip, createClock, escapeRegExp, estimateTokens, reminderPrompts, splitRef, stripReasoning, textOf } from './text.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
 import { pageThinkingMs } from './thinking.js'
@@ -6812,7 +6813,7 @@ export function install(rt) {
     }
   }
 
-  ctx.on('agent/request-error', async (payload, next) => {
+  onRequestFailure(ctx, async (payload, next) => {
     const failure = payload.failure
     if (!STUCK_CODES.includes(failure?.code)) return next()
     const decided = await next()
@@ -6825,7 +6826,7 @@ export function install(rt) {
     const started = startSwitch(agent, { resume: true, info: entry.info, joined: [...(entry.joined ?? [])], overflow: true, failed: failure.code, bare: rescued.has(agent.id) })
     if (started !== false) entry.switched = true
     return undefined
-  }, { prepend: true })
+  })
 
   // A request the endpoint turned down as too large: DSH's overflow code, a 413 or
   // overflow wording under a generic code, or a generic refusal of a part already past
@@ -6846,7 +6847,7 @@ export function install(rt) {
     return lines !== undefined && tokens !== undefined && tokens >= lines.hard
   }
 
-  ctx.on('agent/request-error', async (payload, next) => {
+  onRequestFailure(ctx, async (payload, next) => {
     if (payload.signal?.aborted) return next()
     const code = payload.failure?.code
     if (code === 'LOCAL_AGENT_SESSION_LOST') {
@@ -6941,7 +6942,7 @@ export function install(rt) {
     const started = startSwitch(agent, { resume: true, info: entry.info, joined: [...(entry.joined ?? [])], overflow: true })
     if (started !== false) entry.switched = true
     return undefined
-  }, { prepend: true })
+  })
 
   function recordNoRoom(agent, fallbackTokens, { hard = false } = {}) {
     const current = sizeOf(agent.session) ?? fallbackTokens ?? 0

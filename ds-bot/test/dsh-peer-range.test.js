@@ -13,7 +13,7 @@ const FIRST_WITH_REMOTE_ERROR = '0.1.2-alpha.2'
 const here = dirname(fileURLToPath(import.meta.url))
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 const peerRange = () => readJson(join(here, '..', 'package.json')).peerDependencies['@deepseek-ai/dsh-typert-protocol']
-const harnessDshVersion = () => readJson(join(process.env.DSH_HARNESS, 'package.json')).version
+const harnessVersion = (...path) => readJson(join(process.env.DSH_HARNESS, ...path, 'package.json')).version
 
 const lowerBound = range => semver.minVersion(range)?.version ?? null
 
@@ -37,11 +37,24 @@ test('the lower bound is at least the first release that exports RemoteError', (
 })
 
 test('all DSH peers match the supported source Web releases and the locked manifest', () => {
-  const peers = readJson(join(here, '..', 'package.json')).peerDependencies
-  assert.deepEqual(peers, readJson(join(here, '..', 'package-lock.json')).packages[''].peerDependencies)
+  const manifest = readJson(join(here, '..', 'package.json'))
+  const lock = readJson(join(here, '..', 'package-lock.json'))
+  const peers = manifest.peerDependencies
+  assert.deepEqual(peers, lock.packages[''].peerDependencies)
+  assert.equal(lock.version, manifest.version)
+  assert.equal(lock.packages[''].version, manifest.version)
+  assert.equal(harnessVersion(), '0.4.0-alpha.1')
   for (const [name, range] of Object.entries(peers)) {
     if (!name.startsWith('@deepseek-ai/dsh-')) continue
-    assert.equal(range, '0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4', name)
-    assert.ok(semver.satisfies(harnessDshVersion(), range), name)
+    assert.equal(range, '0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4 || 0.4.0-alpha.1', name)
+    assert.ok(semver.satisfies(harnessVersion(), range), name)
+  }
+  for (const [name, next, stable] of [['cordis', '4.2.2-alpha.2', '4.2.2'], ['schemastery', '3.20.2-alpha.2', '3.20.2']]) {
+    const range = peers[`@deepseek-ai/${name}`]
+    const installed = harnessVersion('vendor', name)
+    assert.equal(installed, next.replace('alpha.2', 'alpha.1'))
+    assert.ok(semver.satisfies(installed, range), name)
+    assert.ok(semver.satisfies(stable, range), name)
+    assert.equal(semver.satisfies(next, range), false, name)
   }
 })

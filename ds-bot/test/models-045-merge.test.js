@@ -79,13 +79,14 @@ test('a newly created WorkBuddy Session selects its remote provider without loca
   assert.equal(rt.state.sessionModelSelections['synthetic-created-session'].requested.provider,'workbuddy')
 })
 
-test('real Core create then session-only selection keeps a synthetic WorkBuddy route and the profile default', async () => {
+test('real Core create then session-only selection keeps a synthetic WorkBuddy route and the profile default', async (t) => {
   const { join } = await import('node:path')
   const { pathToFileURL } = await import('node:url')
   const core = process.env.DSH_HARNESS
   assert.ok(core, 'the test runner must bind the declared Core')
   const { SessionCommandController } = await import(pathToFileURL(join(core, 'packages/api/session-controller/lib/types/commands.js')).href)
   const {rt, defaults} = fixture('workbuddy')
+  rt.ctx.effect = (setup) => { t.after(setup()) }
   const created = [], recorded = [], validated = []
   const agent = { id:'synthetic-workbuddy-created',session:{seq:1},model:{select:value=>recorded.push(value)} }
   rt.ctx.workspaceRegistry = { archivedSessionIds:[] }

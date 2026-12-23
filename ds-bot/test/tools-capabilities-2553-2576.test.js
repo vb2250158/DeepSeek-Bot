@@ -988,7 +988,7 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
       agent.ctx = agentScope.ctx
       t.after(() => agentScope.dispose())
 
-      // Global non-bridged tool + scoped bridged team tool + approval tool.
+      // Global tools, including an inherited scheduling tool this Agent denies.
       ctx.tools.register(defineTool({
         name: 'bash',
         description: 'Run shell',
@@ -996,6 +996,14 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
         output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
         execute: async () => 'bash-output',
       }))
+      const scheduleDef = defineTool({
+        name: 'schedule_list',
+        description: 'List scheduled tasks',
+        parameters: {},
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async () => 'schedule-output',
+      })
+      ctx.tools.register(scheduleDef)
       const receivedCalls = []
       const messageBotDef = defineTool({
         name: 'message_bot',
@@ -1010,9 +1018,12 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
       await agent.ctx.plugin({
         inject: ['tools'],
         apply(scopedCtx) {
+          scopedCtx.tools.restrict({ deny: [scheduleDef.name] })
           scopedCtx.tools.register(messageBotDef)
         },
       })
+      assert.equal(ctx.tools.getRegistration(scheduleDef.name), scheduleDef, 'the bridged scheduling tool exists outside the Agent scope')
+      assert.equal(ctx.tools.getRegistration(scheduleDef.name, agent), undefined, 'the Agent scope hides the inherited scheduling tool')
 
       // Under a real PtcExecutor root, systemPrompt.assemble() exposes ONLY `run_code`.
       const assembled = await ctx.systemPrompt.assemble({ scope: agent })
@@ -1027,16 +1038,15 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
       assert.equal(directAttempt.results[0].result.isError, true, 'real PtcExecutor rejects direct calls to bound tools')
       assert.match(directAttempt.results[0].result.content.map(block => block.text).join('\n'), /run_code/)
 
-      // Simulate DSH 0.2.3 PTC root where bulk enumeration returns run_code-only while
-      // tools.get(name, agent) resolves bound tools (keeping ctx.tools.schemas intact
-      // for PtcExecutor's internal binding loop).
+      // Give the bridge a run_code-only listing while forwarding the real
+      // registry's scoped lookups. The PTC root itself stays unmodified.
       const bridgeCtx = variant.hideBulkEnumeration
         ? {
           get: name => (name === 'agents' ? { get: id => (id === 'ptc-bot' ? agent : undefined), list: () => [agent] } : ctx.get(name)),
           tools: {
             getAll: () => [{ name: 'run_code', description: 'PTC', parameters: {} }],
             get: (name, scope) => ctx.tools.get(name, scope),
-            registered: (name, scope) => ctx.tools.registered(name, scope),
+            getRegistration: (name, scope) => ctx.tools.getRegistration(name, scope),
           },
         }
         : {
@@ -1071,13 +1081,12 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
       const installedAdapter = registeredAdapters[0]?.adapter
       assert.ok(installedAdapter, 'local-agent adapter registered')
 
-      // 1. Discovery check: toolsFor discovers message_bot + approve_agent_action (not bash)
-      //    even though assembled.tools only contains [{ name: 'run_code' }].
+      // Discover the permitted bridge tools while the model sees only run_code.
       const discovered = installedAdapter.deps.toolsFor({ tools: assembled.tools, sessionId: 'ptc-bot' })
       assert.deepEqual(
         discovered.map(tool => tool.name).sort(),
         ['approve_agent_action', 'message_bot'],
-        'bridge discovers bound bridged tools and excludes host-native bash under real PTC root',
+        'bridge exposes permitted bindings and excludes host-native bash and the restricted schedule tool',
       )
 
       // 2. Full list -> call -> PtcExecutor.execute -> result roundtrip via real LoopbackMcp + fake-acp.mjs.
@@ -1131,6 +1140,11 @@ test('#2553 P1-5 real DSH PtcExecutor root: local-agent bridge discovers and exe
       assert.equal(batch.results.length, 1)
       assert.equal(batch.results[0].result.isError, false, `real PtcExecutor executed wrapped tool call cleanly: ${JSON.stringify(batch.results[0].result)}`)
       assert.equal(receivedCalls.length, 1, 'real bound message_bot tool ran once')
+      const dispatches = events.filter(event => event.type === 'tool/ptc-dispatch').map(event => event.data)
+      assert.equal(dispatches.length, 1, 'one nested invocation settled')
+      assert.equal(dispatches[0].parentCallId, first.calls[0].id)
+      assert.equal(dispatches[0].name, 'message_bot')
+      assert.equal(dispatches[0].isError, false)
 
       const resultText = batch.results[0].result.content.map(block => block.text ?? '').join('\n')
       const toolResultMsg = {

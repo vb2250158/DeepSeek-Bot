@@ -852,12 +852,12 @@ test('real DSH BasicCompactionEngine: idle compactNow commits checkpoint carryin
 
   await runTurn('Start auth audit')
   await runTurn('Inspect src/auth.js now')
-  // Wait for idle checkContext -> steward -> real BasicCompactionEngine.compactNow to commit.
-  const deadline = Date.now() + 5_000
-  while (!calls.some(c => c.kind === 'checkpoint') && Date.now() < deadline) {
+  // The model call can finish before the real compaction has committed its checkpoint.
+  const findCheckpoint = () => agent.session.deriveMessages().find(m => m.role === 'user' && (m.content ?? []).some(b => String(b.text ?? '').includes('[Checkpoint 1]')))
+  const deadline = Date.now() + 10_000
+  while (!findCheckpoint() && Date.now() < deadline) {
     await new Promise(r => setTimeout(r, 15))
   }
-  await new Promise(r => setTimeout(r, 80))
 
   const ckptCall = calls.find(c => c.kind === 'checkpoint')
   assert.ok(ckptCall, 'real idle checkpoint must run')
@@ -865,14 +865,15 @@ test('real DSH BasicCompactionEngine: idle compactNow commits checkpoint carryin
 
   // Verify the actual committed surface derived by real DSH!
   const derived = agent.session.deriveMessages()
-  const checkpointMsg = derived.find(m => m.role === 'user' && (m.content ?? []).some(b => String(b.text ?? '').includes('[Checkpoint 1]')))
+  const checkpointMsg = findCheckpoint()
   assert.ok(checkpointMsg, 'real DSH surface must hold committed [Checkpoint 1]')
   const ckptText = checkpointMsg.content.map(b => b.text ?? '').join('\n')
   assert.match(ckptText, /## Recent exchanges, word for word \(oldest first\)/)
   assert.match(ckptText, /TURN1_PLAN: Option A uses cache, Option B uses refresh\./, 'idle checkpoint must keep prior Bot reply verbatim')
   assert.match(ckptText, /## Recent tool activity \(oldest first\)/)
   assert.match(ckptText, /inspect_file\(src\/auth\.js\) -> ok/, 'idle checkpoint must record real tool call and result')
-  assert.doesNotMatch(ckptText, /You: TURN2_FINAL: src\/auth\.js verified\./, 'idle checkpoint must not duplicate the tail message already kept on surface')
+  const visible = derived.flatMap(message => message.content ?? []).map(block => block.text ?? '').join('\n')
+  assert.equal([...visible.matchAll(/TURN2_FINAL: src\/auth\.js verified\./g)].length, 1, 'the latest reply must be visible exactly once after compaction')
 })
 
 test('real DSH BasicCompactionEngine: mid-turn compactRegion keeps recent verbatim tool-call/result tail intact on surface', async (t) => {

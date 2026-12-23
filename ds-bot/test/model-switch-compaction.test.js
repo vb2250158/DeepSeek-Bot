@@ -391,7 +391,8 @@ test('model switch through real BasicCompactionEngine succeeds after boot repair
       estimateMessage: message => TokenMeter.prototype.estimateMessage(message),
     })
     await root.plugin(PiAiPlugin, { providers: { gw: profile } })
-    await root.plugin(BasicCompactionEngine)
+    // Exercise the retained-tail policy that DS Bot checks when saving provider overrides.
+    await root.plugin(BasicCompactionEngine, { retainTail: true })
     assert.ok(root.get('compaction'), 'the model switch requires the real compaction engine')
     return root
   }
@@ -401,6 +402,7 @@ test('model switch through real BasicCompactionEngine succeeds after boot repair
       seq: 0,
       surface: { nodes: [], replaceGeneration: 0 },
       requestHeader: () => ({ config: { provider: 'deepseek', model: 'v4' } }),
+      requestContext: () => undefined,
     }
     // The pre-step hook prices the selected route before admitting the input.
     const decision = await root.waterfall('agent/pre-step', {
@@ -417,7 +419,7 @@ test('model switch through real BasicCompactionEngine succeeds after boot repair
   for (const model of ['k3.1-pro', 'MiniMax-M2.7']) {
     await assert.rejects(
       () => switchTo(broken, model),
-      err => err?.code === 'MODEL_SWITCH_COMPACTION_FAILED',
+      err => err?.code === 'MODEL_SWITCH_COMPACTION_FAILED' && /leaving no (?:message|pressure) budget|retainTokens.*must be less/.test(err.message),
       `expected MODEL_SWITCH_COMPACTION_FAILED before repair for ${model}`,
     )
   }

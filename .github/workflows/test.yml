@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
     env:
       DSH_HARNESS: ${{ github.workspace }}/core
-      DSH_CORE_SHA: c6539ebc8944965a06ebcc78df817f79feaea9fb
+      DSH_CORE_SHA: 0bd94b0ce9ece2dd461f49b456aaa1eafb99fba3
       DSH_TELEMETRY_DISABLED: '1'
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -46,8 +46,8 @@ jobs:
       - name: Check out the tested Core source
         uses: actions/checkout@v4
         with:
-          repository: deepseek-ai/deepseek-harness
-          ref: c6539ebc8944965a06ebcc78df817f79feaea9fb
+          repository: vb2250158/deepseek-harness
+          ref: 0bd94b0ce9ece2dd461f49b456aaa1eafb99fba3
           path: core
       - name: Verify the target environment
         run: |

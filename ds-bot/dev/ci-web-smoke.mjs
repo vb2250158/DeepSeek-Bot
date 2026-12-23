@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -41,6 +41,7 @@ if (process.argv[2] === '--host') {
   assert(entry, 'Source Web did not publish its authenticated entry')
   process.send(entry.url)
 } else {
+  assert(existsSync(join(core, 'apps/web/dist/index.html')), 'Build the Core Web assets before running the DS Bot Web smoke')
   const temp = realpathSync.native(tmpdir())
   const home = mkdtempSync(join(temp, 'ds-bot-ci-web-'))
   const profile = join(home, 'profiles', 'web')
@@ -53,6 +54,8 @@ if (process.argv[2] === '--host') {
     dependencies: { 'ds-bot': 'link:' + plugin },
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'ds-bot'] } },
   }))
+  // The Bot receipt fixture uses its loopback Web client and never launches the native computer-use provider.
+  writeFileSync(join(profile, 'cordis.patch.yml'), '- id: ui-cua\n  config:\n    enabled: false\n')
   const portLease = createServer()
   portLease.listen(0, '127.0.0.1')
   await once(portLease, 'listening')

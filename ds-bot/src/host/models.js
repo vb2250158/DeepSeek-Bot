@@ -10,6 +10,7 @@ import { isMissingSessionError, ownChatSessions, taskOfSession } from './threads
 import { isOverloadFailure } from './turns.js'
 import { INPUT_CONTENT_BLOCKED, normalizeFailureCode, offEffortRefusalOf, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
 import { displayNameOf } from './provider-presets.js'
+import { onRequestFailure } from './request-failure.js'
 
 const CATALOG_TTL_MS = 10_000
 // Populated catalogs are already invalidated via dropCatalog() on settings, credential,
@@ -184,7 +185,7 @@ function canRetryPolicy(policy, code, retry) {
 }
 
 // Auxiliary calls (memory, learning, handoff, steward, OCR, side chats, browser_task)
-// bypass the agent loop's `agent/request-error` hook, so `dsh-llm-retry` never sees
+// bypass the agent loop's request recovery hook, so `dsh-llm-retry` never sees
 // their transport, stream-idle or malformed-response failures. Retry those transient codes on the same
 // route with the provider's own retry policy, discarding partial chunks from failed attempts.
 export async function assembleLlmStream(ctx, options, { signal, backoff, random = Math.random } = {}) {
@@ -709,7 +710,7 @@ export function install(rt) {
       singleToolRetries.set(signal, agent.id)
     }
   }
-  ctx.on?.('agent/request-error', async (payload, next) => {
+  onRequestFailure(ctx, async (payload, next) => {
     const { agent, turn, step, signal, failure } = payload
     const code = failureCode(failure)
     // LOCAL_AGENT_QUOTA only surfaces after LocalAgentAdapter has exhausted every
@@ -835,7 +836,7 @@ export function install(rt) {
     if (!await waitRetryDelay(250, signal)) return undefined
     askOneTool(agent, signal, failure)
     return { kind: 'retry' }
-  }, { prepend: true })
+  })
 
   let closing = false
   let modelsSynced = null

@@ -8,13 +8,16 @@ This fork tests its current DS Bot behavior on one source Web host. It does not 
 | Node.js | `24.22.3` |
 | npm, plugin tools | `11.19.1` |
 | pnpm, Core source dependencies | `11.28.5` |
-| Core source | [`deepseek-ai/deepseek-harness@c6539ebc8944965a06ebcc78df817f79feaea9fb`](https://github.com/deepseek-ai/deepseek-harness/commit/c6539ebc8944965a06ebcc78df817f79feaea9fb) |
+| Core source | [`vb2250158/deepseek-harness@0bd94b0ce9ece2dd461f49b456aaa1eafb99fba3`](https://github.com/vb2250158/deepseek-harness/commit/0bd94b0ce9ece2dd461f49b456aaa1eafb99fba3) |
+| Upstream Core base | [`deepseek-ai/deepseek-harness@c6539ebc8944965a06ebcc78df817f79feaea9fb`](https://github.com/deepseek-ai/deepseek-harness/commit/c6539ebc8944965a06ebcc78df817f79feaea9fb) |
 | Core host version | `0.4.0-alpha.1` |
 | Runtime entry | Source `dsh` Web profile through `@deepseek-ai/dsh/profile-boot` |
 
 This table declares the source verification target; it does not report a production installation. DS Bot source releases remain candidates until its actual profile installation, loaded source and Web behavior are verified. Production switching belongs to the environment-maintenance owner.
 
-DS Bot 0.4.15-rabi.5 admits Core 0.4.0-alpha.1 with Cordis 4.2.2-alpha.1 and Schemastery 3.20.2-alpha.1. Its peer ranges retain the previously declared Core versions and stable Cordis and Schemastery releases. The Cordis and Schemastery ranges split stable releases at the corresponding version so npm semver retains each listed prerelease.
+DS Bot 0.4.15-rabi.6 admits Core 0.4.0-alpha.1 with Cordis 4.2.2-alpha.1 and Schemastery 3.20.2-alpha.1. Its peer ranges retain the previously declared Core versions and stable Cordis and Schemastery releases. The Cordis and Schemastery ranges split stable releases at the corresponding version so npm semver retains each listed prerelease.
+
+The current Host checks exercise retry decisions on the request-finish waterfall, bounded checkpoint excerpts, historical session forks, and scoped tool lookup. Client checks mount the committed bundle on the strict Cordis host and verify Settings, Bot navigation, and native Web layout.
 
 ## Prepare the source host
 
@@ -43,7 +46,7 @@ npm run lint
 node dev/ci-web-smoke.mjs
 ```
 
-The Web smoke creates and removes a temporary Home and profile with no configured model or production credentials. It starts the public source Web profile on a dynamically allocated loopback port, checks authenticated HTML, verifies acceptance, idempotency and conflict handling for a synthetic Bot delivery, compares the served Client code with the built plugin, and waits for graceful shutdown with exit code zero.
+The Web smoke creates and removes a temporary Home and profile with the native Computer Use provider disabled and no configured model or production credentials. It starts the public source Web profile on a dynamically allocated loopback port, checks authenticated HTML, verifies acceptance, idempotency and conflict handling for a synthetic Bot delivery, compares the served Client code with the built plugin, and waits for graceful shutdown with exit code zero.
 
 ## Default CI and local evidence
 

@@ -77,7 +77,10 @@ async function boot(t, recover, provider = openAI, { retryPolicy } = {}) {
   const failures = []
   if (recover) install({ ctx, state: { bots: {} }, isBotSession: () => true, warn() {} })
   if (retryPolicy) ctx.plugin(llmRetry)
-  ctx.on('agent/request-error', async (payload, next) => { failures.push(payload.failure); return next() }, { prepend: true })
+  ctx.on('agent/request-finish', async ({ reason }, next) => {
+    if (reason.kind === 'error' || reason.kind === 'aborted') failures.push(reason.failure)
+    return next()
+  }, { prepend: true })
   const harness = await mountAgentLoopTestHarness(ctx)
   const agent = await harness.create(SessionId('malformed'), { provider: 'mock', model: 'mock' })
   const idle = new Promise(resolve => {
@@ -91,7 +94,7 @@ async function boot(t, recover, provider = openAI, { retryPolicy } = {}) {
 const INVALID_TOOL_ARGUMENTS = 'INVALID_TOOL_ARGUMENTS'
 const pluginRecoveryPolicy = { mode: 'normal', maxRetries: 2, retryableCodes: ['TIMEOUT'] }
 
-test('the real pi-ai malformed stream reaches agent/request-error as INVALID_TOOL_ARGUMENTS', async t => {
+test('the real pi-ai malformed stream reaches agent/request-finish as INVALID_TOOL_ARGUMENTS', async t => {
   const result = await boot(t, false)
   assert.equal(result.attempts, 1, JSON.stringify(result.failures))
   assert.equal(result.failures[0]?.code, INVALID_TOOL_ARGUMENTS)
