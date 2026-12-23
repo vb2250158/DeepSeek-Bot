@@ -49,12 +49,16 @@ test('all DSH peers match the supported source Web releases and the locked manif
     assert.equal(range, '0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4 || 0.4.0-alpha.1', name)
     assert.ok(semver.satisfies(harnessVersion(), range), name)
   }
-  for (const [name, next, stable] of [['cordis', '4.2.2-alpha.2', '4.2.2'], ['schemastery', '3.20.2-alpha.2', '3.20.2']]) {
+  for (const [name, stable] of [['cordis', '4.2.2'], ['schemastery', '3.20.2']]) {
     const range = peers[`@deepseek-ai/${name}`]
     const installed = harnessVersion('vendor', name)
-    assert.equal(installed, next.replace('alpha.2', 'alpha.1'))
-    assert.ok(semver.satisfies(installed, range), name)
+    const admitted = [`${stable}-alpha.1`, `${stable}-alpha.3`]
+    assert.ok(admitted.includes(installed), `${name} installed ${installed}`)
+    for (const prerelease of admitted) assert.ok(semver.satisfies(prerelease, range), `${name} ${prerelease}`)
     assert.ok(semver.satisfies(stable, range), name)
-    assert.equal(semver.satisfies(next, range), false, name)
+    for (const number of [2, 4]) {
+      const prerelease = `${stable}-alpha.${number}`
+      assert.equal(semver.satisfies(prerelease, range), false, `${name} ${prerelease}`)
+    }
   }
 })

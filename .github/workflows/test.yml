@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
     env:
       DSH_HARNESS: ${{ github.workspace }}/core
-      DSH_CORE_SHA: 0bd94b0ce9ece2dd461f49b456aaa1eafb99fba3
+      DSH_CORE_SHA: f3f1964439e17007b2e0c0bcb20b4165bdf69fa3
       DSH_TELEMETRY_DISABLED: '1'
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -47,7 +47,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: vb2250158/deepseek-harness
-          ref: 0bd94b0ce9ece2dd461f49b456aaa1eafb99fba3
+          ref: f3f1964439e17007b2e0c0bcb20b4165bdf69fa3
           path: core
       - name: Verify the target environment
         run: |
@@ -57,7 +57,7 @@ jobs:
           if ((npm --version) -ne '11.19.1') { throw 'Unexpected npm version' }
           if ((pnpm --version) -ne '11.28.5') { throw 'Unexpected pnpm version' }
           if ((git -C core rev-parse HEAD) -ne $env:DSH_CORE_SHA) { throw 'Unexpected Core commit' }
-          node -e "if (require('./core/package.json').version !== '0.4.0-alpha.1' || require('./core/vendor/cordis/package.json').version !== '4.2.2-alpha.1' || require('./core/vendor/schemastery/package.json').version !== '3.20.2-alpha.1') process.exit(1)"
+          node -e "if (require('./core/package.json').version !== '0.4.0-alpha.1' || require('./core/vendor/cordis/package.json').version !== '4.2.2-alpha.3' || require('./core/vendor/schemastery/package.json').version !== '3.20.2-alpha.3') process.exit(1)"
       - name: Install Core source dependencies
         working-directory: core
         run: pnpm install --frozen-lockfile

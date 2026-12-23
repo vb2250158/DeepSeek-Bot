@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { format } from 'node:util'
+import { buildForkSeed } from '@deepseek-ai/dsh-session'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -267,10 +268,18 @@ function installOwnedPresetHarness(host, entries) {
       observeSession: async (sessionId) => {
         const record = records.get(sessionId)
         if (record === undefined) throw Object.assign(new Error('not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' })
+        const events = record.events ?? []
         return {
           header: record.header,
-          events: record.events ?? [],
-          cursor: Math.max(-1, (record.events ?? []).length - 1),
+          events,
+          persistedEventCount: events.length,
+          cursor: events.length - 1,
+          data: {
+            fork: async (childId, { at, meta }) => ({
+              header: { id: childId, ...meta },
+              events: buildForkSeed(events, at),
+            }),
+          },
           projections: { values: { agentPreset: presetOf(record) } },
           [Symbol.dispose]() {},
         }
@@ -285,8 +294,9 @@ function installOwnedPresetHarness(host, entries) {
           cwd: options.meta?.cwd ?? host.teamPath,
           ...(options.meta?.agentPreset !== undefined ? { agentPreset: options.meta.agentPreset } : {}),
         },
-        events: options.seed ?? [],
+        events: [],
       }),
+      createFromData: async (data, options) => publish(data.header.id, options, data),
       resume: async ({ resumeSessionId, setup }) => {
         const record = records.get(resumeSessionId)
         if (record === undefined) throw Object.assign(new Error(`session "${resumeSessionId}" not found`), { code: 'session/not-found' })

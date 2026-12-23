@@ -2056,6 +2056,7 @@ test('every built-in preset model satisfies real dsh-compaction-basic budget on 
       seq: 0,
       surface: { nodes: [], replaceGeneration: 0 },
       requestHeader: () => ({ config: previous }),
+      requestContext: () => undefined,
     },
   }
   const signal = new AbortController().signal
