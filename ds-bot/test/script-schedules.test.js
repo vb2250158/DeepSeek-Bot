@@ -408,26 +408,36 @@ test('security: direct host module imports, privacy.js tools/execute fences, and
     assert.equal(secretProbe.value.result.outcome, 'error', `expected privacy.js to block: ${probe}`)
   }
 
-  // Runtime lockdown: aliased process, fetch, and Function constructor see undefined (no host read/network escape).
-  const runtimeEscape = await call('schedule-test', {
+  // Check the hidden globals independently of the evaluator's code-generation guard.
+  const hiddenGlobals = await call('schedule-test', {
     target: 'm1',
     title: 'Runtime lockdown probe',
     script: `
       const p = process;
       const f = fetch;
       const g = globalThis;
-      const fromCtor = (() => {}).constructor("return typeof globalThis.process")();
-      return JSON.stringify({ p: typeof p, f: typeof f, g: typeof g, fromCtor });
+      return JSON.stringify({ p: typeof p, f: typeof f, g: typeof g });
     `,
   })
-  assert.equal(runtimeEscape.ok, true)
-  assert.equal(runtimeEscape.value.result.outcome, 'triggered')
-  assert.deepEqual(JSON.parse(runtimeEscape.value.result.prompt), {
+  assert.equal(hiddenGlobals.ok, true)
+  assert.equal(hiddenGlobals.value.result.outcome, 'triggered', hiddenGlobals.value.result.error)
+  assert.deepEqual(JSON.parse(hiddenGlobals.value.result.prompt), {
     p: 'undefined',
     f: 'undefined',
     g: 'undefined',
-    fromCtor: 'undefined',
   })
+
+  const dynamicCode = await call('schedule-test', {
+    target: 'm1',
+    title: 'Dynamic code generation probe',
+    script: `
+      const fromCtor = (() => {}).constructor("return typeof globalThis.process")();
+      return fromCtor;
+    `,
+  })
+  assert.equal(dynamicCode.ok, true)
+  assert.equal(dynamicCode.value.result.outcome, 'error')
+  assert.match(dynamicCode.value.result.error, /code generation from strings disallowed/i)
 
   // Comment- and string-aware scanner does not false-positive on ordinary strings/comments.
   const benign = await call('schedule-test', {

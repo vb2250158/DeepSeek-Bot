@@ -1055,7 +1055,8 @@ async function assertImTurnIsPrivate(t, { mixed = false } = {}) {
   assert.equal((await fetch(url, { headers })).status, 403)
   const response = await fetch(url, {
     method: 'POST', headers, body: JSON.stringify({ text: 'Ask a question', stream: true }),
-    signal: AbortSignal.timeout(5000),
+    // The stream stays open through synthetic IM delivery and Windows state writes.
+    signal: AbortSignal.timeout(30_000),
   })
   assert.equal(response.status, 200)
   const reader = response.body.getReader()
