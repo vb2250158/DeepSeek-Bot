@@ -135,17 +135,24 @@ test('a retired parallel part hands its scheduled tasks to the Bot chat before i
 // A part that could not be retired stays listed in the saved team, and a later start
 // that saves the team finishes it.
 test('a retired parallel part whose archive fails is retried at the next start', async (t) => {
+  const services = { schedule: { list: async () => [] } }
   const first = await team(t, [], LEGACY, undefined, {
+    services,
     before: (registry) => { registry.archiveSession = async () => { throw new Error('busy disk') } },
   })
   await first.call('state')
-  await until(() => saved(first.home).retiredParts !== undefined && saved(first.home).bots.w1.openParts === undefined)
-  assert.deepEqual(saved(first.home).retiredParts, [{ sessionId: 'w3', botId: 'w1' }])
+  await first.rt.retireParts()
+  const kept = saved(first.home)
+  assert.equal(kept.bots.w1.openParts, undefined)
+  assert.deepEqual(kept.retiredParts, [{ sessionId: 'w3', botId: 'w1' }])
   await first.stop()
-  const again = await team(t, [], null, undefined, { home: first.home })
+  const again = await team(t, [], null, undefined, { home: first.home, services })
   await again.call('state')
-  await until(() => [...again.registry.archivedSessionIds].includes('w3') && saved(first.home).retiredParts === undefined)
-  assert.deepEqual(saved(first.home).bots.w1.segments.map(segment => segment.sessionId), ['w1', 'w4', 'w3'])
+  await again.rt.retireParts()
+  assert.equal([...again.registry.archivedSessionIds].includes('w3'), true)
+  const restored = saved(first.home)
+  assert.equal(restored.retiredParts, undefined)
+  assert.deepEqual(restored.bots.w1.segments.map(segment => segment.sessionId), ['w1', 'w4', 'w3'])
 })
 
 test('manual session-switch and new-session endpoints are removed', async (t) => {
@@ -251,6 +258,9 @@ test('a retired parallel part waits for a schedule service that attaches late', 
   let attach
   const { registry, rt } = await team(t, [], LEGACY, undefined, {
     before: (inner, ctx) => {
+      // Keep the store inside its schedule grace period during fixture setup.
+      const startedAt = Date.now()
+      t.mock.method(Date, 'now', () => startedAt)
       ctx.inject = (names, callback) => { if (Array.isArray(names) && names.includes('schedule')) attach = callback }
       const archive = inner.archiveSession.bind(inner)
       inner.archiveSession = async (id, options) => { order.push(['archive', String(id)]); return archive(id, options) }
@@ -271,12 +281,17 @@ test('a retired parallel part waits for a schedule service that attaches late', 
 // for the next start instead of archiving it with its reminders.
 test('a retired parallel part is left for the next start when the plugin stops first', async (t) => {
   let attach
-  const { registry, home, stop } = await team(t, [], LEGACY, undefined, {
+  const { registry, home, stop, rt } = await team(t, [], LEGACY, undefined, {
     before: (inner, ctx) => {
+      const startedAt = Date.now()
+      t.mock.method(Date, 'now', () => startedAt)
       ctx.inject = (names, callback) => { if (Array.isArray(names) && names.includes('schedule')) attach = callback }
     },
   })
-  await until(() => !Object.hasOwn(saved(home).bots.w1, 'openParts'))
+  await rt.load()
+  await rt.retireParts()
+  assert.equal(saved(home).bots.w1.openParts, undefined)
+  assert.equal(rt.isRetiring('w3'), true)
   await stop()
   attach?.({ schedule: { catalog: async () => [], edit: async () => ({}), list: async () => [] }, effect: () => {} })
   await new Promise(resolve => setTimeout(resolve, 50))
