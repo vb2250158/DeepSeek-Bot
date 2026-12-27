@@ -102,7 +102,7 @@ test('activation and local connection status never discover Manager or read pers
 test('scheduled rules use the verified destination without exposing execution paths or changing persona binding', async () => {
   const f = fixture({ state: { bots: { bot: { id: 'bot', rabiPersona: { roleId: 'fixture' } } }, rooms: {} }, bindings: new Map([['bot', 'fixture']]) })
   const rule = (id, schedule, extra = {}) => ({ id, name: id, enabled: true, trigger: { type: 'schedule', schedule }, action: { target: { kind: 'ds_bot', agentAdapter: 'dsh', agentTargetId: 'local:dsh', dshBaseUrl: 'http://127.0.0.1:6328', botScopeId: 'scope', botId: 'bot' }, message: 'private prompt', scriptPath: 'private path' }, ...extra })
-  f.responses.set('/api/roles/fixture/configuration', { data: { roleId: 'fixture', config: { automationRules: [
+  f.responses.set('/api/roles/fixture/configuration', { data: { roleId: 'fixture', revision: 'r1', config: { automationRules: [
     rule('daily', { type: 'daily_time', timeOfDay: '09:00' }),
     rule('held', { type: 'interval', intervalSeconds: 600, enabled: false }),
     rule('disabled', { type: 'once_at', onceAt: '2030-01-01T09:00:00' }, { enabled: false }),
@@ -119,12 +119,65 @@ test('scheduled rules use the verified destination without exposing execution pa
   assert.equal((await f.call('rabi-bot-view', { botId: 'bot', resource: 'schedules' })).items.length, 3)
 })
 
-test('missing or mismatched Rabi schedule configuration is an error instead of an empty task list', async () => {
+test('a role without stored automation rules lists no schedules and can save its first rule', async () => {
   const f = fixture({ state: { bots: { bot: { id: 'bot', rabiPersona: { roleId: 'fixture' } } }, rooms: {} }, bindings: new Map([['bot', 'fixture']]) })
-  for (const data of [{ roleId: 'another', config: { automationRules: [] } }, { roleId: 'fixture', config: {} }]) {
-    f.responses.set('/api/roles/fixture/configuration', { data })
-    await assert.rejects(f.call('rabi-schedule-read', { botId: 'bot', sourceRoleId: 'fixture' }), /invalid automation list/)
+  const path = '/api/roles/fixture/configuration'
+  const config = { speechTriggerKeywords: ['fixture'], recentMessageLimits: { private: 12 }, defaultMessageDeliveryTemplate: 'Keep this template' }
+  const response = { code: 0, data: { roleId: 'fixture', revision: 'r1', config, routes: [{ id: 'route' }] } }
+  f.responses.set(path, response)
+  const request = { botId: 'bot', sourceRoleId: 'fixture' }
+  const detail = await f.call('rabi-schedule-read', request)
+  const overview = await f.call('rabi-bot-view', { botId: request.botId, resource: 'schedules' })
+  assert.equal(detail.revision, 'r1')
+  assert.deepEqual(detail.items, [])
+  assert.deepEqual(overview.items, [])
+  assert.deepEqual(overview.warnings, [])
+  assert.equal(overview.total, 0)
+  assert.equal(Object.hasOwn(config, 'automationRules'), false)
+  assert.ok(f.requests.every(entry => entry.method === 'GET'))
+
+  const execute = f.ctx.tools.execute
+  const writes = []
+  f.ctx.tools.execute = async input => {
+    if (input.arguments.path === path && input.arguments.method === 'PUT') {
+      const payload = JSON.parse(input.arguments.bodyJson)
+      writes.push(payload)
+      assert.equal(payload.expectedRevision, 'r1')
+      const { automationRules, ...otherConfig } = payload.config
+      assert.deepEqual(otherConfig, config)
+      assert.deepEqual(automationRules.map(rule => rule.id), ['ds-bot-first'])
+      f.responses.set(path, { ...response, data: { ...response.data, revision: 'r2', config: payload.config } })
+    }
+    return execute(input)
   }
+
+  const saved = await f.call('rabi-schedule-save', { ...request, expectedRoleId: request.sourceRoleId, revision: 'r1',
+    operationId: 'first', title: 'First scheduled task', message: 'Synthetic message', enabled: true,
+    schedule: { type: 'daily_time', timeOfDay: '09:00' } })
+  assert.equal(writes.length, 1)
+  assert.deepEqual(saved.items.map(item => [item.rawRuleId, item.status]), [['ds-bot-first', 'active']])
+  assert.deepEqual(saved.warnings, [])
+  assert.equal((await f.call('rabi-schedule-read', request)).revision, 'r2')
+})
+
+test('missing, mismatched or malformed Rabi configuration is still rejected', async () => {
+  const f = fixture({ state: { bots: { bot: { id: 'bot', rabiPersona: { roleId: 'fixture' } } }, rooms: {} }, bindings: new Map([['bot', 'fixture']]) })
+  const path = '/api/roles/fixture/configuration'
+  const request = { botId: 'bot', sourceRoleId: 'fixture' }
+  const role = { roleId: 'fixture', revision: 'r1' }
+  for (const data of [undefined, { ...role, roleId: 'another', config: {} }, { roleId: 'fixture', config: {} },
+    role, { ...role, config: null }, { ...role, config: [] }, { ...role, config: 'invalid' },
+    ...[null, {}, false, 'invalid'].map(automationRules => ({ ...role, config: { automationRules } }))]) {
+    f.responses.set(path, { code: 0, data })
+    await assert.rejects(f.call('rabi-schedule-read', request), /invalid automation list/)
+  }
+  f.responses.set(path, { code: 17, message: 'Role config unavailable', data: { ...role, config: {} } })
+  await assert.rejects(f.call('rabi-schedule-read', request), /Role config unavailable/)
+  const overview = await f.call('rabi-bot-view', { botId: request.botId, resource: 'schedules' })
+  assert.deepEqual(overview.warnings, [{ roleId: request.sourceRoleId, code: 'RABI_PRIMARY_SCHEDULES_UNAVAILABLE' }])
+  f.fail(entry => entry.path === path)
+  await assert.rejects(f.call('rabi-schedule-read', request), /Rabi HTTP 0/)
+  assert.ok(f.requests.every(entry => entry.method === 'GET'))
 })
 
 test('a linked Bot can read schedules routed through its own primary recipient without remapping them', async () => {
@@ -132,7 +185,7 @@ test('a linked Bot can read schedules routed through its own primary recipient w
   const target = { kind: 'ds_bot', agentAdapter: 'dsh', agentTargetId: 'local:dsh', dshBaseUrl: 'http://127.0.0.1:6328', botScopeId: 'scope', botId: 'bot' }
   const rule = { id: 'daily-primary', trigger: { type: 'schedule', schedule: { type: 'daily_time', timeOfDay: '09:00' } },
     action: { type: 'deliver_agent', target: { kind: 'recipient', recipientId: 'primary' } } }
-  const config = { roleId: 'fixture', routes: [{ id: 'own-route', primaryScheduleBot: target },
+  const config = { roleId: 'fixture', revision: 'r1', routes: [{ id: 'own-route', primaryScheduleBot: target },
     { id: 'other-route', primaryScheduleBot: { ...target, botId: 'another-bot' } }],
   config: { automationRules: [rule, { ...rule, id: 'other', sourceRouteIds: ['other-route'] }] } }
   f.responses.set('/api/roles/fixture/configuration', { data: config })

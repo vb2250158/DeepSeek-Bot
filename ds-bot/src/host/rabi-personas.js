@@ -124,7 +124,13 @@ export function install(rt) {
     && (schedule.type !== 'once_at' || typeof schedule.onceAt === 'string' && Number.isFinite(Date.parse(schedule.onceAt)))
   const configuration = async (roleId, base, signal) => {
     const { data } = await client.json(`${base}/configuration`, 'GET', undefined, signal)
-    if (data?.roleId !== roleId || !data.config || !Array.isArray(data.config.automationRules)) refuse('Rabi returned an invalid automation list')
+    const config = data?.config
+    if (data?.roleId !== roleId || typeof data.revision !== 'string' || !data.revision || !config || typeof config !== 'object' || Array.isArray(config)) {
+      refuse('Rabi returned an invalid automation list')
+    }
+    // Rabi only projects configuration fields stored on the role.
+    if (!Object.hasOwn(config, 'automationRules')) return { ...data, config: { ...config, automationRules: [] } }
+    if (!Array.isArray(config.automationRules)) refuse('Rabi returned an invalid automation list')
     return data
   }
   const selfScheduleTarget = async (botId, signal) => {
