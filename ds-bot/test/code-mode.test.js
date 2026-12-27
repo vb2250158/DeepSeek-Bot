@@ -764,7 +764,7 @@ test('real @deepseek-ai/dsh-ptc-runtime-node executes programs and honors privac
   await ctx.plugin(SubprocessLocal)
   await ctx.plugin(SandboxLocal)
   await ctx.plugin(SandboxPolicy, { defaultMode: 'workspace-write' })
-  await ctx.plugin(NodePtcRuntime, { executionMode: 'per-call', timeoutMs: 30000 })
+  await ctx.plugin(NodePtcRuntime, { timeoutMs: 30000 })
   await provideWorkingDirectoryFixture(ctx, { initial: teamDir })
   const state = JSON.parse(readFileSync(join(botHome, 'state.json'), 'utf8'))
   const rt = {
@@ -804,7 +804,7 @@ test('real @deepseek-ai/dsh-ptc-runtime-node executes programs and honors privac
   await modeScope.ctx.plugin(codeMode, { mode: 'hybrid' })
   // 1. Real NodePtcRuntime runs TypeScript program and calls nested tool cleanly.
   const ok = await ctx.tools.execute({
-    calls: [program("const text = await tools.read({ file_path: 'open.txt' }); return text.toUpperCase()")],
+    calls: [program("const text = await tools.read({ file_path: 'open.txt' }); text.toUpperCase()")],
     agent,
     log: { turn: 1, step: 1 },
     signal: new AbortController().signal,
@@ -814,7 +814,7 @@ test('real @deepseek-ai/dsh-ptc-runtime-node executes programs and honors privac
 
   // 2. Direct node:fs read of a private Bot's file inside run_code is blocked by privacy.js before execution.
   const blockedDirect = await ctx.tools.execute({
-    calls: [program(`const fs = await import('node:fs'); return fs.readFileSync(${JSON.stringify(join(diaryDir, 'secret.txt'))}, 'utf8')`)],
+    calls: [program(`const fs = await import('node:fs'); fs.readFileSync(${JSON.stringify(join(diaryDir, 'secret.txt'))}, 'utf8')`)],
     agent,
     log: { turn: 1, step: 2 },
     signal: new AbortController().signal,
@@ -825,7 +825,7 @@ test('real @deepseek-ai/dsh-ptc-runtime-node executes programs and honors privac
 
   // 3. Nested tools.read of a private Bot's file via obfuscated path is still blocked by privacy.js on nested dispatch.
   const blockedNested = await ctx.tools.execute({
-    calls: [program(`const p = [${JSON.stringify(diaryDir.slice(0, -3))}, ${JSON.stringify(diaryDir.slice(-3))}, '/secret.txt'].join(''); return await tools.read({ file_path: p })`)],
+    calls: [program(`const p = [${JSON.stringify(diaryDir.slice(0, -3))}, ${JSON.stringify(diaryDir.slice(-3))}, '/secret.txt'].join(''); await tools.read({ file_path: p })`)],
     agent,
     log: { turn: 1, step: 3 },
     signal: new AbortController().signal,

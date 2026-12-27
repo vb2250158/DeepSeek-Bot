@@ -12,6 +12,7 @@ import { createRuntime } from '../index.js'
 import { openCoordinationDb } from '../src/host/coordination-db.js'
 import { answerSender } from '../src/host/turns.js'
 import { fakeAttachments, fakeContext } from './fake-ctx.js'
+import { createFixtureAgent } from './agent-fixture.js'
 
 const settle = async (check, ms = 4000) => {
   const until = Date.now() + ms
@@ -113,7 +114,7 @@ async function createLoopRig(t, seed = baseSeed()) {
     const bot = seed.bots[id]
     const sessions = [bot.sessionId, ...(bot.openParts ?? []).map(part => part.sessionId)]
     for (const sessionId of sessions) {
-      agents.set(sessionId, await root.agentLoop.create(SessionId(sessionId), { provider: 'dedup-test', model: 'test' }))
+      agents.set(sessionId, await createFixtureAgent(root, SessionId(sessionId), { provider: 'dedup-test', model: 'test' }))
     }
   }
 

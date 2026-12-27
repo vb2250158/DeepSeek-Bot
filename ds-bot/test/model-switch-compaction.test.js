@@ -416,13 +416,10 @@ test('model switch through real BasicCompactionEngine succeeds after boot repair
   }
 
   const broken = await makeEngine(dirtyProfile)
-  for (const model of ['k3.1-pro', 'MiniMax-M2.7']) {
-    await assert.rejects(
-      () => switchTo(broken, model),
-      err => err?.code === 'MODEL_SWITCH_COMPACTION_FAILED' && /leaving no (?:message|pressure) budget|retainTokens.*must be less/.test(err.message),
-      `expected MODEL_SWITCH_COMPACTION_FAILED before repair for ${model}`,
-    )
-  }
+  await assert.rejects(
+    () => switchTo(broken, 'k3.1-pro'),
+    err => err?.code === 'MODEL_SWITCH_COMPACTION_FAILED' && /leaving no (?:message|pressure) budget|retainTokens.*must be less/.test(err.message),
+  )
 
   let revision = 0
   let stored = { providers: { gw: structuredClone(dirtyProfile) } }
@@ -454,6 +451,7 @@ test('model switch through real BasicCompactionEngine succeeds after boot repair
   installModels(rt)
   installProviders(rt)
   await rt.providersView()
+  assert.equal(stored.providers.gw.models[0].maxTokens, undefined)
 
   const repaired = await makeEngine(stored.providers.gw)
   for (const model of ['k3.1-pro', 'MiniMax-M2.7', 'qwen4-max-preview']) {

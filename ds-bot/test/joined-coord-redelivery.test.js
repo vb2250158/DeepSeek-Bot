@@ -11,6 +11,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { createRuntime } from '../index.js'
 import { SOURCE_KIND } from '../src/host/constants.js'
 import { fakeContext } from './fake-ctx.js'
+import { createFixtureAgent } from './agent-fixture.js'
 
 const textOf = content => (Array.isArray(content) ? content.map(block => block?.text ?? '').join('\n') : String(content ?? ''))
 const textBlock = text => [{ type: 'text', text }]
@@ -193,7 +194,7 @@ async function createRealAgentRig(t, { streamHandler, extraTool } = {}) {
 
   const agents = new Map()
   for (const bot of Object.values(team.bots)) {
-    const agent = await root.agentLoop.create(SessionId(bot.sessionId), {
+    const agent = await createFixtureAgent(root, SessionId(bot.sessionId), {
       provider: 'test',
       model: 'mock',
       cwd: workDir,

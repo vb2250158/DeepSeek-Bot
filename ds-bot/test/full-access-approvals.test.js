@@ -97,7 +97,7 @@ async function createRealPtcRuntime(t) {
   await host.plugin(SubprocessLocal)
   await host.plugin(SandboxLocal)
   await host.plugin(SandboxPolicy, { mode: 'workspace-write' })
-  await host.plugin(NodePtcRuntime, { executionMode: 'per-call', timeoutMs: 30000 })
+  await host.plugin(NodePtcRuntime, { timeoutMs: 30000 })
   t.after(async () => { await host.fiber.dispose() })
   return host.get('ptcRuntime')
 }

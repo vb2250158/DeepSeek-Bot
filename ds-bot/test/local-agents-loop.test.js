@@ -24,6 +24,7 @@ import { install as installLocalAgents } from '../src/host/local-agents/index.js
 import { install as installParts } from '../src/host/parts.js'
 import { install as installSteer } from '../src/host/steer.js'
 import { REPLY_KIND, SOURCE_KIND, STEER_CUT } from '../src/host/constants.js'
+import { createFixtureAgent } from './agent-fixture.js'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fake-acp.mjs', import.meta.url))
 const CLAUDE_FIXTURE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
@@ -62,7 +63,7 @@ async function boot({ approval, attachmentsHome } = {}) {
   ctx.llm.registerAdapter(['local-acp-fake'], adapter)
   if (approval !== undefined) ctx.provide('approval', approval)
   await mountAgentLoopTestHarness(ctx)
-  const agent = await ctx.agentLoop.create(SessionId('s1'), { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, SessionId('s1'), { provider: 'local-acp-fake', model: 'default' })
   return { ctx, agent, adapter }
 }
 
@@ -103,7 +104,7 @@ test('a stored Bot on a taken local route fails without calling the owning adapt
   installLocalAgents(rt)
   installParts(rt)
   await mountAgentLoopTestHarness(ctx)
-  const agent = await ctx.agentLoop.create(SessionId('s1'), { provider: 'local-acp-taken', model: 'default' })
+  const agent = await createFixtureAgent(ctx, SessionId('s1'), { provider: 'local-acp-taken', model: 'default' })
   send(agent, 'Do not send my input to another adapter')
   await waitForIdle(ctx, agent)
   const reason = agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')?.data.reason
@@ -111,7 +112,7 @@ test('a stored Bot on a taken local route fails without calling the owning adapt
   assert.equal(reason.kind, 'error')
   assert.equal(reason.error.code, 'LOCAL_AGENT_MISSING')
   assert.match(reason.error.message, /local agent.*unavailable/i)
-  const external = await ctx.agentLoop.create(SessionId('external'), { provider: 'local-acp-taken', model: 'default' })
+  const external = await createFixtureAgent(ctx, SessionId('external'), { provider: 'local-acp-taken', model: 'default' })
   send(external, 'An unrelated Session can still use its adapter')
   await waitForIdle(ctx, external)
   assert.equal(calls, 1)
@@ -150,8 +151,8 @@ test('a real OpenCode turn validates the saved level in its own workspace', asyn
   const model = 'fake-large'
   ctx.llm.registerAdapter([provider], adapter)
   await mountAgentLoopTestHarness(ctx)
-  const a = await ctx.agentLoop.create(SessionId('first'), { provider, model: 'default' }, { cwd: first })
-  const b = await ctx.agentLoop.create(SessionId('second'), { provider, model: 'default' }, { cwd: second })
+  const a = await createFixtureAgent(ctx, SessionId('first'), { provider, model: 'default' }, { cwd: first })
+  const b = await createFixtureAgent(ctx, SessionId('second'), { provider, model: 'default' }, { cwd: second })
   send(a, 'Open the first workspace')
   await waitForIdle(ctx, a)
   const cached = await adapter.resolveModel(provider, model)
@@ -270,7 +271,7 @@ async function bootWithoutBot(t, { approval, preset, spec, catalogDefault, args 
   }
   installLocalAgents(rt, { probeSignIn: async () => ({ signedIn: true }), probeVersion: async () => '1.0.0' })
   await mountAgentLoopTestHarness(ctx)
-  const agent = await ctx.agentLoop.create(SessionId('plain'), { provider: 'local-acp-fake', model: 'default' }, { cwd })
+  const agent = await createFixtureAgent(ctx, SessionId('plain'), { provider: 'local-acp-fake', model: 'default' }, { cwd })
   return { ctx, agent, presets }
 }
 
@@ -415,7 +416,7 @@ test('a maintenance note does not prompt a CLI that lacks the required mode (#24
   t.after(() => adapter.dispose())
   ctx.llm.registerAdapter(['local-acp-fake'], adapter)
   await mountAgentLoopTestHarness(ctx)
-  const agent = await ctx.agentLoop.create(SessionId('s1'), { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, SessionId('s1'), { provider: 'local-acp-fake', model: 'default' })
   send(agent, 'hello')
   await waitForIdle(ctx, agent)
   required = 'read-only'
@@ -606,7 +607,7 @@ async function bootLocalSteerLoop(t, { provider, spawnEngine, customAgents = [],
   const adapter = makeAdapter(ctx, {}, { customAgents: () => customAgents, spawnEngine, ...adapterDeps })
   ctx.llm.registerAdapter([provider], adapter)
   await mountAgentLoopTestHarness(ctx)
-  const agent = await ctx.agentLoop.create(sessionId, { provider, model: 'default' })
+  const agent = await createFixtureAgent(ctx, sessionId, { provider, model: 'default' })
   t.after(async () => {
     await adapter.dispose()
     await ctx.fiber.dispose()
@@ -1160,7 +1161,7 @@ test('local ACP Bot: image-bearing user reply after request_secret cancels clean
       return `The card asking the user for ${args.name} is on screen. A note arrives when the user saves or cancels; you will not see the value.`
     },
   })
-  const agent = await ctx.agentLoop.create(SessionId('s-card-img'), { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, SessionId('s-card-img'), { provider: 'local-acp-fake', model: 'default' })
 
   send(agent, 'call-card:request_secret')
   await waitForIdle(ctx, agent)
@@ -1743,7 +1744,7 @@ test('local ACP Bot: willInterruptAcp defers pending tool resolution past slow a
       return `The card asking the user for ${args.name} is on screen.`
     },
   })
-  const agent = await ctx.agentLoop.create(SessionId('s-defer-img'), { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, SessionId('s-defer-img'), { provider: 'local-acp-fake', model: 'default' })
 
   send(agent, 'call-card:request_secret')
   await waitForIdle(ctx, agent)
@@ -1775,9 +1776,20 @@ test('local ACP Bot: willInterruptAcp defers pending tool resolution past slow a
 
 test('local ACP Bot under a real PtcExecutor: a card answer folds by rootCallId into the suspended outer run_code call', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'dsb-acp-ptc-card-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const recordPath = join(dir, 'calls.jsonl')
   const ctx = new Context()
+  let adapter
+  t.after(async () => {
+    try {
+      await adapter?.dispose()
+    } finally {
+      try {
+        await ctx.fiber.dispose()
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+      }
+    }
+  })
   // The real PTC executor chain: NodePtcRuntime needs fs/subprocess/sandbox/policy.
   const [
     { default: FsLocal },
@@ -1799,9 +1811,9 @@ test('local ACP Bot under a real PtcExecutor: a card answer folds by rootCallId 
   // Use danger-full-access in this PTC folding test so Linux CI runners without
   // unprivileged bwrap userns can still spawn the real NodePtcRuntime worker.
   await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-  await ctx.plugin(NodePtcRuntime, { executionMode: 'per-call', timeoutMs: 30_000 })
+  await ctx.plugin(NodePtcRuntime, { timeoutMs: 30_000 })
   provideWorkingDirectoryFixture(ctx, dir)
-  const adapter = makeAdapter(ctx, {}, {
+  adapter = makeAdapter(ctx, {}, {
     customAgents: () => [{ id: 'fake', name: 'Fake ACP', command: 'x', args: [] }],
     spawnEngine: (_kind, route, spec) => new AcpEngine(
       route,
@@ -1815,10 +1827,6 @@ test('local ACP Bot under a real PtcExecutor: a card answer folds by rootCallId 
   })
   ctx.llm.registerAdapter(['local-acp-fake'], adapter)
   await mountAgentLoopTestHarness(ctx)
-  t.after(async () => {
-    await adapter.dispose()
-    await ctx.fiber.dispose()
-  })
   const executions = []
   ctx.tools.register({
     name: 'ask_user',
@@ -1831,7 +1839,7 @@ test('local ACP Bot under a real PtcExecutor: a card answer folds by rootCallId 
       return 'The question is on screen. The user\'s answer arrives as their next message.'
     },
   })
-  const agent = await ctx.agentLoop.create(SessionId('s-ptc-card'), { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, SessionId('s-ptc-card'), { provider: 'local-acp-fake', model: 'default' })
 
   send(agent, 'call-card:ask_user')
   await waitForIdle(ctx, agent)
@@ -1898,7 +1906,7 @@ test('local ACP Bot: mixed coordination redelivery folds the secret card receipt
     },
   })
   const sid = SessionId('s-mixed-coord')
-  const agent = await ctx.agentLoop.create(sid, { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, sid, { provider: 'local-acp-fake', model: 'default' })
 
   const rt = {
     ctx,
@@ -2003,7 +2011,7 @@ test('local ACP Bot: a tools/call HTTP request started before stopTurn is refuse
     await ctx.fiber.dispose()
   })
   const sid = SessionId('s-pre-cancel-http')
-  const agent = await ctx.agentLoop.create(sid, { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, sid, { provider: 'local-acp-fake', model: 'default' })
 
   // Run one quick turn to establish the live session and its LoopbackMcp server.
   send(agent, 'hello')
@@ -2086,7 +2094,7 @@ test('local ACP Bot: late async stdin.write callback from a cancelled turn must 
     await ctx.fiber.dispose()
   })
   const sid = SessionId('s-late-write-cb-gate')
-  const agent = await ctx.agentLoop.create(sid, { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, sid, { provider: 'local-acp-fake', model: 'default' })
 
   send(agent, 'hello')
   await waitForIdle(ctx, agent)
@@ -2159,7 +2167,7 @@ test('local ACP Bot: replacement turn admits POST /mcp arriving before async std
     await ctx.fiber.dispose()
   })
   const sid = SessionId('s-early-mcp-before-write-cb')
-  const agent = await ctx.agentLoop.create(sid, { provider: 'local-acp-fake', model: 'default' })
+  const agent = await createFixtureAgent(ctx, sid, { provider: 'local-acp-fake', model: 'default' })
 
   send(agent, 'hello')
   await waitForIdle(ctx, agent)

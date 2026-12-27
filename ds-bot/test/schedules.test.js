@@ -11,6 +11,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import * as TimeContext from '@deepseek-ai/dsh-time-context'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
+import { createFixtureAgent } from './agent-fixture.js'
 import { reminderText } from '../src/host/schedules.js'
 import { renderRecurringReminderBatchFraming, renderReminderFraming, ScheduleInputError } from '@deepseek-ai/dsh-schedule'
 
@@ -1989,7 +1990,7 @@ async function createRealRelayRig(t, { streamHandler, team = structuredClone(REA
   const agents = new Map()
   const registerSession = async (sid) => {
     if (agents.has(sid)) return agents.get(sid)
-    const agent = await root.agentLoop.create(SessionId(sid), { provider: 'test', model: 'mock', cwd: workDir })
+    const agent = await createFixtureAgent(root, SessionId(sid), { provider: 'test', model: 'mock', cwd: workDir })
     agents.set(sid, agent)
     return agent
   }

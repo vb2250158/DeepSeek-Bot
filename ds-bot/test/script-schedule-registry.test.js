@@ -17,6 +17,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createScriptSchedules, SCRIPT_SCHEDULES_FILE } from '../src/host/script-schedules.js'
 
 async function fixture(t) {
+  // Give the real Node worker time to start on Windows.
+  const fixtureTimeoutMs = 30_000
   const ctx = new Context()
   const home = await mkdtemp(join(tmpdir(), 'ds-bot-schedule-registry-'))
   t.after(async () => {
@@ -28,7 +30,7 @@ async function fixture(t) {
   await ctx.plugin(SubprocessLocal).await()
   await ctx.plugin(SandboxLocal).await()
   await ctx.plugin(SandboxPolicy, { defaultMode: 'read-only' }).await()
-  await ctx.plugin(NodePtcRuntime, { executionMode: 'per-call', timeoutMs: 5000 }).await()
+  await ctx.plugin(NodePtcRuntime, { timeoutMs: fixtureTimeoutMs }).await()
 
   const bot = { id: 'fixture-bot', name: 'Fixture' }
   const room = { id: 'fixture-room', admin: bot.id, members: [bot.id], sessions: { [bot.id]: 'room-session' } }
@@ -72,7 +74,7 @@ async function fixture(t) {
     resolveAgent: async id => [agent, roomAgent].find(owner => owner.id === id),
     hiddenToolsFor: id => id === agent.id ? hidden : undefined,
   })
-  const testDraft = (script, target = bot.id) => runtime.testDraft({ target, script, title: 'Fixture', timeoutMs: 5000 })
+  const testDraft = (script, target = bot.id) => runtime.testDraft({ target, script, title: 'Fixture', timeoutMs: fixtureTimeoutMs })
   return { ctx, home, runtime, roomScope, agent, roomAgent, hidden, decisions, approvalRequests, testDraft, teamTools }
 }
 

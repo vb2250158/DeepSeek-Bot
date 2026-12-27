@@ -10,6 +10,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { loopTurn } from './relay-rows.js'
+import { createFixtureAgent } from './agent-fixture.js'
 
 // #976: a plugin update replaces the files under a running dsh and loads the plugin
 // again in place. The process keeps its turns and child agents; the plugin's maps do
@@ -140,7 +141,7 @@ test('a real DSH transport failure drains the pending inbox without another send
   }
   root.llm.registerAdapter(['queue-test'], new Adapter())
   await mountAgentLoopTestHarness(root)
-  const agent = await root.agentLoop.create(SessionId('b'), { provider: 'queue-test', model: 'test' })
+  const agent = await createFixtureAgent(root, SessionId('b'), { provider: 'queue-test', model: 'test' })
   dsh.agentMap.set('b', agent)
   dsh.services.agents = root.agents
   plugin = await loadPlugin(dsh, home)
@@ -208,7 +209,7 @@ test('a pending subagent settlement wakes the parent after a transport failure',
   }
   root.llm.registerAdapter(['queue-test'], new Adapter())
   await mountAgentLoopTestHarness(root)
-  const agent = await root.agentLoop.create(SessionId('b'), { provider: 'queue-test', model: 'test' })
+  const agent = await createFixtureAgent(root, SessionId('b'), { provider: 'queue-test', model: 'test' })
   dsh.agentMap.set('b', agent)
   dsh.services.agents = root.agents
   plugin = await loadPlugin(dsh, home)
@@ -532,7 +533,7 @@ test('a real DSH loop keeps post-reload input separate from the running task', a
   }
   root.llm.registerAdapter(['reload-test'], new Adapter())
   await mountAgentLoopTestHarness(root)
-  const agent = await root.agentLoop.create(SessionId('b'), { provider: 'reload-test', model: 'test' })
+  const agent = await createFixtureAgent(root, SessionId('b'), { provider: 'reload-test', model: 'test' })
   const home = freshHome()
   const dsh = dshSide()
   dsh.agentMap.set('b', agent)

@@ -106,7 +106,13 @@ async function setup({ state = team(), secret, beforeLoad } = {}) {
   const skills = new Map()
   const mcpPlugin = { name: 'mcp-client', apply() {} }
   const loader = { import: async () => ({ default: mcpPlugin }), unwrapExports: exports => exports.default }
+  const archivedSessionIds = new Set()
+  const workspaceRegistry = {
+    archivedSessionIds,
+    async unarchiveSession(sessionId) { archivedSessionIds.delete(sessionId) },
+  }
   const ctx = fakeContext({ services: { loader } })
+  ctx.workspaceRegistry = workspaceRegistry
   const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
   ctx.sessionTitle = { rename: async () => {} }
   rt.resolveAgent = async sessionId => ({ session: { id: sessionId } })
@@ -119,6 +125,10 @@ async function setup({ state = team(), secret, beforeLoad } = {}) {
     mounts,
     skills,
     mcpPlugin,
+    archiveSession(sessionId) {
+      archivedSessionIds.add(sessionId)
+      ctx.emit('workspace/session-archived', { sessionId })
+    },
     async dispose() {
       await ctx.dispose()
       await rt.scheduleCapabilitiesReconcile()
@@ -2712,7 +2722,7 @@ test('#1406 disposed archived or pruned session worker does not start resolveExt
   agents.chief.ctx.dispose()
   env.rt.state.bots.worker.capabilities = ['hang-a']
   const workerPruneEnsure = env.rt.ensureCapabilities('worker')
-  env.ctx.emit('workspace/session-archived', { sessionId: 'helper' })
+  env.archiveSession('helper')
 
   await withinBudget(Promise.all([chiefEnsure, workerEnsure, workerPruneEnsure, helperEnsure]), 1000, 'ensureCapabilities did not settle')
   await new Promise(resolve => origSetTimeout(resolve, budget * 2))
@@ -2875,7 +2885,7 @@ test('28. Restoring an archived session with the same Agent remounts cleanly ins
 
   const p1 = env.rt.ensureCapabilities('chief')
   await withinBudget(firstEntered.promise, 1000, 'first mount did not start')
-  env.ctx.emit('workspace/session-archived', { sessionId: 'chief' })
+  env.archiveSession('chief')
   await withinBudget(p1, 1000, 'first ensureCapabilities should settle on archive')
 
   // Restore session returning the same Agent instance while gen-1 mount is still pending.
@@ -3119,7 +3129,7 @@ test('31. Unsettled pre-archive resolveExternalForBot does not hold a restored g
   // 1) Start gen-1 mount on worker that hangs in resolveExternalForBot, then archive worker.
   const pOld = env.rt.ensureCapabilities('worker')
   await withinBudget(oldResolveEntered.promise, 1000, 'gen-1 resolveExternalForBot never started')
-  env.ctx.emit('workspace/session-archived', { sessionId: 'worker' })
+  env.archiveSession('worker')
   await withinBudget(pOld, 1000, 'archived worker ensureCapabilities did not settle')
 
   // 2) Switch worker to a fast capability and restore same Agent instance during a foreground burst

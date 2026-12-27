@@ -16,6 +16,7 @@ import { openCoordinationDb } from '../src/host/coordination-db.js'
 import { install as installLedger, bookFile, parseBook } from '../src/host/ledger.js'
 import weixin from '../src/host/im/platforms/weixin.js'
 import { fakeContext } from './fake-ctx.js'
+import { createFixtureAgent } from './agent-fixture.js'
 
 const tempHomes = []
 after(() => {
@@ -232,7 +233,7 @@ async function createRealAgentRig(t, { streamHandler, team = makeTeam(), hasDshC
   const agents = new Map()
   let nextCreated = 0
   const registerSession = async (sid) => {
-    const agent = await root.agentLoop.create(SessionId(sid), {
+    const agent = await createFixtureAgent(root, SessionId(sid), {
       provider: 'test',
       model: 'mock',
       cwd: workDir,

@@ -38,7 +38,7 @@ const TEAM = {
   questions: {},
 }
 
-async function createRealPtcRuntime(t, executionMode = 'per-call') {
+async function createRealPtcRuntime(t) {
   const [
     { PtcRuntime },
     { mountAgentLoopTestDependencies },
@@ -62,7 +62,7 @@ async function createRealPtcRuntime(t, executionMode = 'per-call') {
   await host.plugin(SubprocessLocal)
   await host.plugin(SandboxLocal)
   await host.plugin(SandboxPolicy, { defaultMode: 'workspace-write' })
-  await host.plugin(NodePtcRuntime, { executionMode, timeoutMs: 30000 })
+  await host.plugin(NodePtcRuntime, { timeoutMs: 30000 })
   const runtime = host.get('ptcRuntime')
   assert.ok(runtime instanceof PtcRuntime, 'expected real @deepseek-ai/dsh-ptc-runtime-node instance')
   t.after(async () => { await host.fiber.dispose() })
@@ -210,12 +210,14 @@ test('interpretCheckResult maps empty/false to 0-token noop and strings/objects 
 
 for (const programFormat of ['repl', 'scoped-repl', undefined]) {
   test(`check scripts preserve results and errors with ${programFormat ?? 'no explicit format'} (#3807)`, async (t) => {
-    // The pinned runtime calls its REPL format "repl". Exercise both labels
-    // with the same real evaluator, and the legacy default with a function body.
-    const runtime = await createRealPtcRuntime(t, programFormat ? 'persistent-in-memory' : 'per-call')
+    const runtime = await createRealPtcRuntime(t)
     const ptcRuntime = {
       programFormat,
-      resolve: spec => runtime.resolve(spec),
+      // The legacy default receives a function body. Run that body inside the
+      // current scoped evaluator while still exercising the fallback wrapper.
+      resolve: spec => programFormat === undefined
+        ? runtime.resolve({ ...spec, program: `await (async () => {\n${spec.program}\n})()` })
+        : runtime.resolve(spec),
       run: spec => runtime.run(spec),
     }
     const { call, sentMessages } = setupHost(t, { ptcRuntime })

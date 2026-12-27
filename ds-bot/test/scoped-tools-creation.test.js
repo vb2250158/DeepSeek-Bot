@@ -13,6 +13,7 @@ import { createRuntime } from '../index.js'
 import { CATALOG_PACK_TOOLS, GROUP_ONLY_TOOLS, TASK_HIDDEN_TEAM_TOOLS, TEAM_TOOLS, VAULT_SHELL_TOOL } from '../src/host/constants.js'
 import { toolDefs as botBrowserTools } from '../src/host/browser/refs.js'
 import { fakeContext } from './fake-ctx.js'
+import { createFixtureAgent } from './agent-fixture.js'
 import { BUILTIN_PACKS } from '../src/host/builtin-packs.js'
 import { LoopbackMcp } from '../src/host/local-agents/mcp.js'
 
@@ -281,7 +282,7 @@ for (const main of [false, true]) {
       root.llm.registerAdapter(['role-test'], new Adapter())
       await mountAgentLoopTestHarness(root)
       attachHostBuiltinFilters(root, host)
-      const agent = await root.agentLoop.create(SessionId(id), { provider: 'role-test', model: 'test' })
+      const agent = await createFixtureAgent(root, SessionId(id), { provider: 'role-test', model: 'test' })
       await host.ctx.listeners.get('agent/created').find(listener => String(listener).includes('hideBotUnusedTools(agent)'))({ agent })
       const message = text => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
       agent.ctx.tools.register({ name: 'flip_role', description: 'Change role', parameters: { type: 'object', properties: {} },
@@ -332,7 +333,7 @@ test("an upgraded team's Main Bot keeps team-admin while an ordinary Bot's Agent
   const created = host.ctx.listeners.get('agent/created').find(listener => String(listener).includes('hideBotUnusedTools(agent)'))
   const agents = {}
   for (const id of ['a', 'b']) {
-    agents[id] = await root.agentLoop.create(SessionId(id), { provider: 'role-test', model: 'test' })
+    agents[id] = await createFixtureAgent(root, SessionId(id), { provider: 'role-test', model: 'test' })
     await created({ agent: agents[id] })
   }
   for (const id of ['a', 'b']) {
@@ -374,7 +375,7 @@ test('Main Bot keeps team-admin across switched parts and background tasks while
   })
   const agents = {}
   for (const id of ['a-cur', 'a-task', 'b']) {
-    agents[id] = await root.agentLoop.create(SessionId(id), { provider: 'role-test', model: 'test' })
+    agents[id] = await createFixtureAgent(root, SessionId(id), { provider: 'role-test', model: 'test' })
     await created({ agent: agents[id] })
   }
   assert.deepEqual(addedFilterHooks, [], 'creating Bot Agents adds no per-Agent llm/stream or system-prompt/assemble hooks')
@@ -952,7 +953,7 @@ test('the real DSH loop normalizes connector parameters after tool assembly', as
     output: { schema: { type: 'string' }, render: () => [] }, execute: async () => '',
   })
   await mountAgentLoopTestHarness(root)
-  const agent = await root.agentLoop.create(SessionId('schema-session'), { provider: 'schema-test', model: 'test' })
+  const agent = await createFixtureAgent(root, SessionId('schema-session'), { provider: 'schema-test', model: 'test' })
   const idle = new Promise(resolve => {
     const off = root.on('agent/status', ({ agent: subject, status }) => { if (subject === agent && status === 'idle') { off(); resolve() } })
   })
@@ -1020,7 +1021,7 @@ test('the real DSH loop strips recursive $ref/$defs from cua, Notion MCP, and bu
     })
   }
   await mountAgentLoopTestHarness(root)
-  const agent = await root.agentLoop.create(SessionId('schema-cua-session'), { provider: 'schema-test', model: 'gemini-4' })
+  const agent = await createFixtureAgent(root, SessionId('schema-cua-session'), { provider: 'schema-test', model: 'gemini-4' })
   const idle = new Promise(resolve => {
     const off = root.on('agent/status', ({ agent: subject, status }) => { if (subject === agent && status === 'idle') { off(); resolve() } })
   })
@@ -1260,7 +1261,7 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
 
   // 1) Own-chat background task & group background task on real ReactLoopAgent.
   for (const sid of ['b-task', 'b-gtask', 'b-fork-task', 'b-gfork-task', 'b-handoff-task', 'b-peer-task', 'b-fork-seg2']) {
-    const agent = await root.agentLoop.create(SessionId(sid), { provider: 'prune-test', model: 'test' })
+    const agent = await createFixtureAgent(root, SessionId(sid), { provider: 'prune-test', model: 'test' })
     await created({ agent })
     agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'run task' }] }))
     await agent.whenIdle()
@@ -1313,7 +1314,7 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   // 2) KV-cache stability mid-turn: Worker starts groupless & packless; mid-turn tool adds a room
   // and attaches a catalog pack; Step 2 of Turn 1 MUST see the exact same frozen tool set as Step 1,
   // and Turn 2 MUST see the newly unlocked group + catalog pack tools!
-  const workerAgent = await root.agentLoop.create(SessionId('b'), { provider: 'prune-test', model: 'test' })
+  const workerAgent = await createFixtureAgent(root, SessionId('b'), { provider: 'prune-test', model: 'test' })
   await created({ agent: workerAgent })
   workerAgent.ctx.tools.register({
     name: 'mutate_mid_turn',
@@ -1341,7 +1342,7 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   // 3) Main Bot creating the very first group mid-turn immediately unlocks post_to_group on Step 2!
   delete rt.state.rooms.r9
   await rt.save()
-  const chiefAgent = await root.agentLoop.create(SessionId('a'), { provider: 'prune-test', model: 'test' })
+  const chiefAgent = await createFixtureAgent(root, SessionId('a'), { provider: 'prune-test', model: 'test' })
   await created({ agent: chiefAgent })
   chiefAgent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'make first group' }] }))
   await chiefAgent.whenIdle()
@@ -1478,8 +1479,8 @@ test('real DSH ToolsService + ReactLoopAgent contract: mail_* unmount/restore wi
   rt.addTeamTool(makeMailTool('mail_search'))
   rt.addTeamTool(makeMailTool('mail_send'))
 
-  const agentA = await root.agentLoop.create(SessionId('a'), { provider: 'mail-mask-test', model: 'test' })
-  const agentB = await root.agentLoop.create(SessionId('b'), { provider: 'mail-mask-test', model: 'test' })
+  const agentA = await createFixtureAgent(root, SessionId('a'), { provider: 'mail-mask-test', model: 'test' })
+  const agentB = await createFixtureAgent(root, SessionId('b'), { provider: 'mail-mask-test', model: 'test' })
   await created({ agent: agentA })
   await created({ agent: agentB })
 
@@ -1579,7 +1580,7 @@ test('real DSH ToolsService: a tools/change burst masks a turned-off connector a
   await mountAgentLoopTestHarness(root)
   attachHostBuiltinFilters(root, host)
   const created = host.ctx.listeners.get('agent/created').find(listener => String(listener).includes('hideBotUnusedTools(agent)'))
-  const agentA = await root.agentLoop.create(SessionId('a'), { provider: 'burst-test', model: 'test' })
+  const agentA = await createFixtureAgent(root, SessionId('a'), { provider: 'burst-test', model: 'test' })
   await created({ agent: agentA })
   await new Promise(resolve => setImmediate(resolve))
   const notion = name => name.startsWith('mcp__notion__')
@@ -1591,7 +1592,7 @@ test('real DSH ToolsService: a tools/change burst masks a turned-off connector a
   changes = 0
   localCliNotifications = 0
   shellShadowRefreshes = 0
-  const agentB = await root.agentLoop.create(SessionId('b'), { provider: 'burst-test', model: 'test' })
+  const agentB = await createFixtureAgent(root, SessionId('b'), { provider: 'burst-test', model: 'test' })
   await created({ agent: agentB })
   await new Promise(resolve => setImmediate(resolve))
   assert.ok(changes > 10, `scoping a Bot emits a burst of tools/change (${changes})`)
@@ -1679,11 +1680,11 @@ test('a prompt assembled during nested tools/change excludes the second Bot’s 
   await mountAgentLoopTestHarness(root)
   attachConnectorPolicy(root, host)
   const created = host.ctx.listeners.get('agent/created').find(listener => String(listener).includes('hideBotUnusedTools(agent)'))
-  const agentA = await root.agentLoop.create(SessionId('a'), { provider: 'nested-mask-test', model: 'test' })
+  const agentA = await createFixtureAgent(root, SessionId('a'), { provider: 'nested-mask-test', model: 'test' })
   await created({ agent: agentA })
-  const agentB = await root.agentLoop.create(SessionId('b'), { provider: 'nested-mask-test', model: 'test' })
+  const agentB = await createFixtureAgent(root, SessionId('b'), { provider: 'nested-mask-test', model: 'test' })
   await created({ agent: agentB })
-  const agentC = await root.agentLoop.create(SessionId('c'), { provider: 'nested-mask-test', model: 'test' })
+  const agentC = await createFixtureAgent(root, SessionId('c'), { provider: 'nested-mask-test', model: 'test' })
   await created({ agent: agentC })
   await new Promise(resolve => setImmediate(resolve))
 
@@ -1765,7 +1766,7 @@ test('an attached MCP capability sharing a disabled custom connector prefix does
   root.llm.registerAdapter(['connector-collision-test'], new Adapter())
   await mountAgentLoopTestHarness(root)
   attachConnectorPolicy(root, host)
-  const agent = await root.agentLoop.create(SessionId('b'), { provider: 'connector-collision-test', model: 'test' })
+  const agent = await createFixtureAgent(root, SessionId('b'), { provider: 'connector-collision-test', model: 'test' })
   await host.ctx.listeners.get('agent/created').find(listener => listener.name === 'prepareCapabilities')({ agent })
   assert.ok(root.tools.getAll(agent).some(tool => tool.name === name))
   await host.call('connector-add', { name: 'Shared', url: 'https://example.invalid/mcp' })

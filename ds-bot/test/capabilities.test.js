@@ -12,6 +12,7 @@ import * as skillFilesystem from '@deepseek-ai/dsh-skill-filesystem'
 import { createRuntime } from '../index.js'
 import { canBotEditCapability, capabilityEditBlocker, capabilityUsedByOthers, expandCapabilityNames, validateCapabilityName } from '../src/host/capabilities.js'
 import { fakeContext } from './fake-ctx.js'
+import { createFixtureAgent } from './agent-fixture.js'
 
 let rt
 
@@ -360,7 +361,7 @@ test('queued turns exclude consecutive dropped packs while the first disposal is
   root.on('session/event', (session, event) => {
     for (const listener of ctx.listeners.get('session/event') ?? []) if (listener.length >= 2) void listener(session, event)
   })
-  agent = await root.agentLoop.create(SessionId('chief'), { provider: 'packs-test', model: 'test' })
+  agent = await createFixtureAgent(root, SessionId('chief'), { provider: 'packs-test', model: 'test' })
   rt.resolveAgent = async () => agent
   await created(env)({ agent })
   for (const name of ['slow', 'guide']) {
@@ -1963,7 +1964,7 @@ test('list_capabilities never mutates a real live DSH Agent Session while inspec
   // exactly the shape under which workingDirectory.ensure() would append workspace-root/change.
   const directoryEvents = session => session.snapshotEvents().filter(event =>
     event.type === 'workspace-root/change' || event.type === 'working-directory/change')
-  const agent = await root.agentLoop.create(SessionId('worker'), { provider: 'wd-test', model: 'test' })
+  const agent = await createFixtureAgent(root, SessionId('worker'), { provider: 'wd-test', model: 'test' })
   assert.equal(agent.session.header.cwd, undefined, 'the fixture Session starts without a project directory')
   assert.equal(directoryEvents(agent.session).length, 0)
 

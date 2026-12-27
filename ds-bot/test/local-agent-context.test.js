@@ -18,6 +18,7 @@ import { CodexEngine } from '../src/host/local-agents/codex.js'
 import { install as partsInstall } from '../src/host/parts.js'
 import { runStatsOf } from '../src/client/text.js'
 import { fakeContext } from './fake-ctx.js'
+import { createFixtureAgent } from './agent-fixture.js'
 
 const FIXTURE = name => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))
 const recorded = name => JSON.parse(readFileSync(FIXTURE(`recorded/${name}`), 'utf8')).messages
@@ -587,7 +588,7 @@ test('a busy DSH maintenance owner defers local compaction without scheduling a 
   t.after(async () => { held.resolve(); await work; await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
-  const actual = await ctx.agentLoop.create(SessionId('busy-maintenance'), { provider: 'test', model: 'test' })
+  const actual = await createFixtureAgent(ctx, SessionId('busy-maintenance'), { provider: 'test', model: 'test' })
   work = actual.runMaintenance(() => held.promise)
   const run = localPart({ context: { used: 220_000, size: 262_000, compactions: 0 }, decision: 'compact', after: { used: 30_000 } })
   const agent = await run.rt.resolveAgent('s1')
