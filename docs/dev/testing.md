@@ -8,14 +8,17 @@ This fork tests its current DS Bot behavior on one source Web host. It does not 
 | Node.js | `24.22.3` |
 | npm, plugin tools | `11.19.1` |
 | pnpm, Core source dependencies | `11.28.5` |
-| Core source | [`vb2250158/deepseek-harness@f9c035cc571abcb9a4af2fb5d5db10c05cd06384`](https://github.com/vb2250158/deepseek-harness/commit/f9c035cc571abcb9a4af2fb5d5db10c05cd06384) |
-| Upstream Core base | [`deepseek-ai/deepseek-harness@e018ed8b99eca2bef24dcd5299146e4e9ab002c4`](https://github.com/deepseek-ai/deepseek-harness/commit/e018ed8b99eca2bef24dcd5299146e4e9ab002c4) |
-| Core host version | `0.4.0-alpha.1` |
+| Core source | [`vb2250158/deepseek-harness@9768df1228f36672a46a05c2b2da53fc65a256af`](https://github.com/vb2250158/deepseek-harness/commit/9768df1228f36672a46a05c2b2da53fc65a256af) |
+| Upstream Core base | [`deepseek-ai/deepseek-harness@a27af8b2726eccfcbdbffc1c79b5100248bb81bc`](https://github.com/deepseek-ai/deepseek-harness/commit/a27af8b2726eccfcbdbffc1c79b5100248bb81bc) |
+| Core host version | `0.4.0-rc.1` |
+| Core vendor versions | Cordis `4.3.0`, Schemastery `3.21.0`, Cosmokit `1.11.0` |
 | Runtime entry | Source `dsh` Web profile through `@deepseek-ai/dsh/profile-boot` |
 
 This table declares the source verification target; it does not report a production installation. DS Bot source releases remain candidates until its actual profile installation, loaded source and Web behavior are verified. Production switching belongs to the environment-maintenance owner.
 
-DS Bot 0.4.15-rabi.8 admits Core 0.4.0-alpha.1 with Cordis 4.2.2-alpha.3 and Schemastery 3.20.2-alpha.3. Its peer ranges retain Cordis 4.2.2-alpha.1, Schemastery 3.20.2-alpha.1, the previously declared Core versions, and stable Cordis and Schemastery releases. The Cordis and Schemastery ranges split stable releases at the corresponding version so npm semver retains each listed prerelease.
+DS Bot 0.4.15-rabi.9 admits Core 0.4.0-rc.1 and retains its existing peer ranges for Core 0.4.0-alpha.2 and earlier declared versions. The Cordis and Schemastery ranges include the stable vendor releases and the explicitly listed prereleases.
+
+The Workspace registry checks that archival restores current Bot and group Sessions and keeps earlier parts archived. Permanent deletion removes the selected history and its descendants without triggering DS Bot's archive recovery.
 
 The current Host checks exercise retry decisions on the request-finish waterfall, bounded checkpoint excerpts, historical session forks, scoped tool lookup, and cold recovery of Bot Sessions created in a workspace. Core's default environment supplies the workspace directory for managed Session creation and folder suggestions. Native model selections reach Session storage before DS Bot saves a matching model record for cold recovery. Client checks mount the committed bundle on the strict Cordis host and verify Settings, Bot navigation, and native Web layout.
 

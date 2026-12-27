@@ -206,9 +206,6 @@ export function install(rt) {
   const tearingDown = new Set()
   // Deduplicates async disposal tasks queued for archived Sessions.
   const archivedDisposing = new Set()
-  // Marks Sessions currently queried by `hasBlockingHostActivity` so `parts.js`'s
-  // archive-undo guard ignores SessionPool's own idle activity checks.
-  const checkingIdleActivity = new Set()
 
   let stopped = false
   let sweeping = false
@@ -1147,7 +1144,6 @@ export function install(rt) {
 
   async function hasBlockingHostActivity(sessionId) {
     if (typeof ctx.waterfall !== 'function') return false
-    checkingIdleActivity.add(sessionId)
     try {
       const entries = await ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]))
       // Dormant enabled schedules resume transparently when due and must not pin idle Sessions in RAM.
@@ -1157,8 +1153,6 @@ export function install(rt) {
     } catch {
       // Fail closed on unexpected activity query errors so active work is never cut short.
       return true
-    } finally {
-      checkingIdleActivity.delete(sessionId)
     }
   }
 
@@ -1523,7 +1517,6 @@ export function install(rt) {
       idleUnloading.clear()
       tearingDown.clear()
       archivedDisposing.clear()
-      checkingIdleActivity.clear()
     }
   }, 'ds-bot: session pool')
 
@@ -1559,7 +1552,6 @@ export function install(rt) {
     evictIdleSessions,
     isIdleUnloading: id => idleUnloading.has(id),
     isSessionDisposing: id => tearingDown.has(id) || disposing.has(id) || idleUnloading.has(id),
-    isCheckingIdleActivity: id => checkingIdleActivity.has(id),
     sessionPoolStats,
   })
 }

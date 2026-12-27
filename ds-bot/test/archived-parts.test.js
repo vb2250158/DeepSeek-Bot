@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import * as Jsonl from '@deepseek-ai/dsh-session-persistence-jsonl'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
@@ -17,21 +17,32 @@ import { fakeContext } from './fake-ctx.js'
 const SessionPersistence = typeof Jsonl.apply === 'function' ? Jsonl : Jsonl.default
 
 // DSH's own Workspace registry, which holds the archive, on files in a temporary folder.
-// The listed Sessions count as live, so they can be archived. The plugin's archive hooks
-// on `plugin` (a fake context) run inside an archive as DSH runs them.
-async function dshRegistry(t, root, live, plugin) {
+// The entries in `live` can be archived without a stored history. `stored`
+// supplies real histories for tests that exercise permanent deletion.
+async function dshRegistry(t, root, live, plugin, stored = []) {
   const host = new Context()
   t.after(() => host.fiber.dispose())
   await host.plugin(Storage)
   await host.plugin(StorageJson, { root: join(root, 'storage') })
   await host.plugin(StorageDomain, { backend: 'json' })
   await host.plugin(SessionPersistence, { root: join(root, 'sessions') })
+  const persistence = host.sessionPersistence
+  for (const header of stored) {
+    const handle = await persistence.create({ version: SESSION_FORMAT_VERSION, createdAt: 1, isSeeded: false, ...header })
+    try {
+      await handle.flush()
+    } finally {
+      await handle.close()
+    }
+  }
   await host.plugin({ name: 'live-sessions', apply: inner => inner.provide('sessions', { list: () => [], get: id => (live.includes(id) ? {} : undefined) }) })
   await host.plugin({
     name: 'plugin-hooks',
     apply: (inner) => {
       const hooks = name => plugin.listeners.get(name) ?? []
-      inner.on('workspace/session-stop', payload => Promise.all(hooks('workspace/session-stop').map(listener => listener(payload))))
+      for (const name of ['workspace/session-stop', 'workspace/session-archived', 'workspace/session-deleted']) {
+        inner.on(name, payload => Promise.all(hooks(name).map(listener => listener(payload))))
+      }
       inner.on('workspace/session-activity', (payload, next) => hooks('workspace/session-activity').reduceRight((rest, listener) => () => listener(payload, rest), next)())
     },
   })
@@ -61,15 +72,19 @@ const TEAM = {
   questions: {},
 }
 
-async function team(t, archived, restoredIds) {
+async function team(t, archived, restoredIds, stored = []) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-archived-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const ctx = fakeContext({})
-  const registry = await dshRegistry(t, join(home, 'dsh'), ['m1', 'w1', 'w2', 'g1', 'gw', 'outside'], ctx)
+  const storedIds = new Set(stored.map(({ id }) => id))
+  const live = ['m1', 'w1', 'w2', 'g1', 'gw', 'outside'].filter(id => !storedIds.has(id))
+  const registry = await dshRegistry(t, join(home, 'dsh'), live, ctx, stored)
   for (const id of archived) await registry.archiveSession(SessionId(id), { stopActivity: true })
   const restored = new Map(restoredIds.map(id => [id, Promise.withResolvers()]))
+  const unarchiveCalls = []
   const unarchiveSession = registry.unarchiveSession.bind(registry)
   t.mock.method(registry, 'unarchiveSession', (sessionId) => {
+    unarchiveCalls.push(sessionId)
     const result = unarchiveSession(sessionId)
     restored.get(sessionId)?.resolve(result)
     return result
@@ -80,7 +95,7 @@ async function team(t, archived, restoredIds) {
   createRuntime(ctx, { home })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   const call = async (endpoint, payload = {}) => (await ctx.route.fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }) }))).json()
-  return { registry, call, restored: Promise.all([...restored.values()].map(({ promise }) => promise)) }
+  return { registry, call, unarchiveCalls, restored: Promise.all([...restored.values()].map(({ promise }) => promise)) }
 }
 
 test('a pruned task Session stays archived when the DSH Workspace registry reopens', async (t) => {
@@ -144,4 +159,20 @@ test('a current Session archived in DSH while the team runs is taken back out', 
     await registry.archiveSession(SessionId('outside'))
   })])
   assert.deepEqual([...registry.archivedSessionIds], ['outside'])
+})
+
+test('permanent deletion of a current part and its side conversation does not try to restore either', async (t) => {
+  const { registry, call, unarchiveCalls } = await team(t, ['w1', 'outside'], [], [
+    { id: SessionId('w2') },
+    { id: SessionId('side'), origin: 'side', parentSession: SessionId('w2') },
+  ])
+  await call('state')
+
+  assert.deepEqual(await registry.deleteSession(SessionId('w2')), ['w2', 'side'])
+  await call('state')
+  for (const id of ['w2', 'side']) {
+    await assert.rejects(registry.archiveSession(SessionId(id)), { name: 'WorkspaceUnknownSessionError' })
+  }
+  assert.deepEqual(unarchiveCalls, [])
+  assert.deepEqual([...registry.archivedSessionIds].sort(), ['outside', 'w1'])
 })

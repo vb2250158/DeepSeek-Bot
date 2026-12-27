@@ -7270,19 +7270,13 @@ export function install(rt) {
     }
   }, 'ds-bot: hand on input kept in earlier parts')
 
-  // An archive from DSH's own Session list while the team runs: DSH asks for the
-  // Session's activity (plain archive) or stops it (stopActivity) inside the archive,
-  // so an unarchive started here queues behind that archive and undoes it. The team's
-  // own archives drop the Session from its owner first.
-  const keepCurrent = ({ sessionId }) => {
+  // An archive confirmed by DSH can be undone for a current team Session.
+  // The team's own archives drop ownership first. Queue the undo without
+  // waiting because Core dispatches this event inside its registry write queue.
+  ctx.on('workspace/session-archived', ({ sessionId }) => {
     if (readOnly() || !(rt.isBotSession(sessionId) || rt.roomOwners.has(sessionId))) return
     void ctx.workspaceRegistry.unarchiveSession(sessionId)
       .catch(error => rt.warn('ds-bot: current Session %s is archived in DSH and could not be taken out: %s', sessionId, error))
-  }
-  ctx.on('workspace/session-stop', keepCurrent)
-  ctx.on('workspace/session-activity', (request, next) => {
-    if (rt.isCheckingIdleActivity?.(request?.sessionId) !== true) keepCurrent(request)
-    return next()
   })
 
   ctx.on('agent/status', ({ agent, status }) => {

@@ -896,7 +896,7 @@ test('real DSH SessionController: idle unload restores cold SessionSummary via a
   }
 })
 
-test('real DSH SessionController: flush failure aborts unload safely, isCheckingContext holds eviction, idle activity sweep does not trigger keepCurrent, and learning preserves noted across idle unload', async (t) => {
+test('real DSH SessionController: flush failure aborts unload safely, isCheckingContext holds eviction, idle activity checks do not undo archives, and learning preserves noted across idle unload', async (t) => {
   const { root, rt, seenPrompts } = await createRealDshHost(t, {
     idleUnloadMs: 60_000,
     sessionIdleSweepMs: 60_000,
@@ -935,11 +935,10 @@ test('real DSH SessionController: flush failure aborts unload safely, isChecking
     rt.isCheckingContext = origChecking
   }
 
-  // 3. P1-4: SessionPool's `hasBlockingHostActivity` sets `rt.isCheckingIdleActivity(sid)` so
-  // `parts.js`'s `keepCurrent` handler never unarchives sessions during idle sweeps.
-  let observedCheckingFlag = false
-  const offCheck = root.on('workspace/session-activity', async ({ sessionId }, next) => {
-    if (sessionId === sid && rt.isCheckingIdleActivity(sessionId)) observedCheckingFlag = true
+  // 3. Idle eviction queries activity without attempting to undo an archive.
+  let checkedActivity = false
+  const offCheck = root.on('workspace/session-activity', ({ sessionId }, next) => {
+    if (sessionId === sid) checkedActivity = true
     return next()
   })
   t.after(() => offCheck())
@@ -963,8 +962,8 @@ test('real DSH SessionController: flush failure aborts unload safely, isChecking
 
   const evicted = await rt.evictIdleSessions({ idleUnloadMs: 0 })
   assert.deepEqual(evicted.evicted, [sid])
-  assert.equal(observedCheckingFlag, true, 'isCheckingIdleActivity flag set during idle activity sweep')
-  assert.equal(unarchiveCalls, 0, 'idle sweep never triggers parts.js keepCurrent unarchive')
+  assert.equal(checkedActivity, true, 'the idle sweep asks Core about Session activity')
+  assert.equal(unarchiveCalls, 0, 'the activity check does not request unarchival')
   assert.equal(idleFlagDuringIdleDispose, true, 'isIdleUnloading is true during agent/disposed for idle unload')
 
   // Resume then permanently archive -> isIdleUnloading must be false inside agent/disposed.
@@ -1126,16 +1125,27 @@ test('real DSH SessionController: hot reload re-arms an inherited hard-cancel ti
     })
   }
   try {
-    const first = rt.resolveAgent(sid, { activationTimeoutMs: 1000, activationCancelTimeoutMs: 140 })
+    const startedAt = Date.now()
+    const first = rt.resolveAgent(sid, { activationTimeoutMs: SETTLE_MS })
     first.catch(() => {})
-    await entered.promise
+    await Promise.race([entered.promise, first])
+    assert.equal(typeof rejectResume, 'function', 'the cold activation reached Agent resume')
+
+    // Set the deadline once the fixture is holding the writer instead of racing the cold read.
+    const cancelAfterEntryMs = 1000
+    const activationCancelTimeoutMs = Date.now() - startedAt + cancelAfterEntryMs
+    const inherited = rt.resolveAgent(sid, { activationCancelTimeoutMs })
+    inherited.catch(() => {})
     await fiber.dispose()
+    await delay(cancelAfterEntryMs)
+    assert.equal(abortObserved, false, 'disposing the original runtime clears its cancellation timer')
 
     const { fiber: fiber2, rt: rt2 } = await mountPlugin()
-    const second = rt2.resolveAgent(sid, { activationTimeoutMs: 1000, activationCancelTimeoutMs: 140 })
+    const second = rt2.resolveAgent(sid, { activationTimeoutMs: SETTLE_MS, activationCancelTimeoutMs })
     await assert.rejects(second, err => err?.code === 'session/activation-timeout')
     assert.equal(abortObserved, true, 'replacement runtime re-armed the inherited hard-cancel timer')
     await assert.rejects(first, err => err?.code === 'session/activation-timeout')
+    await assert.rejects(inherited, err => err?.code === 'session/activation-timeout')
     await fiber2.dispose()
   } finally {
     rejectResume?.(new Error('test cleanup'))
@@ -1342,7 +1352,7 @@ test('real DSH SessionController: pre-write cold activation cancellation lets a 
   await settle(() => joinedOutcome === 'session/activation-timeout', 500, 'pre-write cancellation settles a joined unbudgeted caller')
   await joinedBeforeCancel
 
-  const recovered = await rt.resolveAgent(sid, { activationTimeoutMs: 1000, activationCancelTimeoutMs: 1000 })
+  const recovered = await rt.resolveAgent(sid, { activationTimeoutMs: SETTLE_MS })
   assert.ok(recovered, 'retry resumes immediately instead of waiting for the abandoned pre-write observation')
   assert.ok(observations >= 2, 'retry issued its own cold observation')
   gate.resolve()
@@ -1388,7 +1398,7 @@ test('real DSH SessionController: hot reload inherits unready activation ownersh
   await firstRejection
   await assert.rejects(second)
   await settle(() => root.agents.get(sid) === undefined, 3000, 'failed temporary Agent rolls back')
-  const recovered = await rt2.resolveAgent(sid, { activationTimeoutMs: 1000, activationCancelTimeoutMs: 1000 })
+  const recovered = await rt2.resolveAgent(sid, { activationTimeoutMs: SETTLE_MS })
   assert.ok(recovered)
   assert.notEqual(recovered, temporary, 'post-rollback activation is a fresh ready Agent')
 })
@@ -1895,9 +1905,9 @@ test('real DSH retired legacy task switching entry shares foreground heldBack ow
       flushEntered.promise,
       delay(5000).then(() => { throw new Error('initial B forward flush never entered') }),
     ])
-    const countTransfer = sid => (root.agents.get(sid)?.session.snapshotEvents() ?? [])
-      .filter(e => e.type === 'user/message' && e.data?.source?.transferId === transferId).length
-    assert.equal(countTransfer(targetB), 1)
+    const countTransfer = events => events.filter(e => e.type === 'user/message' && e.data?.source?.transferId === transferId).length
+    const countLiveTransfer = sid => countTransfer(root.agents.get(sid)?.session.snapshotEvents() ?? [])
+    assert.equal(countLiveTransfer(targetB), 1)
     await settle(() => root.agents.get(targetB)?.status === 'idle', 5000, 'targetB turn settled before retarget')
 
     const targetC = (await rt.recoverNewPart(bot.id, targetB, { manual: true, clean: true })).sessionId
@@ -1905,14 +1915,15 @@ test('real DSH retired legacy task switching entry shares foreground heldBack ow
 
     const secondHeldBack = rt.heldBack()
     await delay(500)
-    assert.equal(countTransfer(targetC), 0, 'retargeted C must not receive a duplicate forward while A->B flush is in flight')
+    assert.equal(countLiveTransfer(targetC), 0, 'retargeted C must not receive a duplicate forward while A->B flush is in flight')
 
     releaseFlush.resolve()
     await Promise.all([firstHeldBack, secondHeldBack])
     await rt.heldBack()
 
-    assert.equal(countTransfer(targetB), 1)
-    assert.equal(countTransfer(targetC), 0)
+    const countStoredTransfer = sid => rt.observeSession(sid, ({ events }) => countTransfer(events), { projectionMode: 'none' })
+    assert.equal(await countStoredTransfer(targetB), 1)
+    assert.equal(await countStoredTransfer(targetC), 0)
     const modelCalls = [...seenPrompts.values()].flat()
       .filter(history => history.some(m => m.role === 'user' && m.text.includes(marker))).length
     assert.equal(modelCalls, 1)
@@ -2070,7 +2081,10 @@ test('real DSH SessionPool distinguishes archived sessions (archived: true), ret
   const evictPromise = rt.evictIdleSessions({ idleUnloadMs: 0 })
   let resolvePromise
   try {
-    await releaseEntered.promise
+    await Promise.race([
+      releaseEntered.promise,
+      evictPromise.then(() => assert.fail('idle eviction did not reach Session release')),
+    ])
     assert.equal(rt.isSessionDisposing(racingSid), true)
     resolvePromise = rt.resolveAgent(racingSid, { activationTimeoutMs: SETTLE_MS })
   } finally {

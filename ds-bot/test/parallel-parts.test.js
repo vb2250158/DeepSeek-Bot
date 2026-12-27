@@ -31,7 +31,7 @@ async function dshRegistry(t, root, live, plugin) {
     name: 'plugin-hooks',
     apply: (inner) => {
       const hooks = name => plugin.listeners.get(name) ?? []
-      inner.on('workspace/session-stop', payload => Promise.all(hooks('workspace/session-stop').map(listener => listener(payload))))
+      inner.on('workspace/session-archived', payload => Promise.all(hooks('workspace/session-archived').map(listener => listener(payload))))
       inner.on('workspace/session-activity', (payload, next) => hooks('workspace/session-activity').reduceRight((rest, listener) => () => listener(payload, rest), next)())
     },
   })
@@ -224,16 +224,19 @@ test('retireParts handles shutdown and disk-failure without unhandled rejections
 // A host that starts while another dsh saves the team only reads it; once that dsh
 // closes and this host takes over, it retires the parts the other one left.
 test('a host that takes over the team later retires the withdrawn parallel parts', async (t) => {
-  const { home, registry, call } = await team(t, [], LEGACY, undefined, {
+  const { home, registry, call, rt } = await team(t, [], LEGACY, undefined, {
     lock: { pid: process.ppid, host: hostname(), token: 'other-dsh' },
   })
   assert.match((await call('state')).value.readOnly, /another dsh/)
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await rt.retireParts()
   assert.equal([...registry.archivedSessionIds].includes('w3'), false)
   rmSync(join(home, 'state.lock'))
   assert.equal((await call('state')).value.readOnly, null)
-  await until(() => [...registry.archivedSessionIds].includes('w3'))
-  await until(() => !Object.hasOwn(saved(home), 'retiredParts') && !Object.hasOwn(saved(home).bots.w1, 'openParts'))
+  await rt.retireParts()
+  assert.equal([...registry.archivedSessionIds].includes('w3'), true)
+  const updated = saved(home)
+  assert.equal(updated.retiredParts, undefined)
+  assert.equal(updated.bots.w1.openParts, undefined)
 })
 
 // The schedule service can attach after the team loads: the part waits for it, so its
@@ -253,13 +256,15 @@ test('a retired parallel part waits for a schedule service that attaches late', 
       inner.archiveSession = async (id, options) => { order.push(['archive', String(id)]); return archive(id, options) }
     },
   })
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await rt.load()
+  await rt.retireParts()
   assert.deepEqual(order, [])
   assert.equal(rt.isRetiring('w3'), true)
   attach({ schedule, effect: () => {} })
-  await until(() => [...registry.archivedSessionIds].includes('w3'))
+  await rt.retireParts()
+  assert.equal([...registry.archivedSessionIds].includes('w3'), true)
   assert.deepEqual(order, [['move', 's1', 'w2'], ['archive', 'w3']])
-  await until(() => rt.isRetiring('w3') === false)
+  assert.equal(rt.isRetiring('w3'), false)
 })
 
 // A plugin that stops while it waits for the schedule service leaves the part listed
@@ -285,7 +290,10 @@ test('a folded parallel part keeps its place in time among the earlier parts', a
   const legacy = JSON.parse(JSON.stringify(TEAM))
   legacy.bots.w1.segments = [{ sessionId: 'w1', endedAt: 10 }]
   legacy.bots.w1.openParts = [{ sessionId: 'w3', segments: [{ sessionId: 'w4', endedAt: 5 }], startedAt: 4 }]
-  const { home } = await team(t, [], legacy)
-  await until(() => !Object.hasOwn(saved(home).bots.w1, 'openParts'))
-  assert.deepEqual(saved(home).bots.w1.segments, [{ sessionId: 'w4', endedAt: 5 }, { sessionId: 'w3', endedAt: 5 }, { sessionId: 'w1', endedAt: 10 }])
+  const { home, rt } = await team(t, [], legacy, undefined, { services: { schedule: { list: async () => [] } } })
+  await rt.load()
+  await rt.retireParts()
+  const writer = saved(home).bots.w1
+  assert.equal(writer.openParts, undefined)
+  assert.deepEqual(writer.segments, [{ sessionId: 'w4', endedAt: 5 }, { sessionId: 'w3', endedAt: 5 }, { sessionId: 'w1', endedAt: 10 }])
 })

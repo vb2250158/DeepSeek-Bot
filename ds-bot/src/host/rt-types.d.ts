@@ -854,8 +854,6 @@ export interface HostRuntime {
   isCacheAffinityRewritten: any
   /** @owner src/host/parts.js */
   isCheckingContext: any
-  /** @owner src/host/session-pool.js */
-  isCheckingIdleActivity: any
   /** @owner src/host/parts.js */
   isCompactingPart: any
   /** @owner src/host/computer/index.js */
