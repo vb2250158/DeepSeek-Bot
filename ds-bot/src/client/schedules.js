@@ -428,10 +428,13 @@ export function RabiSchedules({ bot, actions, tasks = [], roster, summary = fals
     }
   }, [store, bot.id, roleId])
   const all = [...tasks, ...(value?.items ?? [])]
+  const incomplete = Boolean(value?.nextCursor || value?.warnings?.length)
+  const count = incomplete ? `≥${all.length}` : all.length
+  const title = value ? t('Scheduled tasks · {count}', { count }) : t('Scheduled tasks')
   const pendingWrites = store.writes(scope).filter(entry => !value?.items.some(item => item.id === entry.scope.itemId))
   return h('section', { className: 'bt-set-section', 'aria-busy': pending },
     h('div', { className: 'bt-rabi-task-heading' },
-      h('div', { className: 'bt-section-title' }, summary ? t('Scheduled tasks · {count}', { count: tasks.length + (value?.total ?? value?.items.length ?? 0) }) : `${bot.name} · Rabi`),
+      h('div', { className: 'bt-section-title' }, summary ? title : `${bot.name} · Rabi`),
       h('div', { className: 'bt-rabi-task-actions' },
         summary ? h(Button, { variant: 'ghost', onClick: () => actions.openSettings('schedules', 'bot:' + bot.id) }, t('Show all')) : null,
         h(Button, { variant: 'ghost', disabled: readOnly || !value || pending || opening, onClick: () => void openEditor() }, h(PlusIcon), t('New task')))),
@@ -440,7 +443,7 @@ export function RabiSchedules({ bot, actions, tasks = [], roster, summary = fals
     editError ? h('p', { role: 'alert', className: 'bt-error' }, editError) : null,
     value?.warnings?.length ? h('p', { className: 'bt-set-hint' }, t('Some Rabi schedules could not be read. Check them in Rabi.')) : null,
     ...pendingWrites.map(entry => h(RabiPendingWrite, { key: entry.operation.body.operationId, entry, actions, readOnly })),
-    value && all.length === 0 ? h('p', { className: 'bt-set-hint' }, t('No scheduled tasks yet.')) : null,
+    value && !incomplete && all.length === 0 ? h('p', { className: 'bt-set-hint' }, t('No scheduled tasks yet.')) : null,
     editing && !readOnly ? h(RabiScheduleForm, { key: `${bot.id}:${roleId}:${editing.task?.id ?? 'new'}`, bot, actions, ...editing,
       onDone: () => setEditing(null), onCancel: () => setEditing(null) }) : null,
     value?.nextCursor ? h(Button, { variant: 'ghost', disabled: pending, onClick: () => void store.more(scope) }, t('Load more')) : null,

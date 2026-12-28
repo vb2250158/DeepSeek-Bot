@@ -86,6 +86,65 @@ test('schedule history uses task names, preserves batch ids and opens the exact 
   await assert.rejects(resolveScheduleRun({ entry:rabi, bot:{ id:'bot' }, sessionId:'session', actions }), /Several tasks/)
 })
 
+test('Rabi schedule summary counts distinct loaded tasks and marks partially read pages', async () => {
+  const bot = { id: 'bot', name: 'Fixture' }
+  const scope = { botId: bot.id, roleId: '', resource: 'schedules' }
+  const first = { id: 'first', source: 'rabi' }
+  const second = { id: 'second', source: 'rabi' }
+  const pages = {
+    '': { items: [], total: 50, nextCursor: 'next' },
+    next: { items: [first], total: 49, nextCursor: 'last' },
+    last: { items: [first, second], total: 48, nextCursor: null },
+  }
+  const requests = []
+  const store = createRabiWorkspaceStore(({ cursor = '' }) => {
+    requests.push(cursor)
+    return { roleId: '', warnings: [], ...pages[cursor] }
+  })
+  const actions = { rabiWorkspace: store }
+  const show = render(RabiSchedules, { bot, actions, summary: true })
+  const heading = tree => text(all(tree, 'bt-section-title')[0])
+  const more = tree => nodes(tree).find(node => node.type === 'button' && text(node) === 'Load more')
+
+  assert.equal(heading(show()), 'Scheduled tasks')
+  await store.visit(scope)
+  assert.equal(heading(show()), 'Scheduled tasks · ≥0')
+  assert.doesNotMatch(text(show()), /No scheduled tasks yet/)
+  assert.deepEqual(requests, [''])
+
+  more(show()).props.onClick()
+  await store.more(scope)
+  assert.equal(heading(show()), 'Scheduled tasks · ≥1')
+  assert.deepEqual(requests, ['', 'next'])
+
+  more(show()).props.onClick()
+  await store.more(scope)
+  assert.equal(heading(show()), 'Scheduled tasks · 2')
+  assert.equal(more(show()), undefined)
+  assert.deepEqual(requests, ['', 'next', 'last'])
+  const withNative = render(RabiSchedules, { bot, actions, summary: true, tasks: [{ id: 'native', title: 'Native task' }] })
+  assert.equal(heading(withNative()), 'Scheduled tasks · 3')
+
+  pages[''].warnings = [{ code: 'RABI_PRIMARY_SCHEDULES_UNAVAILABLE' }]
+  await store.refresh(scope)
+  await store.more(scope)
+  await store.more(scope)
+  assert.equal(heading(show()), 'Scheduled tasks · ≥2')
+  assert.match(text(show()), /Some Rabi schedules could not be read/)
+  pages[''].warnings = []
+  await store.visit(scope)
+  assert.equal(heading(show()), 'Scheduled tasks · 2')
+  assert.doesNotMatch(text(show()), /Some Rabi schedules could not be read/)
+
+  store.accept(scope, { roleId: '', items: [], warnings: [{ code: 'RABI_PRIMARY_SCHEDULES_UNAVAILABLE' }], nextCursor: null })
+  assert.equal(heading(show()), 'Scheduled tasks · ≥0')
+  assert.doesNotMatch(text(show()), /No scheduled tasks yet/)
+  store.accept(scope, { roleId: '', items: [], warnings: [], nextCursor: null })
+  assert.equal(heading(show()), 'Scheduled tasks · 0')
+  assert.match(text(show()), /No scheduled tasks yet/)
+  store.dispose()
+})
+
 test('canonical recurrence rules remain visible in task descriptions', () => {
   const rrule = 'DTSTART;TZID=Asia/Shanghai:20300101T090000\nRRULE:FREQ=DAILY'
   assert.equal(timingText({ kind: 'rrule', rrule }), `On the schedule ${rrule}`)

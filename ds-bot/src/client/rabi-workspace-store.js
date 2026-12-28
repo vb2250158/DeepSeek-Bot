@@ -52,6 +52,7 @@ export function createRabiWorkspaceStore(request, { capacity = 64, maxBytes = 4 
         const items = new Map()
         for (const page of entry.pages) for (const item of page.items ?? []) items.set(item.id, item)
         const merged = { ...value, ...(Array.isArray(value.items) ? { items: [...items.values()], nextCursor: entry.pages.at(-1).nextCursor } : {}) }
+        if (scope.resource === 'schedules') merged.warnings = entry.pages.flatMap(page => page.warnings ?? [])
         entry.bytes = JSON.stringify(merged).length * 2
         entry.snapshot = { value: merged, pending: false, error: null, updatedAt: Date.now() }
       } catch (error) {

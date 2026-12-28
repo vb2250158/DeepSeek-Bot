@@ -30602,6 +30602,7 @@ function createRabiWorkspaceStore(request2, { capacity = 64, maxBytes = 4 * 1024
         const items = /* @__PURE__ */ new Map();
         for (const page of entry.pages) for (const item of page.items ?? []) items.set(item.id, item);
         const merged = { ...value, ...Array.isArray(value.items) ? { items: [...items.values()], nextCursor: entry.pages.at(-1).nextCursor } : {} };
+        if (scope.resource === "schedules") merged.warnings = entry.pages.flatMap((page) => page.warnings ?? []);
         entry.bytes = JSON.stringify(merged).length * 2;
         entry.snapshot = { value: merged, pending: false, error: null, updatedAt: Date.now() };
       } catch (error) {
@@ -53818,6 +53819,9 @@ function RabiSchedules({ bot, actions, tasks = [], roster, summary = false }) {
     };
   }, [store, bot.id, roleId]);
   const all = [...tasks, ...value?.items ?? []];
+  const incomplete = Boolean(value?.nextCursor || value?.warnings?.length);
+  const count = incomplete ? `≥${all.length}` : all.length;
+  const title = value ? t("Scheduled tasks · {count}", { count }) : t("Scheduled tasks");
   const pendingWrites = store.writes(scope).filter((entry) => !value?.items.some((item) => item.id === entry.scope.itemId));
   return (0, import_react25.createElement)(
     "section",
@@ -53825,7 +53829,7 @@ function RabiSchedules({ bot, actions, tasks = [], roster, summary = false }) {
     (0, import_react25.createElement)(
       "div",
       { className: "bt-rabi-task-heading" },
-      (0, import_react25.createElement)("div", { className: "bt-section-title" }, summary ? t("Scheduled tasks · {count}", { count: tasks.length + (value?.total ?? value?.items.length ?? 0) }) : `${bot.name} · Rabi`),
+      (0, import_react25.createElement)("div", { className: "bt-section-title" }, summary ? title : `${bot.name} · Rabi`),
       (0, import_react25.createElement)(
         "div",
         { className: "bt-rabi-task-actions" },
@@ -53838,7 +53842,7 @@ function RabiSchedules({ bot, actions, tasks = [], roster, summary = false }) {
     editError ? (0, import_react25.createElement)("p", { role: "alert", className: "bt-error" }, editError) : null,
     value?.warnings?.length ? (0, import_react25.createElement)("p", { className: "bt-set-hint" }, t("Some Rabi schedules could not be read. Check them in Rabi.")) : null,
     ...pendingWrites.map((entry) => (0, import_react25.createElement)(RabiPendingWrite, { key: entry.operation.body.operationId, entry, actions, readOnly })),
-    value && all.length === 0 ? (0, import_react25.createElement)("p", { className: "bt-set-hint" }, t("No scheduled tasks yet.")) : null,
+    value && !incomplete && all.length === 0 ? (0, import_react25.createElement)("p", { className: "bt-set-hint" }, t("No scheduled tasks yet.")) : null,
     editing && !readOnly ? (0, import_react25.createElement)(RabiScheduleForm, {
       key: `${bot.id}:${roleId}:${editing.task?.id ?? "new"}`,
       bot,

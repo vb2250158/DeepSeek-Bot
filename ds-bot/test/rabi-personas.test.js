@@ -133,6 +133,7 @@ test('a role without stored automation rules lists no schedules and can save its
   assert.deepEqual(overview.items, [])
   assert.deepEqual(overview.warnings, [])
   assert.equal(overview.total, 0)
+  assert.equal(overview.totalExact, true)
   assert.equal(Object.hasOwn(config, 'automationRules'), false)
   assert.ok(f.requests.every(entry => entry.method === 'GET'))
 
@@ -175,9 +176,69 @@ test('missing, mismatched or malformed Rabi configuration is still rejected', as
   await assert.rejects(f.call('rabi-schedule-read', request), /Role config unavailable/)
   const overview = await f.call('rabi-bot-view', { botId: request.botId, resource: 'schedules' })
   assert.deepEqual(overview.warnings, [{ roleId: request.sourceRoleId, code: 'RABI_PRIMARY_SCHEDULES_UNAVAILABLE' }])
+  assert.equal(overview.totalExact, false)
   f.fail(entry => entry.path === path)
   await assert.rejects(f.call('rabi-schedule-read', request), /Rabi HTTP 0/)
   assert.ok(f.requests.every(entry => entry.method === 'GET'))
+})
+
+test('Rabi schedule counts exclude messages and are exact only when the entire index was read', async () => {
+  const f = fixture({ state: { bots: { bot: { id: 'bot', rabiPersona: { roleId: 'fixture' } } }, rooms: {} }, bindings: new Map([['bot', 'fixture']]) })
+  const target = { kind: 'ds_bot', agentAdapter: 'dsh', agentTargetId: 'local:dsh', dshBaseUrl: 'http://127.0.0.1:6328', botScopeId: 'scope', botId: 'bot' }
+  const schedule = { type: 'schedule', schedule: { type: 'daily_time', timeOfDay: '09:00' } }
+  const entry = (id, trigger) => ({ id, sourceRoleId: 'fixture', rawRuleId: id,
+    rule: { id, trigger, action: { type: 'deliver_agent', target } } })
+  const message = entry('message', { type: 'message' })
+  const firstRule = entry('first', schedule)
+  firstRule.rule.enabled = false
+  const lastRule = entry('last', schedule)
+  const indexReads = []
+  const pages = {
+    '': { items: [message, firstRule], total: 2, nextCursor: null },
+    middle: { items: [entry('message-only', { type: 'message' })], total: 4, nextCursor: 'last' },
+    last: { items: [lastRule], total: 4, nextCursor: null },
+  }
+  const execute = f.ctx.tools.execute
+  f.ctx.tools.execute = async input => {
+    const query = new URL(input.arguments.path, 'http://fixture')
+    if (query.pathname !== '/api/automation/ds-bot-rules') return execute(input)
+    const cursor = query.searchParams.get('cursor') ?? ''
+    indexReads.push(cursor)
+    return { isError: false, value: { ok: true, body: JSON.stringify({ data: {
+      botScopeId: 'scope', botId: 'bot', revision: 'catalog', warnings: [], ...pages[cursor],
+    } }) } }
+  }
+  const roleConfiguration = '/api/roles/fixture/configuration'
+  f.responses.set(roleConfiguration, { data: { roleId: 'fixture', revision: 'r1', config: {} } })
+  const request = { botId: 'bot', resource: 'schedules' }
+  const complete = await f.call('rabi-bot-view', request)
+  assert.deepEqual(complete.items.map(item => item.rawRuleId), ['first'])
+  assert.equal(complete.items[0].status, 'paused')
+  assert.equal(complete.total, 1)
+  assert.equal(complete.totalExact, true)
+  assert.deepEqual(indexReads, [''])
+
+  pages[''] = { ...pages[''], total: 4, nextCursor: 'middle' }
+  const inherited = { id: 'primary', trigger: schedule, action: { type: 'deliver_agent', target: { kind: 'recipient', recipientId: 'primary' } } }
+  f.responses.set(roleConfiguration, { data: { roleId: 'fixture', revision: 'r2',
+    config: { automationRules: [inherited] }, routes: [{ id: 'route', primaryScheduleBot: target }] } })
+  const first = await f.call('rabi-bot-view', request)
+  assert.deepEqual(first.items.map(item => item.rawRuleId), ['first', 'primary'])
+  assert.equal(first.total, 2)
+  assert.equal(first.totalExact, false)
+  assert.deepEqual(indexReads, ['', ''])
+
+  const middle = await f.call('rabi-bot-view', { ...request, cursor: first.nextCursor })
+  assert.deepEqual(middle.items, [])
+  assert.equal(middle.total, 0)
+  assert.equal(middle.totalExact, false)
+  assert.equal(middle.nextCursor, 'last')
+  const last = await f.call('rabi-bot-view', { ...request, cursor: middle.nextCursor })
+  assert.deepEqual(last.items.map(item => item.rawRuleId), ['last'])
+  assert.equal(last.total, 1)
+  assert.equal(last.totalExact, false)
+  assert.equal(last.nextCursor, null)
+  assert.deepEqual(indexReads, ['', '', 'middle', 'last'])
 })
 
 test('a linked Bot can read schedules routed through its own primary recipient without remapping them', async () => {

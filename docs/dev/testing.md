@@ -16,9 +16,9 @@ This fork tests its current DS Bot behavior on one source Web host. It does not 
 
 This table declares the source verification target; it does not report a production installation. DS Bot source releases remain candidates until its actual profile installation, loaded source and Web behavior are verified. Production switching belongs to the environment-maintenance owner.
 
-DS Bot 0.4.15-rabi.10 admits Core 0.4.0-rc.1 and retains its existing peer ranges for Core 0.4.0-alpha.2 and earlier declared versions. The Cordis and Schemastery ranges include the stable vendor releases and the explicitly listed prereleases.
+DS Bot 0.4.15-rabi.11 admits Core 0.4.0-rc.1 and retains its existing peer ranges for Core 0.4.0-alpha.2 and earlier declared versions. The Cordis and Schemastery ranges include the stable vendor releases and the explicitly listed prereleases.
 
-Rabi schedule regressions cover roles with no stored automation rules, the first schedule saved without losing other role configuration, inherited primary-route schedules, and warnings for failed or malformed role responses.
+Rabi schedule regressions cover roles with no stored automation rules, the first schedule saved without losing other role configuration, inherited primary-route schedules, and warnings for failed or malformed role responses. The Rabi index also includes message-triggered rules. The Host counts the schedules it validates on each requested page. Overview counts distinct loaded schedules and shows a lower bound while pages remain unread or the read reports incomplete data.
 
 The Workspace registry checks that archival restores current Bot and group Sessions and keeps earlier parts archived. Permanent deletion removes the selected history and its descendants without triggering DS Bot's archive recovery.
 

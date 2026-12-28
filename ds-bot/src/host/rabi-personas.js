@@ -244,8 +244,10 @@ export function install(rt) {
       }
     }
     if (!body.cursor) items.push(...inherited)
-    return { roleId: '', target, revision: data.revision, items, warnings, nextCursor: data.nextCursor ?? null,
-      total: (data.total ?? data.items.length) + inherited.length }
+    const nextCursor = data.nextCursor ?? null
+    // The Rabi index counts message triggers too. Only the validated schedules on this page are known.
+    return { roleId: '', target, revision: data.revision, items, warnings, nextCursor,
+      total: items.length, totalExact: !body.cursor && !nextCursor && warnings.length === 0 }
   }
   const readSchedule = async (body, signal) => {
     const target = await selfScheduleTarget(body.botId, signal)
