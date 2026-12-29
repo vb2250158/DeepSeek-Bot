@@ -10,7 +10,7 @@ A new message in a Bot’s direct chat resumes paused foreground work. Corrupt s
 
 This fork integrates upstream 0.4.12 with shared management for public Bots, Rabi assistant presets and deferred client loading. Private Bots require approval before native Bot tools publish their content to the team. Deleted private Bots retain protected folders, memory and chats until you release them in Settings. Rabi-bound Bots keep memory and learned skills under Rabi ownership; project AGENTS.md proposals remain available. Office directory inputs reject internal links, and PNG decoding bounds allocation and rejects truncated image data.
 
-Upstream group search, background tasks, motion controls and connector delivery changes are included. Legacy parallel conversation parts remain in the Bot’s history and their scheduled tasks move to its current chat. DSH keeps its own global settings in the source Web app, and the Bot entry opens Bot settings. Core 0.4.0-rc.1 is the maintained Web target. DS Bot restores its current Sessions after archival in Core, and permanent deletion follows the Core lifecycle.
+Upstream group search, background tasks, motion controls and connector delivery changes are included. Legacy parallel conversation parts remain in the Bot’s history and their scheduled tasks move to its current chat. DSH keeps its own global settings in the source Web app, and the Bot entry opens Bot settings. The maintained Web build admits Core 0.4.1-alpha.1 and retains support for 0.4.0-rc.1. DS Bot restores its current Sessions after archival in Core, and permanent deletion follows the Core lifecycle.
 
 In a Bot chat, select a reply avatar to see that run's tool calls and timings. Select a scheduled task's name to open its settings.
 

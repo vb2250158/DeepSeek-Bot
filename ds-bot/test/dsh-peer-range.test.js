@@ -43,22 +43,24 @@ test('all DSH peers match the supported source Web releases and the locked manif
   assert.deepEqual(peers, lock.packages[''].peerDependencies)
   assert.equal(lock.version, manifest.version)
   assert.equal(lock.packages[''].version, manifest.version)
-  assert.equal(harnessVersion(), '0.4.0-rc.1')
+  assert.ok(['0.4.0-rc.1', '0.4.1-alpha.1'].includes(harnessVersion()))
   for (const [name, range] of Object.entries(peers)) {
     if (!name.startsWith('@deepseek-ai/dsh-')) continue
-    assert.equal(range, '0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-rc.1', name)
+    assert.equal(range, '0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-rc.1 || 0.4.1-alpha.1', name)
     assert.ok(semver.satisfies(harnessVersion(), range), name)
+    assert.ok(semver.satisfies('0.4.1-alpha.1', range), name)
+    assert.equal(semver.satisfies('0.4.1-alpha.2', range), false, name)
   }
-  const vendorVersions = [['cordis', '4.2.2', '4.3.0'], ['schemastery', '3.20.2', '3.21.0']]
-  for (const [name, previousStable, currentStable] of vendorVersions) {
+  const vendorVersions = [['cordis', '4.2.2', '4.3.0', '4.3.1-alpha.1'], ['schemastery', '3.20.2', '3.21.0', '3.21.1-alpha.1']]
+  for (const [name, previousStable, currentStable, candidate] of vendorVersions) {
     const range = peers[`@deepseek-ai/${name}`]
-    assert.equal(harnessVersion('vendor', name), currentStable, name)
-    const admitted = [previousStable, currentStable, ...[1, 3, 4].map(number => `${previousStable}-alpha.${number}`)]
+    assert.equal(harnessVersion('vendor', name), harnessVersion() === '0.4.1-alpha.1' ? candidate : currentStable, name)
+    const admitted = [previousStable, currentStable, candidate, ...[1, 3, 4].map(number => `${previousStable}-alpha.${number}`)]
     for (const version of admitted) assert.ok(semver.satisfies(version, range), `${name} ${version}`)
     for (const number of [2, 5]) {
       const prerelease = `${previousStable}-alpha.${number}`
       assert.equal(semver.satisfies(prerelease, range), false, `${name} ${prerelease}`)
     }
   }
-  assert.equal(harnessVersion('vendor', 'cosmokit'), '1.11.0')
+  assert.equal(harnessVersion('vendor', 'cosmokit'), harnessVersion() === '0.4.1-alpha.1' ? '1.11.1-alpha.1' : '1.11.0')
 })
