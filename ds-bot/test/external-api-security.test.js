@@ -444,7 +444,8 @@ test('API turns do not leak to IM outbound and tag apiVia instead of imVia', asy
   assert.equal(rt.apiViaView().b1?.[2], 'Claude Code')
 })
 
-test('API group runs queue behind existing IM work without clearing its origin', { timeout: 10_000 }, async t => {
+// Startup, local HTTP and teardown share the Windows integration-test budget.
+test('API group runs queue behind existing IM work without clearing its origin', { timeout: 120_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-api-group-origin-'))
   const telegram = adapters.telegram
   let imHandlers

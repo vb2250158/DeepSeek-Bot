@@ -218,3 +218,19 @@ export function createChatQueue() {
     return next
   }
 }
+
+// Strips CR/LF/NUL and path separators from inbound/outbound attachment names
+// and rejects dot-directory names (`.` / `..`) so neither multipart headers nor
+// upload stores ever receive control bytes or path traversal segments.
+export function sanitizeFilename(raw, fallback = 'file') {
+  const base = String(raw ?? '').split(/[\\/]/).pop() ?? ''
+  const cleaned = base
+    .replaceAll('\r', '')
+    .replaceAll('\n', '')
+    .replaceAll('\0', '')
+    .replaceAll('/', '')
+    .replaceAll('\\', '')
+    .trim()
+  if (cleaned === '' || cleaned === '.' || cleaned === '..') return fallback
+  return cleaned
+}

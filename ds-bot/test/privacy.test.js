@@ -1923,10 +1923,18 @@ test('search tools permit ordinary api- content but still block protected API fi
 
 
   writeFileSync(join(team, '..', 'api-tokens.json'), '{}')
-  const fileLink = join(project, 'api-file-link')
   const dirLink = join(project, 'api-dir-link')
-  symlinkSync(join(team, '..', 'api-tokens.json'), fileLink)
-  symlinkSync(join(team, '..'), dirLink, 'dir')
+  const parent = join(team, '..')
+  let fileLink = join(project, 'api-file-link')
+  try {
+    symlinkSync(join(parent, 'api-tokens.json'), fileLink)
+  } catch (error) {
+    if (process.platform !== 'win32' || error?.code !== 'EPERM') throw error
+    // Windows without file symlink privileges still resolves a file under a junction.
+    fileLink = join(dirLink, 'api-tokens.json')
+  }
+  symlinkSync(parent, dirLink, process.platform === 'win32' ? 'junction' : 'dir')
+  assert.equal(realpathSync(fileLink), realpathSync(join(parent, 'api-tokens.json')))
   for (const path of [join(team, '..', 'api-tokens.json'), join(team, '..'), fileLink, dirLink]) {
     const res = await run('grep', { pattern: 'token', path }, 'b', agent)
     assert.equal(res.ran, false, `grep path must stay protected: ${path}`)

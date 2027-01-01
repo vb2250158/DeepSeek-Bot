@@ -4,6 +4,8 @@ The core [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DS
 
 This fork targets DSH `0.4.0-alpha.1` on Windows source Web. The tested Core commit and toolchain are listed in [the test policy](../docs/dev/testing.md).
 
+The maintained Web fork requires an explicit selection and confirmation to authorize private Bots. Changing a token’s room selection leaves newly private Bots inaccessible. QQ connections wait for token refresh before gateway authentication and discard invalid messages. Cancelling the last request for a secret lets a new caller start a fresh lookup. On Windows, ACP and Codex pass the system variables required by the local MCP bridge without copying other environment variables.
+
 - **Operations, diagnostics & recovery**: [Self-Maintenance & Operations Reference](../docs/self-maintenance.md) · bundled [`ds-bot-maintenance`](src/host/skills/ds-bot-maintenance/SKILL.md) skill
 - **Extensions, plugins, connectors & MCP**: [Plugin & Extension Development Reference](../docs/plugin-development.md) · bundled [`ds-bot-plugin-dev`](src/host/skills/ds-bot-plugin-dev/SKILL.md) skill
 - **Full user manual (bundled for Bots)**: [`ds-bot-manual`](src/host/skills/ds-bot-manual/SKILL.md)

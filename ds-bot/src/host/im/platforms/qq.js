@@ -8,7 +8,7 @@ import { chunkMarkdown, toPlain } from '../format.js'
 import { toQqMarkdown } from '../qq-markdown.js'
 import {
   createChatQueue, detectImageMediaType, discardBody, fetchTimeoutOf, fetchWithDeadline,
-  fileExtension, FILE_LIMIT, IMAGE_LIMIT, isHttpUrl, mediaSignal, readCappedBytes, readJson,
+  fileExtension, FILE_LIMIT, IMAGE_LIMIT, isHttpUrl, mediaSignal, readCappedBytes, readJson, sanitizeFilename,
 } from './media.js'
 import { retryDelay, retryWait } from './retry.js'
 import { boundPeerClose, CLOSE_GRACE_MS, closeOrTerminate, socketClass, terminateSocket } from './socket.js'
@@ -45,7 +45,7 @@ const attachmentUrl = (raw) => {
 const isImageAttachment = (item) => {
   const ct = String(item?.content_type ?? '').split(';')[0].trim().toLowerCase()
   if (ct.startsWith('image/')) return true
-  return IMAGE_EXTS.has(fileExtension(item?.filename))
+  return IMAGE_EXTS.has(fileExtension(sanitizeFilename(item?.filename, '')))
 }
 
 const downloadAttachments = async (d, env, signal) => {
@@ -78,7 +78,7 @@ const downloadAttachments = async (d, env, signal) => {
       if (mediaType !== undefined && got.bytes.length <= IMAGE_LIMIT) {
         images.push({ mediaType, data: got.bytes.toString('base64') })
       } else {
-        files.push({ name: String(item.filename || 'file'), data: got.bytes })
+        files.push({ name: sanitizeFilename(item.filename, 'file'), data: got.bytes })
       }
     } catch (error) {
       if (!signal?.aborted) env.log?.warn?.('ds-bot im: qq attachment download failed: %s', error?.message ?? error)
@@ -326,11 +326,21 @@ export default {
     // whoever arrives after the rotation is already done reuses the fresh token
     // instead of forcing a redundant second refresh.
     const ensureToken = ({ force = false, failedToken } = {}) => {
+      const invalidated = failedToken !== undefined && token === failedToken
       const stale = token === undefined
         || Date.now() >= expiresAt - TOKEN_REFRESH_MARGIN_MS
-        || (force && (failedToken === undefined || token === failedToken))
+        || (force && (failedToken === undefined || invalidated))
       if (!stale) return Promise.resolve(token)
       if (stopped) return Promise.reject(new Error('QQ connection stopped before delivery'))
+      // Only discard the cached token when a caller explicitly reports it as
+      // rejected (`failedToken`). Proactive refreshes (`force: true` without
+      // `failedToken`) keep the still-valid token intact while `getToken()` is
+      // in flight so concurrent gateway hellos never send `QQBot undefined`
+      // and transient refresh failures do not wipe a usable token.
+      if (invalidated) {
+        token = undefined
+        expiresAt = 0
+      }
       if (tokenFlight) return tokenFlight
       const flight = (async () => {
         try {
@@ -505,14 +515,45 @@ export default {
         if (stopped || generation !== gen || socket !== next) return
         let packet
         try { packet = JSON.parse(String(event.data)) } catch { return }
+        if (packet === null || typeof packet !== 'object' || Array.isArray(packet)) return
         if (Number.isSafeInteger(packet.s)) sequence = packet.s
         if (packet.op === 10) {
           clearTimeout(connectTimer)
           connectTimer = undefined
           scheduleHeartbeat(Number(packet.d?.heartbeat_interval) || 40_000, gen, next)
-          send(gen, next, resume && sessionId
-            ? { op: 6, d: { token: `QQBot ${token}`, session_id: sessionId, seq: sequence ?? null } }
-            : { op: 2, d: { token: `QQBot ${token}`, intents: INTENTS, shard: [0, 1], properties: { os: process.platform, browser: 'ds-bot', device: 'ds-bot' } } })
+          const identify = (authToken) => {
+            if (stopped || terminal || generation !== gen || socket !== next || next.readyState !== 1) return
+            if (typeof authToken !== 'string' || authToken === '') {
+              dropSocket(gen, next, 'Missing auth token')
+              return
+            }
+            send(gen, next, resume && sessionId
+              ? { op: 6, d: { token: `QQBot ${authToken}`, session_id: sessionId, seq: sequence ?? null } }
+              : { op: 2, d: { token: `QQBot ${authToken}`, intents: INTENTS, shard: [0, 1], properties: { os: process.platform, browser: 'ds-bot', device: 'ds-bot' } } })
+          }
+          const pendingToken = tokenFlight ?? (token === undefined ? ensureToken() : undefined)
+          if (pendingToken !== undefined) {
+            void pendingToken.then(
+              (freshToken) => {
+                identify(freshToken)
+              },
+              (error) => {
+                if (stopped || terminal || generation !== gen || socket !== next) return
+                if (error?.permanent === true) {
+                  stopPermanently(error.message)
+                  return
+                }
+                if (typeof token === 'string' && token !== '' && Date.now() < expiresAt) {
+                  identify(token)
+                  return
+                }
+                env.log?.warn?.('ds-bot im: qq token refresh failed during hello: %s', error?.message ?? error)
+                dropSocket(gen, next, 'Token refresh failed')
+              },
+            )
+            return
+          }
+          identify(token)
           return
         }
         if (packet.op === 11) { heartbeatAcked = true; return }
@@ -690,7 +731,7 @@ export default {
       const base = chat.kind === 'direct' ? `/v2/users/${chat.key}` : `/v2/groups/${chat.key}`
       const { file_info: fileInfo } = await authedApi(`${base}/files`, {
         method: 'POST',
-        body: { file_type: fileType, file_name: item.name || fallbackName, file_data: bytes.toString('base64'), srv_send_msg: false },
+        body: { file_type: fileType, file_name: sanitizeFilename(item?.name, fallbackName), file_data: bytes.toString('base64'), srv_send_msg: false },
       })
       if (typeof fileInfo !== 'string' || fileInfo === '') throw new Error(`QQ ${label} upload returned no file_info`)
       const sent = await authedApi(`${base}/messages`, {

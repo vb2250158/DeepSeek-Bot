@@ -10,7 +10,7 @@ import { redactSecretsForLog } from '../../shared/secret-mask.js'
 import { JsonRpcPeer, wireProcess, EventQueue } from './jsonrpc.js'
 import { PROBE_FORCE_KILL_AFTER_MS, cleanEnv, findEngineExecutable, launchOf, probeEnv, runProbeCommand, spawnAgent, terminateChild } from './discover.js'
 import { EFFORT_ORDER, acpMode, ensureSecureSocketDir, isMetaToolCall, sortEfforts } from './engines.js'
-import { stdioBridgePath } from './mcp-bridge.js'
+import { stdioBridgePath, windowsStdioBaseEnv } from './mcp-bridge.js'
 
 const CLIENT = { name: 'ds-bot', version: '1' }
 // DS Bot's loopback MCP server, which carries the Bot's team tools.
@@ -3390,21 +3390,22 @@ export function modelsFromProbe(probe, { modelScopedThoughtLevels, modelThoughtO
   })
 }
 
-function serversFor(mcp, mode = 'http') {
+export function serversFor(mcp, mode = 'http', serverName = MCP_SERVER, options = undefined) {
   if (mcp === undefined || mode === 'none') return []
   if (mode === 'stdio') {
     return [{
-      name: MCP_SERVER,
+      name: serverName,
       command: process.execPath,
       args: [stdioBridgePath()],
       env: [
+        ...windowsStdioBaseEnv(options),
         { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
         { name: 'DSBOT_MCP_URL', value: mcp.url },
         { name: 'DSBOT_MCP_TOKEN', value: mcp.token },
       ],
     }]
   }
-  return [{ type: 'http', name: MCP_SERVER, url: mcp.url, headers: [{ name: 'Authorization', value: `Bearer ${mcp.token}` }] }]
+  return [{ type: 'http', name: serverName, url: mcp.url, headers: [{ name: 'Authorization', value: `Bearer ${mcp.token}` }] }]
 }
 
 // ACP has no standard field for the MCP server of a call, so each CLI marks it

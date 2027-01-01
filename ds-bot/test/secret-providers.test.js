@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -192,7 +193,11 @@ test('1Password driver enforces timeout and kills hung child process cleanly', a
     })
     bin = fakeOp.bin
     binArgs = fakeOp.binArgs
-    countCalls = () => fakeOp.readCalls().length
+    // On busy Windows hosts the timeout can kill Node before the fixture writes its log.
+    // Spy on real launches of this fixture, excluding taskkill and unrelated children.
+    const launches = t.mock.method(ChildProcess.prototype, 'spawn')
+    countCalls = () => launches.mock.calls.filter(({ this: child }) =>
+      child.pid !== undefined && child.spawnargs?.includes(fakeOp.binArgs[0])).length
   }
   const driver = createOnePasswordDriver({ bin, binArgs, timeoutMs: process.platform === 'win32' ? 3500 : 2500, tempDir: dir })
   const started = Date.now()
