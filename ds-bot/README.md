@@ -8,6 +8,8 @@ The maintained Web fork requires an explicit selection and confirmation to autho
 
 The session skills endpoint lists each command once, keeping the first matching description and ignoring case and leading slashes. The QQ, DingTalk, Feishu and Slack adapters limit JSON responses to 4 MiB. Attachment limits are separate. The script output ledger bounds long session and call ID components in log paths.
 
+When the provider exhausts its retries for a transient MaaS 400001 error, scheduled and group turns can use their existing retry budgets. Session routing records the original session once when a frozen request is forwarded with a cache key.
+
 - **Operations, diagnostics & recovery**: [Self-Maintenance & Operations Reference](../docs/self-maintenance.md) · bundled [`ds-bot-maintenance`](src/host/skills/ds-bot-maintenance/SKILL.md) skill
 - **Extensions, plugins, connectors & MCP**: [Plugin & Extension Development Reference](../docs/plugin-development.md) · bundled [`ds-bot-plugin-dev`](src/host/skills/ds-bot-plugin-dev/SKILL.md) skill
 - **Full user manual (bundled for Bots)**: [`ds-bot-manual`](src/host/skills/ds-bot-manual/SKILL.md)

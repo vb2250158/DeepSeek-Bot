@@ -756,7 +756,6 @@ export function install(rt) {
       try {
         decided = await next()
         if (decided?.kind === 'retry') totalRetries.count += 1
-        return decided
       } finally {
         payload.failure = failure
       }

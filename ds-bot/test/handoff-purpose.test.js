@@ -13,6 +13,44 @@ import { isPrefixReusableCompaction, markPrefixReusableCompaction } from '../src
 import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { fakeContext } from './fake-ctx.js'
 
+for (const frozen of [true, false]) {
+  test('cache affinity records the real route once for a ' + (frozen ? 'frozen' : 'mutable') + ' request', async t => {
+    const home = mkdtempSync(join(tmpdir(), 'ds-bot-route-epoch-'))
+    const ctx = fakeContext()
+    t.after(async () => {
+      await ctx.dispose()
+      rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+    })
+    const captured = []
+    const delivered = []
+    const rt = {
+      ctx, home, config: {}, teamTools: [], live: new Map(),
+      state: { bots: {}, rooms: {}, prefs: {}, exchanges: [], capabilities: { items: {} }, switching: {}, questions: {}, views: {} },
+      chatOwners: new Map(), groupOwners: new Map(), taskOwners: new Map(), roomOwners: new Map(),
+      load: async () => {}, save: async () => {}, readOnly: () => undefined,
+      isBotSession: id => id === 'child', cacheAffinityOf: () => 'parent',
+      contextRuntime: { captureRouteEpoch(route) { captured.push(route.sessionId); return 1 } },
+    }
+    ctx.llm = {
+      stream(options) {
+        const chain = ctx.listeners.get('llm/stream') ?? []
+        const run = index => index < chain.length
+          ? chain[index](options, () => run(index + 1))
+          : (async function* () { delivered.push(options); yield { type: 'finish', reason: { kind: 'stop' } } })()
+        return run(0)
+      },
+    }
+    partsInstall(rt)
+    installChatGPT(rt, { env: {} })
+    const options = { provider: 'openai-chatgpt', model: 'mock', sessionId: 'child', messages: [] }
+    for await (const chunk of ctx.llm.stream(frozen ? Object.freeze(options) : options)) assert.equal(chunk.type, 'finish')
+    assert.equal(delivered.length, 1)
+    assert.equal(delivered[0].sessionId, stableCacheKey('session', 'parent'))
+    assert.equal(rt.originalSessionId(delivered[0]), 'child')
+    assert.deepEqual(captured, ['child'])
+  })
+}
+
 // #2884: a part-switch handoff note is no compaction checkpoint, and neither is the
 // steward's decision. Third-party gateways that reserve `purpose: 'compaction'` for
 // the checkpoints they replace (billion-context answers those with a terminal

@@ -170,6 +170,29 @@ for (const message of [
   })
 }
 
+const maasOverload = {
+  code: 'INVALID_REQUEST', status: 400,
+  message: 'Upstream request failed: [400001] The request is invalid: the request was rejected by an internal MaaS component. Please check the request body, required fields, and request format.',
+}
+
+for (const [label, options, attempts, terminal, groupRetries] of [
+  ['group recovery', { failures: 2 }, 3, 'completed', 1],
+  ['group cap', { failures: 12 }, 5, 'error', 3],
+  ['scheduled recovery', { group: false, scheduled: true, failures: 2 }, 3, 'completed', 0],
+  ['scheduled cap', { group: false, scheduled: true, failures: 12 }, 4, 'error', 0],
+  ['ordinary chat', { group: false, failures: 12 }, 2, 'error', 0],
+  ['provider recovers', { failures: 1 }, 2, 'completed', 0],
+  ['visible output', { emitOutputBeforeError: true }, 1, 'error', 0],
+  ['tool call', { emitToolCallBeforeError: true }, 1, 'error', 0],
+  ['ordinary invalid request', { message: 'Missing required field' }, 1, 'error', 0],
+]) {
+  test('MaaS fallback respects the provider budget and ' + label, async t => {
+    const result = await runGroupTurn(t, { ...maasOverload, ...options })
+    const retries = result.warnings.filter(line => line.includes('Retrying overloaded group request')).length
+    assert.deepEqual({ attempts: result.attempts, ends: result.ends, groupRetries: retries }, { attempts, ends: [terminal], groupRetries })
+  })
+}
+
 test('group turn retries SERVER up to 3 extra times after DSH normal policy exhausts, then fails cleanly', async (t) => {
   // policy maxRetries=1 -> 2 attempts by DSH (1 initial + 1 retry), then 3 group retries = 5 total attempts.
   const { attempts, ends } = await runGroupTurn(t, {
