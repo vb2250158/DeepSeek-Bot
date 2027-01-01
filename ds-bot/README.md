@@ -2,9 +2,11 @@
 
 The core [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin that powers DS Bot—turning DSH into a team of long-lived Bots with group chats, memory, tools, local agents, connectors, IM/mobile bridges, and a local API/MCP gateway. For product overview, install steps, and screenshots, see the [root README](../README.md).
 
-This fork targets DSH `0.4.0-alpha.1` on Windows source Web. The tested Core commit and toolchain are listed in [the test policy](../docs/dev/testing.md).
+This fork targets Windows source Web. See [the test policy](../docs/dev/testing.md) for the pinned CI host and toolchain.
 
 The maintained Web fork requires an explicit selection and confirmation to authorize private Bots. Changing a token’s room selection leaves newly private Bots inaccessible. QQ connections wait for token refresh before gateway authentication and discard invalid messages. Cancelling the last request for a secret lets a new caller start a fresh lookup. On Windows, ACP and Codex pass the system variables required by the local MCP bridge without copying other environment variables.
+
+The session skills endpoint lists each command once, keeping the first matching description and ignoring case and leading slashes. The QQ, DingTalk, Feishu and Slack adapters limit JSON responses to 4 MiB. Attachment limits are separate. The script output ledger bounds long session and call ID components in log paths.
 
 - **Operations, diagnostics & recovery**: [Self-Maintenance & Operations Reference](../docs/self-maintenance.md) · bundled [`ds-bot-maintenance`](src/host/skills/ds-bot-maintenance/SKILL.md) skill
 - **Extensions, plugins, connectors & MCP**: [Plugin & Extension Development Reference](../docs/plugin-development.md) · bundled [`ds-bot-plugin-dev`](src/host/skills/ds-bot-plugin-dev/SKILL.md) skill

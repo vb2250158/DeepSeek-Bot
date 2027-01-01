@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   boundedFetch, createChatQueue, detectImageMediaType, fileExtension,
-  isHttpUrl, readCappedBytes,
+  isHttpUrl, JSON_LIMIT, readCappedBytes, readJson,
 } from '../src/host/im/platforms/media.js'
 
 test('detectImageMediaType strictly matches DSH-accepted image magic bytes only', () => {
@@ -118,4 +118,98 @@ test('boundedFetch keeps a signal the caller set', async () => {
   const own = new AbortController().signal
   await boundedFetch(async (url, init) => { seen.push(init.signal); return new Response('') }, 20)('https://example.test', { signal: own })
   assert.equal(seen[0], own)
+})
+
+test('readJson caps streaming bodies via readCappedBytes and cancels immediately on overflow', async () => {
+  let pulls = 0
+  let cancelled = false
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulls += 1
+      if (pulls > 8) { controller.close(); return }
+      controller.enqueue(new Uint8Array(64).fill(0x61)) // 'a' * 64
+    },
+    cancel() {
+      cancelled = true
+    },
+  })
+  const resp = new Response(stream, { status: 200 })
+  await assert.rejects(
+    () => readJson(resp, { allowInvalid: true, limit: 128 }),
+    error => error?.overLimit === true,
+  )
+  assert.equal(cancelled, true, 'oversized JSON stream must be cancelled immediately')
+  assert.ok(pulls <= 4, `expected stream pulling to stop early, got ${pulls} pulls`)
+  assert.equal(JSON_LIMIT, 4 * 1024 * 1024)
+
+  // Declared Content-Length over limit cancels body without reading.
+  let declaredCancelled = false
+  const declaredResp = {
+    headers: new Headers({ 'content-length': '2048' }),
+    body: { cancel: async () => { declaredCancelled = true } },
+    text: async () => { throw new Error('must not read body when content-length exceeds limit') },
+  }
+  await assert.rejects(
+    () => readJson(declaredResp, { allowInvalid: true, limit: 512 }),
+    error => error?.overLimit === true,
+  )
+  assert.equal(declaredCancelled, true)
+})
+
+test('readJson enforces UTF-8 byte cap on bodyless text/json mocks and default 4 MiB JSON_LIMIT', async () => {
+  // 5 CJK chars = 15 UTF-8 bytes; JSON string = 17 bytes (> 16), though JS string length is 7 (<= 16).
+  const multibyteJson = JSON.stringify('你好世界啊')
+  assert.ok(multibyteJson.length < 16)
+  assert.ok(Buffer.byteLength(multibyteJson, 'utf8') > 16)
+
+  await assert.rejects(
+    () => readJson({ text: async () => multibyteJson }, { allowInvalid: true, limit: 16 }),
+    error => error?.overLimit === true,
+  )
+  const okText = await readJson({ text: async () => multibyteJson }, { limit: 32 })
+  assert.deepEqual(okText, { ok: true, value: '你好世界啊', raw: multibyteJson })
+
+  // Mock with only .json() still respects limit.
+  await assert.rejects(
+    () => readJson({ json: async () => ({ text: '你好世界啊' }) }, { allowInvalid: true, limit: 16 }),
+    error => error?.overLimit === true,
+  )
+
+  // Default 4 MiB cap rejects oversized streaming response.
+  let bigCancelled = false
+  let bigPulls = 0
+  const chunk = new Uint8Array(512 * 1024).fill(0x20)
+  const bigStream = new ReadableStream({
+    pull(controller) {
+      bigPulls += 1
+      if (bigPulls > 12) { controller.close(); return }
+      controller.enqueue(chunk)
+    },
+    cancel() { bigCancelled = true },
+  })
+  await assert.rejects(
+    () => readJson(new Response(bigStream), { allowInvalid: true }),
+    error => error?.overLimit === true,
+  )
+  assert.equal(bigCancelled, true)
+})
+
+test('readJson preserves cancellation during a stalled stream and only tolerates malformed JSON', async () => {
+  const started = Promise.withResolvers()
+  const controller = new AbortController()
+  let cancelled = false
+  const response = new Response(new ReadableStream({
+    pull() { started.resolve() },
+    cancel() { cancelled = true },
+  }))
+  const options = { allowInvalid: true, signal: controller.signal }
+  const reading = readJson(response, options)
+  await started.promise
+  const reason = new Error('Stopped by the caller')
+  controller.abort(reason)
+  await assert.rejects(reading, error => error === reason)
+  assert.equal(cancelled, true)
+  assert.equal(response.body.locked, false)
+  const invalid = await readJson(new Response('not-json'), { allowInvalid: true })
+  assert.deepEqual(invalid, { ok: false, value: {}, raw: 'not-json' })
 })
